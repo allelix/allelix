@@ -18,7 +18,7 @@ from tests.test_cache_publication_consistency import _gwas_snapshot
 def test_legacy_reingest_never_labels_a_new_table_with_the_old_signal(
     tmp_path, monkeypatch, hash_state, copy_only, first, second
 ):
-    fixture = Path(gwas.__file__).resolve().parents[2] / "tests/fixtures/mock_gwas_catalog.tsv"
+    fixture = Path(__file__).resolve().parent / "fixtures/mock_gwas_catalog.tsv"
     lines = fixture.read_text().splitlines()
     header, fields = lines[0], lines[1].split("\t")
     trait_column = header.split("\t").index("DISEASE/TRAIT")

@@ -13,12 +13,12 @@ its ETag is the file's MD5, so an ETag change means the bytes changed.
 New bytes are not always new content. A re-upload can repack the same
 files with new timestamps, another compression or another member order,
 or add a file the build does not read. Each of these rebuilt the cache
-and replaced it on disk. The owner's rule is no extra downloads and no
+and replaced it on disk. The rule is no extra downloads and no
 disk waste.
 
 ## Decision
 
-Supervisor ruling, 2026-10-30, option A.
+Decided 2026-10-30.
 
 - **Unchanged signal:** only the lightweight freshness probes, as before:
   the ClinPGx HEAD request and CPIC's change-date check. No archive

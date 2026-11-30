@@ -19,11 +19,14 @@ import os
 import re
 import sqlite3
 import tempfile
+from array import array
+from bisect import bisect_left
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar
 
 from allelix.annotators.base import Annotator, LicenseDescriptor, variant_locus
 from allelix.databases import manager as _manager_module
+from allelix.databases import sidecar as _sidecar
 from allelix.databases._versions import CLINVAR_INTERPRETER_VERSION
 from allelix.databases.cache_state import (
     READY,
@@ -70,6 +73,19 @@ logger = logging.getLogger(__name__)
 CLINVAR_SUPPORTED_BUILDS: tuple[str, ...] = ("GRCh37", "GRCh38")
 
 _BATCH_CHUNK = 500  # SQLite default SQLITE_MAX_VARIABLE_NUMBER is 999
+
+# ADR-0071: the sections this version writes to and reads from a ClinVar
+# sidecar. A change to any section's query is a new kind, so an older
+# sidecar reads as missing.
+_SIDECAR_KIND = "clinvar:2"
+# The one-base REF == ALT rows ``reference_carried_sites`` reduces.
+_REFERENCE_CARRIED_SQL = (
+    "SELECT DISTINCT chromosome, position, ref, rsid, normal_allele "
+    "FROM clinvar_variants WHERE ref = alt AND length(ref) = 1 AND rsid <> ''"
+)
+# Every distinct locus of the cache (L2): the position queries skip a
+# position the cache does not hold, as it would return no row.
+_LOCI_SQL = "SELECT DISTINCT chromosome, position FROM clinvar_variants ORDER BY 1, 2"
 
 _MD5_HEX_RE = re.compile(r"^[0-9a-fA-F]{32}$")
 _CHECKSUM_MAX_BYTES = 4096
@@ -424,6 +440,16 @@ class ClinVarAnnotator(Annotator):
         self._prefetched_rows: dict[
             str, dict[tuple[str, tuple[str, int]], list[tuple[str, str, int, int]]]
         ] = {}
+        # Per build, the cache's sidecar (ADR-0071) once looked for: None
+        # when there is none that matches the cache as it is.
+        self._sidecars: dict[str, _sidecar.Sidecar | None] = {}
+        # Per build, the sidecar's loci as ``{chromosome: (positions, start,
+        # end)}`` over one sorted array, once read; None without a sidecar.
+        self._loci: dict[str, dict[str, tuple[array, int, int]] | None] = {}
+        # Per build, the rows ``_rows_at_loci`` last read and the positions it
+        # asked (L3): resolution and annotation of one batch ask the same
+        # loci, so the second reads only what the first did not ask.
+        self._held_rows: dict[str, tuple[set[tuple[str, int]], dict[tuple[str, int], list]]] = {}
 
     def setup_destinations(self) -> tuple[Path, ...]:
         """Each managed build's cache, and the build log every build appends to."""
@@ -601,6 +627,14 @@ class ClinVarAnnotator(Annotator):
         """True iff EVERY managed build has a populated cache with the current tag."""
         return self.cache_status().ready
 
+    def build_ready(self, build: str) -> bool:
+        """Whether ``build``'s cache is present and current, so it may be queried."""
+        if build not in self._db_paths:
+            return False
+        if build not in self._ready_builds:
+            self._ready_builds[build] = self._build_status(build).ready
+        return self._ready_builds[build]
+
     def cache_status(self) -> CacheStatus:
         """The first managed build's cache that is not ready, or ready (ADR-0048)."""
         for build in self._builds:
@@ -684,6 +718,90 @@ class ClinVarAnnotator(Annotator):
         self._current_builds.clear()
         self._prefetched_loci.clear()
         self._prefetched_rows.clear()
+        self._sidecars.clear()
+        self._loci.clear()
+        self._held_rows.clear()
+
+    def _sidecar_section(self, build: str, name: str) -> list | None:
+        """Section ``name`` of ``build``'s sidecar (ADR-0071), or None: then read the cache."""
+        if build not in self._sidecars:
+            self._sidecars[build] = _sidecar.load(
+                self._db_paths[build], clinvar_record_name(build), _SIDECAR_KIND
+            )
+        found = self._sidecars[build]
+        section = found.section(name) if found is not None else None
+        return section if isinstance(section, list) else None
+
+    def write_sidecars(self) -> list[str]:
+        """Write each current build's sidecar that is missing or stale (``db update`` only).
+
+        Returns the file names written. A cache that is not current, or that
+        changes while it is read, gets none (ADR-0071).
+        """
+        written: list[str] = []
+        for build, db_path in self._db_paths.items():
+            conn = self._connection(build)
+            if conn is None or not self._cache_is_current(build):
+                continue
+            record = clinvar_record_name(build)
+            if _sidecar.load(db_path, record, _SIDECAR_KIND) is not None:
+                continue
+            stamp = _sidecar.stamp_of(db_path, record)
+            if stamp is None:
+                continue
+            rows = [list(row) for row in conn.execute(_REFERENCE_CARRIED_SQL)]
+            chromosomes: list[list] = []
+            positions = array("i")
+            for chrom, pos in conn.execute(_LOCI_SQL):
+                if not chromosomes or chromosomes[-1][0] != chrom:
+                    chromosomes.append([chrom, len(positions)])
+                positions.append(pos)
+            sections: dict[str, _sidecar.Section] = {
+                "reference_carried_rows": rows,
+                "locus_chromosomes": [[c, start] for c, start in chromosomes],
+                "locus_positions": positions,
+            }
+            if _sidecar.write(db_path, record, _SIDECAR_KIND, stamp, sections):
+                written.append(_sidecar.sidecar_path(db_path).name)
+        self._sidecars.clear()
+        self._loci.clear()
+        return written
+
+    def _held_loci(self, build: str) -> dict[str, tuple[array, int, int]] | None:
+        """``build``'s sidecar loci by chromosome (L2), or None: then every position is queried."""
+        if build not in self._loci:
+            self._loci[build] = None
+            chromosomes = self._sidecar_section(build, "locus_chromosomes")
+            found = self._sidecars.get(build)
+            positions = found.section("locus_positions") if found is not None else None
+            if chromosomes is not None and isinstance(positions, array):
+                bounds = [start for _, start in chromosomes] + [len(positions)]
+                self._loci[build] = {
+                    chrom: (positions, start, bounds[i + 1])
+                    for i, (chrom, start) in enumerate(chromosomes)
+                }
+        return self._loci[build]
+
+    def _held_positions(self, build: str, chrom: str, positions: Iterable[int]) -> list[int]:
+        """The sorted ``positions`` on ``chrom`` that can have a row in ``build``'s cache.
+
+        All of them without a sidecar; with one, only those it holds: a
+        position it lacks has no row, so its query would return nothing.
+        """
+        wanted = sorted(positions)
+        held = self._held_loci(build)
+        if held is None:
+            return wanted
+        span = held.get(chrom)
+        if span is None:
+            return []
+        values, lo, hi = span
+        out: list[int] = []
+        for pos in wanted:
+            lo = bisect_left(values, pos, lo, hi)
+            if lo < hi and values[lo] == pos:
+                out.append(pos)
+        return out
 
     def reference_for(self, rsid: str, build: str) -> str | None:
         """Return ClinVar's single-base REF allele for `rsid` in `build`, or None.
@@ -811,8 +929,8 @@ class ClinVarAnnotator(Annotator):
             for chrom, pos in loci:
                 by_chrom.setdefault(chrom, []).append(pos)
             rows: dict[tuple[str, tuple[str, int]], list[tuple[str, str, int, int]]] = {}
-            for chrom, positions in by_chrom.items():
-                positions.sort()
+            for chrom, asked in by_chrom.items():
+                positions = self._held_positions(build, chrom, asked)
                 for start in range(0, len(positions), _BATCH_CHUNK):
                     chunk = positions[start : start + _BATCH_CHUNK]
                     placeholders = ",".join("?" * len(chunk))
@@ -956,10 +1074,12 @@ class ClinVarAnnotator(Annotator):
         conn = self._connection(build)
         if conn is None or not self._cache_is_current(build):
             return {}
+        # The query's rows as the sidecar holds them, in its order, else
+        # read from the cache: one scan of every row (ADR-0071).
+        rows = self._sidecar_section(build, "reference_carried_rows")
         found: dict[tuple[str, int], set[tuple[str, str, bool]]] = {}
-        for chrom, pos, ref, rsid, normal_allele in conn.execute(
-            "SELECT DISTINCT chromosome, position, ref, rsid, normal_allele "
-            "FROM clinvar_variants WHERE ref = alt AND length(ref) = 1 AND rsid <> ''"
+        for chrom, pos, ref, rsid, normal_allele in (
+            rows if rows is not None else conn.execute(_REFERENCE_CARRIED_SQL)
         ):
             found.setdefault((chrom, pos), set()).add((ref, rsid, bool(normal_allele)))
         return {locus: next(iter(v)) for locus, v in found.items() if len(v) == 1}
@@ -1104,7 +1224,7 @@ class ClinVarAnnotator(Annotator):
             return []
         self._count_di_calls_at_plp(conn, [variant])
         self._name_probe_di_calls(conn, [variant])
-        rows = _candidate_rows(variant, self._rows_at_loci(conn, [variant]))
+        rows = _candidate_rows(variant, self._rows_at_loci(conn, variant.build, [variant]))
         known = self._loci_of_rsids(conn, [variant])
         return self._annotations_for(variant, rows, known.get(variant.rsid))
 
@@ -1145,12 +1265,10 @@ class ClinVarAnnotator(Annotator):
         for build, build_variants in by_build.items():
             if build not in self._db_paths:
                 continue
-            if build not in self._ready_builds:
-                self._ready_builds[build] = self._build_status(build).ready
-            conn = self._connection(build) if self._ready_builds[build] else None
+            conn = self._connection(build) if self.build_ready(build) else None
             if conn is None:
                 continue
-            rows_at = self._rows_at_loci(conn, build_variants)
+            rows_at = self._rows_at_loci(conn, build, build_variants)
             for v in build_variants:
                 rows = rows_at.get(variant_locus(v))
                 if not rows:
@@ -1195,21 +1313,71 @@ class ClinVarAnnotator(Annotator):
                 continue
             self._count_di_calls_at_plp(conn, build_variants)
             self._name_probe_di_calls(conn, build_variants)
-            rows_at = self._rows_at_loci(conn, build_variants)
+            rows_at = self._rows_at_loci(conn, build, build_variants)
             known = self._loci_of_rsids(conn, build_variants)
             for variant in build_variants:
                 rows = _candidate_rows(variant, rows_at)
                 if rows:
                     yield from self._annotations_for(variant, rows, known.get(variant.rsid))
 
+    def alleles_at(
+        self, keys: set[tuple[str, int, str, str]], build: str
+    ) -> dict[tuple[str, int, str, str], tuple[tuple[str, ...], tuple[str, ...]]]:
+        """Each ``(chrom, pos, REF, ALT)``'s rsIDs and ClinVar classifications, as written.
+
+        For the CSQ field (2.8), whatever the call: the rows that are the
+        key's allele as the analysis matches it (ADR-0047), at the key's
+        position, REF and ALT as written or at its trimmed form
+        (``trim_allele_pair``), in cache order. So a record with a ClinVar
+        finding names and classifies it in CSQ as the report does. The
+        classifications are each row's aggregate where ClinVar gives one,
+        else its own. A key with no row is absent; so is every key when the
+        build's cache cannot be read.
+        """
+        out: dict[tuple[str, int, str, str], tuple[tuple[str, ...], tuple[str, ...]]] = {}
+        conn = self._connection(build)
+        if conn is None or not keys:
+            return out
+        # Each row form (chrom, pos, REF, ALT) a key matches: as written, and trimmed.
+        forms: dict[tuple[str, int, str, str], list[tuple[str, int, str, str]]] = {}
+        for key in keys:
+            chrom, pos, ref, alt = key
+            for form in {key, (chrom, *trim_allele_pair(pos, ref, alt))}:
+                forms.setdefault(form, []).append(key)
+        by_chrom: dict[str, set[int]] = {}
+        for chrom, pos, _ref, _alt in forms:
+            by_chrom.setdefault(chrom, set()).add(pos)
+        found: dict[tuple[str, int, str, str], tuple[list[str], list[str]]] = {}
+        for chrom, positions in by_chrom.items():
+            position_list = sorted(positions)
+            for start in range(0, len(position_list), _BATCH_CHUNK):
+                chunk = position_list[start : start + _BATCH_CHUNK]
+                placeholders = ",".join("?" * len(chunk))
+                for pos, ref, alt, rsid, own, aggregate in conn.execute(
+                    "SELECT position, ref, alt, rsid, clinical_significance, aggregate"
+                    " FROM clinvar_variants"
+                    f" WHERE chromosome = ? AND position IN ({placeholders}) ORDER BY id",
+                    (chrom, *chunk),
+                ):
+                    for key in forms.get((chrom, pos, ref.upper(), alt.upper()), ()):
+                        rsids, terms = found.setdefault(key, ([], []))
+                        if rsid and rsid not in rsids:
+                            rsids.append(rsid)
+                        term = aggregate or own
+                        if term and term not in terms:
+                            terms.append(term)
+        return {key: (tuple(r), tuple(t)) for key, (r, t) in found.items()}
+
     def _rows_at_loci(
-        self, conn: sqlite3.Connection, variants: Iterable[Variant]
+        self, conn: sqlite3.Connection, build: str, variants: Iterable[Variant]
     ) -> dict[tuple[str, int], list[tuple]]:
         """Fetch every cache row at the variants' loci, keyed by ``(chrom, pos)``.
 
         Rows come back in insertion order (``ORDER BY id``) so the per-SCV
         collapse and the resolver see a deterministic sequence regardless
-        of SQLite's physical row order.
+        of SQLite's physical row order. Only positions ``build``'s cache can
+        hold are queried (``_held_positions``), and a locus the previous call
+        for ``build`` asked is answered from its rows (L3).
         """
         by_chrom: dict[str, set[int]] = {}
         for v in variants:
@@ -1217,22 +1385,35 @@ class ClinVarAnnotator(Annotator):
                 chrom, pos = variant_locus(v)
                 by_chrom.setdefault(chrom, set()).add(pos)
                 by_chrom[chrom].update(t[0] for t in _trimmed_alleles(v))
+        asked, before = self._held_rows.get(build, (set(), {}))
         out: dict[tuple[str, int], list[tuple]] = {}
+        now: set[tuple[str, int]] = set()
         for chrom, positions in by_chrom.items():
-            position_list = sorted(positions)
+            position_list = []
+            for pos in self._held_positions(build, chrom, positions):
+                locus = (chrom, pos)
+                now.add(locus)
+                if locus in asked:
+                    if locus in before:
+                        out[locus] = before[locus]
+                else:
+                    position_list.append(pos)
             for start in range(0, len(position_list), _BATCH_CHUNK):
                 chunk = position_list[start : start + _BATCH_CHUNK]
                 placeholders = ",".join("?" * len(chunk))
                 cursor = conn.execute(
                     f"SELECT chromosome, position, ref, alt, clinical_significance, "
                     f"condition, gene, review_status, allele_id, rsid, aggregate, "
-                    f"submitters_same, submitters_total, outside_aggregate "
+                    f"submitters_same, submitters_total, outside_aggregate, "
+                    f"aggregate_review_status "
                     f"FROM clinvar_variants "
                     f"WHERE chromosome = ? AND position IN ({placeholders}) ORDER BY id",
                     (chrom, *chunk),
                 )
                 for row in cursor:
                     out.setdefault((row[0], row[1]), []).append(row)
+        # Only this call's loci are held: one batch at a time.
+        self._held_rows[build] = (now, out)
         return out
 
     def _count_di_calls_at_plp(self, conn: sqlite3.Connection, variants: list[Variant]) -> None:
@@ -1387,15 +1568,17 @@ class ClinVarAnnotator(Annotator):
         return out
 
     def plp_at_sites(
-        self, sites: Sequence[tuple[str, int, str, frozenset[str]]], build: str
+        self, sites: Sequence[tuple[str, frozenset[tuple[int, str, str]]]], build: str
     ) -> list[tuple[str, str] | None]:
         """ClinVar's rsID and gene of an aggregate-P/LP row for each site's carried ALT.
 
-        ``sites`` are (chromosome, position, REF, ALTs the person's records
-        carry) on ``build``; the answer is aligned with them, one entry per
-        site, so two sites at one position never share evidence. Only a row
-        of the site's REF and one of its ALTs counts: a P/LP row for an ALT
-        the records do not carry does not. None where there is no such row.
+        ``sites`` are (chromosome, the carried alleles) on ``build``, each
+        allele ``(position, REF, ALT)`` against its own record's REF; the
+        answer is aligned with them, one entry per site, so two sites at one
+        position never share evidence. A row counts at an allele's key as
+        written or trimmed (ADR-0047: ``GA>TA`` is ClinVar's ``G>T``,
+        ``GACT>GAT`` its ``AC>A`` one base on): a P/LP row for an ALT the
+        records do not carry does not. None where there is no such row.
         Read only (2.7.1, a contradicting split site).
         """
         conn = self._connection(build) if sites else None
@@ -1403,27 +1586,30 @@ class ClinVarAnnotator(Annotator):
             return [None for _ in sites]
         rows_at: dict[tuple[str, int], list[tuple]] = {}
         out: list[tuple[str, str] | None] = []
-        for chrom, pos, ref, alts in sites:
-            rows = rows_at.get((chrom, pos))
-            if rows is None:
-                rows = rows_at[(chrom, pos)] = conn.execute(
-                    "SELECT rsid, ref, alt, aggregate, gene FROM clinvar_variants "
-                    "WHERE chromosome = ? AND position = ? ORDER BY id",
-                    (chrom, pos),
-                ).fetchall()
-            carried = {a.upper() for a in alts}
-            out.append(
-                next(
+        for chrom, alleles in sites:
+            keys = {(pos, ref.upper(), alt.upper()) for pos, ref, alt in alleles}
+            keys |= {trim_allele_pair(*key) for key in keys}
+            found = None
+            for pos in sorted({key[0] for key in keys}):
+                rows = rows_at.get((chrom, pos))
+                if rows is None:
+                    rows = rows_at[(chrom, pos)] = conn.execute(
+                        "SELECT rsid, ref, alt, aggregate, gene FROM clinvar_variants "
+                        "WHERE chromosome = ? AND position = ? ORDER BY id",
+                        (chrom, pos),
+                    ).fetchall()
+                found = next(
                     (
                         (rsid or "", gene or "")
                         for rsid, row_ref, row_alt, aggregate, gene in rows
-                        if (row_ref or "").upper() == ref.upper()
-                        and (row_alt or "").upper() in carried
+                        if (pos, (row_ref or "").upper(), (row_alt or "").upper()) in keys
                         and is_pathogenic_aggregate(aggregate or "")
                     ),
                     None,
                 )
-            )
+                if found is not None:
+                    break
+            out.append(found)
         return out
 
     def _name_probe_di_calls(self, conn: sqlite3.Connection, variants: list[Variant]) -> None:
@@ -1705,6 +1891,7 @@ class ClinVarAnnotator(Annotator):
                 submitters_same,
                 submitters_total,
                 outside_aggregate,
+                aggregate_review_status,
             ) = row
             if not row_rsid and not variant.ref_from_input:
                 # ADR-0046: a variant without an rsID is identified by its
@@ -1760,11 +1947,35 @@ class ClinVarAnnotator(Annotator):
             )
             references = [f"clinvar:allele/{allele_id}"] if allele_id else []
             matched_trimmed = matched_trimmed or written is not None
+            if row_rsid and row_rsid in _rejected_rsids(variant):
+                # the identity check rejected this name for the call: ClinVar's
+                # row carrying it names nothing either
+                row_rsid = ""
             annotations.append(
                 Annotation(
                     source=self.name,
-                    rsid=(
+                    rsid=_chain_row_name(
+                        variant,
+                        (written if written is not None else alt),
+                        row_rsid,
+                        locus_rsids,
+                        (row_pos, ref, alt),
+                    )
+                    if variant.naming
+                    # A name the identity table rejected for this ALT
+                    # (ADR-0063) never names its rows: ClinVar's own does.
+                    else (
                         row_rsid
+                        if _rejected_name(variant, written if written is not None else alt)
+                        # At a site with more than one ALT: ClinVar's own rsID,
+                        # else the ALT's one name (``alt_naming``), never a
+                        # name that belongs to another ALT.
+                        else row_rsid
+                        or variant.alt_names.get(
+                            (written if written is not None else alt).upper(), ""
+                        )
+                        if variant.alt_names is not None
+                        else row_rsid
                         if row_rsid and variant.rsid in locus_rsids
                         else variant.rsid
                         if variant.rsid.startswith("rs")
@@ -1784,6 +1995,7 @@ class ClinVarAnnotator(Annotator):
                     else clinvar_condition_names(condition),
                     gene=gene or "",
                     review_status=review_status or "",
+                    aggregate_review_status=aggregate_review_status or "",
                     alt=alt,
                     locus_ref=ref,
                     carried_alleles=carried,
@@ -1899,6 +2111,90 @@ def _carries_a_row_allele(
     return False
 
 
+def _chain_row_name(
+    variant: Variant,
+    allele: str,
+    row_rsid: str,
+    locus_rsids: frozenset[str] | set[str],
+    row_allele: tuple[int, str, str] | None = None,
+) -> str:
+    """A ClinVar row's name for one ALT of the call, by the naming chain's stored result.
+
+    The row is shown under its own rsID unless that is a rejected written or
+    listed name; else under the ALT's name. A plain single-ALT record keeps
+    2.7.1's rule (``naming_chain.clinvar_row_names``). ``row_allele``, the
+    row's own ``(position, REF, ALT)``, picks the record of a split site whose
+    trimmed allele it is, where two records write the same ALT (``GAC>G``
+    beside ``GA>G``).
+    """
+    from allelix.annotators.naming_chain import clinvar_row_names
+    from allelix.utils.allele import trim_allele_pair
+
+    allele = allele.upper()
+    record = variant.record_index
+    site = variant.split_site
+    own = None
+    if site is not None and site.records and row_allele is not None:
+        at, ref, alt = row_allele
+        row = trim_allele_pair(at, ref.upper(), alt.upper())
+        writers = [
+            r
+            for r in site.records
+            if "," not in r.alt
+            and trim_allele_pair(site.position, r.ref.upper(), r.alt.upper()) == row
+        ]
+        # the call's own record first: a sibling that writes the same ALT (a no-call or
+        # filtered record beside a kept call) never lends the call its name
+        callers = {rec for _a, rec in variant.allele_records or ()} | {variant.record_index}
+        carried = {a.upper() for a in (variant.allele1, variant.allele2)} - {NO_CALL_MARKER}
+        own = next((r for r in writers if r.index in callers), None)
+        if own is None and not (allele in carried and variant.record_index is not None):
+            own = writers[0] if writers else None
+    if own is not None:
+        # the record whose trimmed allele the row is; the call may write that
+        # allele in the site's frame (GA>G as GC against GAC)
+        record, allele = own.index, own.alt.upper()
+    else:
+        for a, rec in variant.allele_records or ():
+            if a.upper() == allele:
+                record = rec
+                break
+    naming = variant.naming or {}
+    named = naming.get((record, allele))
+    if named is None:
+        # another spelling of the same allele on one of the call's own records;
+        # never a sibling record's name for the same ALT
+        mine = {rec for _a, rec in variant.allele_records or ()} | {record, variant.record_index}
+        named = next((n for (rec, a), n in naming.items() if a == allele and rec in mine), None)
+    if named is None:
+        return row_rsid or variant.rsid
+    names = clinvar_row_names(named, locus_rsids=frozenset(locus_rsids))
+    return names.get(row_rsid, named.rsid) if row_rsid else names[""]
+
+
+def _rejected_rsids(variant: Variant) -> frozenset[str]:
+    """The written rsIDs the identity check rejected for a split-site call's ALTs.
+
+    A name found only by position and then dropped is not among them: ClinVar's
+    own row is positional evidence of its own, and its rsID still names it.
+    """
+    site = variant.split_site
+    if site is None:
+        return frozenset()
+    return frozenset(
+        b.rsid for b in site.alleles if b.rejected and b.rsid and b.source != "position"
+    )
+
+
+def _rejected_name(variant: Variant, allele: str) -> bool:
+    """Whether a split-site call's name for ``allele`` (as the call writes it) was rejected."""
+    site = variant.split_site
+    if site is None:
+        return False
+    allele = allele.upper()
+    return any(b.rejected and b.alt.upper() == allele for b in site.alleles)
+
+
 def _trimmed_alleles(variant: Variant) -> dict[tuple[int, str, str], str]:
     """A VCF call's carried alleles that its record wrote untrimmed (ADR-0047).
 
@@ -1907,6 +2203,9 @@ def _trimmed_alleles(variant: Variant) -> dict[tuple[int, str, str], str]:
     trimming against a REF from a reference table would be a guess.
     """
     if not variant.ref_from_input or variant.ref is None:
+        return {}
+    if len(variant.ref) == 1:
+        # ``trim_allele_pair`` keeps a one-base REF as it is.
         return {}
     out: dict[tuple[int, str, str], str] = {}
     for allele in set(variant.carried_pair):

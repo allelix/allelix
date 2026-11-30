@@ -32,6 +32,7 @@ from allelix.attribution import (
     attributed_rsids,
     build_placements,
     placement_index,
+    site_names,
 )
 from allelix.databases.manager import is_pathogenic_aggregate
 from allelix.models import (
@@ -47,6 +48,8 @@ from allelix.models import (
 )
 from allelix.parsers._helpers import normalize_chromosome
 from allelix.parsers.base import ArrayInputStats
+from allelix.parsers.split_site import Outcome, rsid_views, source_reads
+from allelix.parsers.vcf import _listed_rsids as vcf_listed_rsids
 from allelix.reports._sources import ReportWarning
 from allelix.reports.association_text import STRAND_CHECKED_SOURCES
 from allelix.reports.clinvar_text import (
@@ -79,6 +82,7 @@ from allelix.utils.build_detect import (
     needs_late_seeds,
     normalize_build_label,
 )
+from allelix.utils.numbers import readable_int
 from allelix.utils.plausibility import (
     DEFAULT_THRESHOLDS,
     GNOMAD_NOT_RUN,
@@ -101,8 +105,12 @@ if TYPE_CHECKING:
     from allelix.annotators.clinvar import ClinVarAnnotator
     from allelix.annotators.gnomad import GnomadAnnotator
     from allelix.annotators.rsid_identity import RsidIdentityAnnotator
+    from allelix.annotators.transcripts import TranscriptAnnotator
+    from allelix.consequence.csq import RecordCsq
+    from allelix.consequence.report import ConsequenceSummary
     from allelix.models import Annotation
     from allelix.parsers.base import GenotypeMetadata, GenotypeParser
+    from allelix.parsers.split_site import SplitSite
     from allelix.parsers.vcf import (
         Locus,
         LocusState,
@@ -357,6 +365,10 @@ class AnalysisResult:
     # None on every other analyze run (zero memory / CPU overhead on the
     # default path). Consumed by ``allelix.reports.vcf.render_vcf``.
     vcf_write_inputs: VcfWriteInputs | None = None
+    # 2.8: the gene map used for the findings' gene effects and what it
+    # could not read (``input.consequence``); None when the transcript
+    # caches for the build are not ready.
+    consequence_summary: ConsequenceSummary | None = None
     # what the VCF quality gate did (caller-filtered rows skipped or
     # kept, low-GQ calls turned into no-calls). None for non-VCF input.
     vcf_quality: VcfQualityStats | None = None
@@ -393,6 +405,10 @@ class AnalysisResult:
     # not assessed because its strand was not settled, by reason. GWAS
     # counts association rows, SNPedia counts sites.
     strand_abstentions: dict[str, dict[str, int]] = field(default_factory=dict)
+    # GWAS Catalog source rows of the cached release left out because most
+    # odds-raising rows for the same variant and trait named another allele
+    # (``direction_conflict``); 0 when GWAS did not run.
+    gwas_direction_conflict: int = 0
     # Every registered source with its part in the run (used,
     # ready_not_used, or skipped with a reason), and report-level
     # warnings. Set by the CLI after the run; the renderers only read
@@ -682,7 +698,8 @@ class _TargetIndex:
 
 
 def _rsid_number(rsid: str) -> int | None:
-    return int(rsid[2:]) if rsid.startswith("rs") and rsid[2:].isdigit() else None
+    """An rsID's number, or None (a digit ``int`` refuses gives none, 2.8)."""
+    return readable_int(rsid[2:]) if rsid.startswith("rs") else None
 
 
 def _sorted_unique(values: array[int]) -> array[int]:
@@ -1017,6 +1034,7 @@ def high_value_states(
     placements: IdentityRows | None,
     hv_set: set[str],
     build: str,
+    split_sites: Sequence[SplitSite] = (),
 ) -> dict[str, LocusState] | None:
     """Each high-value rsID's state on the effective build, from the watch results.
 
@@ -1028,6 +1046,13 @@ def high_value_states(
     For an rsID with no placement, the records carrying its ID count. The
     stronger state wins. On a gVCF, a placed rsID that no record covers is
     a no-call (``no_coverage``). On a plain VCF it is unknown and left out.
+
+    At a placement where a split site stands (``split_sites``), the state is
+    the site's decision, not its raw records': a full call is called,
+    and half calls alone are a no-call (``split_site_half_call``), since each
+    allele was assessed alone. A withheld site keeps its records' state; it
+    is named in ``high_value_unchecked`` instead. A full call elsewhere at the
+    placement still wins (``scan_no_calls``).
     """
     from allelix.attribution import build_placements
     from allelix.parsers.vcf import NO_CALL, REASON_NO_COVERAGE, strongest_state
@@ -1035,6 +1060,7 @@ def high_value_states(
     if stats is None or placements is None:
         return None
     on_build = build_placements(placements, build)
+    decided = _split_site_states(split_sites)
     states: dict[str, LocusState] = {}
     for rsid in hv_set:
         places = on_build.get(rsid)
@@ -1043,6 +1069,10 @@ def high_value_states(
             state = None
             for chrom, pos, ref in places:
                 locus = (chrom, pos)
+                site_state = decided.get((chrom, pos, ref.upper()))
+                if site_state is not None:
+                    state = strongest_state(state, site_state)
+                    continue
                 state = strongest_state(state, stats.start_states.get(locus, {}).get(ref))
                 state = strongest_state(state, stats.block_states.get(locus))
             if state is None and stats.is_gvcf:
@@ -1051,6 +1081,26 @@ def high_value_states(
             state = stats.rsid_states.get(rsid)
         if state is not None:
             states[rsid] = state
+    return states
+
+
+def _decided_sites(parser: object) -> Sequence[SplitSite]:
+    """A VCF parser's decided split sites; none for other input."""
+    ledger = getattr(parser, "split_sites", None)
+    return ledger.sites if ledger is not None else ()
+
+
+def _split_site_states(sites: Sequence[SplitSite]) -> dict[tuple[str, int, str], LocusState]:
+    """Each split site's assessed state at its locus and REF, where it decides one."""
+    from allelix.parsers.vcf import CALLED, NO_CALL, REASON_SPLIT_SITE_HALF_CALL
+
+    states: dict[tuple[str, int, str], LocusState] = {}
+    for site in sites:
+        key = (site.chromosome, site.position, site.ref)
+        if site.outcome in (Outcome.FULL, Outcome.FULL_KEPT):
+            states[key] = (CALLED, "")
+        elif site.outcome is Outcome.HALVES and site.calls and key not in states:
+            states[key] = (NO_CALL, REASON_SPLIT_SITE_HALF_CALL)
     return states
 
 
@@ -1114,7 +1164,12 @@ def _mark_haploid(annotations: list[Annotation], variants: list[Variant]) -> Non
             origin = variants[0]
         if origin is None:
             continue
-        a.record_index = _allele_record(origin, a.alt)
+        # A row matched in its trimmed form (ADR-0047) names the carried
+        # allele as written in ``record_key``: a split indel site's two ALTs
+        # can trim to one ALT (``GAC>G`` and ``GAC>GC``), so only the written
+        # allele finds its own record.
+        written = a.record_key[3] if a.record_key is not None else a.alt
+        a.record_index = _allele_record(origin, written)
         a.call_index = origin.record_index
         if origin.haploid:
             a.haploid = True
@@ -1247,37 +1302,239 @@ _SPLIT_SITE_SOURCES = (
 )
 
 
-def _split_site_calls_warning(count: int, two_rsid: int = 0) -> ReportWarning | None:
-    """The ``split_site_calls`` warning; ``two_rsid`` of the records are pairs split by rsID.
+def _split_site_calls_warning(count: int) -> ReportWarning | None:
+    """The ``split_site_calls`` warning: records that are not one exact complementary pair.
 
-    A pair split because its ALTs belong to two different rsIDs has a known
-    genotype, so it gets its own sentence; the "cannot be told" sentence is
-    for the records that really are not one genotype (B-07, 2.7.1).
+    A pair whose ALTs two rsIDs name is one full call, so every counted
+    record is one whose genotype cannot be told from the records.
     """
     if not count:
         return None
-    two_rsid = min(two_rsid, count)
-    other = count - two_rsid
-    by_rsid = (
-        "the alleles of one exact complementary pair (such as 1/0 and 0/1) whose ALTs "
-        "belong to two different rsIDs: the person's genotype there is known, but the "
-        "alleles are assessed apart, each ALT given under its own rsID as a half call "
-        f"{_SPLIT_SITE_SOURCES}."
+    message = (
+        f"{count} record(s) are one site's alleles written over several VCF records "
+        "that are not one exact complementary pair (such as 1/0 and 0/1), so the "
+        "person's genotype there cannot be told from them. Where the records agree, "
+        f"each called allele is given {_SPLIT_SITE_SOURCES}; where they contradict "
+        "each other, no source reads them."
     )
-    unknown = (
-        "not one exact complementary pair (such as 1/0 and 0/1), so the person's "
-        "genotype there cannot be told from them. Where the records agree, each called "
-        f"allele is given {_SPLIT_SITE_SOURCES}; where they contradict each other, no "
-        "source reads them."
-    )
-    lead = f"{count} record(s) are one site's alleles written over several VCF records"
-    if not two_rsid:
-        message = f"{lead} that are {unknown}"
-    elif not other:
-        message = f"{lead}, {by_rsid}"
-    else:
-        message = f"{lead}. {two_rsid} of them are {by_rsid} The other {other} are {unknown}"
     return ReportWarning(SPLIT_SITE_CALLS, message, count)
+
+
+COMPOUND_HAPLOTYPE_RECORDS = "compound_haplotype_records"
+LISTED_RSID_UNBOUND = "listed_rsid_unbound"
+LISTED_RSID_UNNAMED = "listed_rsid_unnamed"
+POSITION_FOUND_RSID_DROPPED = "position_found_rsid_dropped"
+SOURCE_ID_UNREADABLE = "source_id_unreadable"
+
+
+def _count_warning(code: str, count: int, message: str) -> ReportWarning | None:
+    """A counted report warning, ``{n}`` in ``message`` filled with the count; None at 0."""
+    return ReportWarning(code, message.format(n=count), count) if count else None
+
+
+def _name_site_alts(
+    variants: list[Variant],
+    clinvar: ClinVarAnnotator | None,
+    identity: RsidIdentityAnnotator | None,
+    build: str,
+    written_before: dict[int, str],
+    gnomad: GnomadAnnotator | None = None,
+    conflicts: set[int] | frozenset[int] = frozenset(),
+) -> dict[tuple[int, str], str]:
+    """Every ALT's name, keyed by its record and the ALT as that record writes it, for CSQ.
+
+    The names are the single naming chain's (``annotators.naming_chain``), which
+    resolution stored on each call (``Variant.naming``) for every real ALT of
+    every record behind it, called or not: nothing here chooses a name.
+    """
+    del clinvar, identity, build, written_before, gnomad, conflicts
+    out: dict[tuple[int, str], str] = {}
+    # a record's own call first: a half call's naming holds its sibling record's ALT unread
+    for own in (True, False):
+        for v in variants:
+            for key, named in (v.naming or {}).items():
+                if (key[0] == v.record_index) is own:
+                    out.setdefault(key, named.rsid)
+    return out
+
+
+def _symbolic_alt(alt: str) -> bool:
+    return alt.startswith("<") or alt == "*" or "[" in alt or "]" in alt
+
+
+def _source_bound(v: Variant, record: int, alt_field: str, called: set[int]) -> frozenset[str]:
+    """The rsIDs a source other than the list ties to the record's ALTs, by the chain.
+
+    ClinVar's own exact rows and gnomAD's exact rows for any of its real ALTs
+    (those step 0 does not reject), and the chain's name for a called ALT
+    (``called``: its 1-based indices) from any source but the list.
+    """
+    out: set[str] = set()
+    for index, alt in enumerate(alt_field.split(","), 1):
+        named = (v.naming or {}).get((record, alt.upper()))
+        if named is None:
+            continue
+        out.update(x for x in (*named.clinvar, *named.gnomad) if x and x not in named.rejected)
+        if index in called and named.rsid and named.source not in ("listed", ""):
+            out.add(named.rsid)
+    return frozenset(out)
+
+
+def _record_lost(v: Variant, record: int, alt_field: str) -> bool:
+    """Whether every real ALT of a record behind the call is the conflict alone.
+
+    A merged record is read as its copied-ID split form: it is lost only where each of its ALTs
+    is, as each one-ALT record of that form would be.
+    """
+    from allelix.annotators.naming_chain import _real
+
+    return record in _conflict_record_indices(v) and set(_real(alt_field)) <= set(
+        v.naming_conflict_alts
+    )
+
+
+def _conflict_record_indices(v: Variant) -> set[int]:
+    """A joined call's records that are the conflict on their own (``naming_conflict_alts``)."""
+    return {record for (record, alt) in v.naming or {} if alt.upper() in v.naming_conflict_alts}
+
+
+def _listed_records(
+    v: Variant,
+) -> list[tuple[tuple, tuple[str, ...], str, str, bool, frozenset[str]]]:
+    """Each input record behind a call that lists rsIDs.
+
+    As (key, listed rsIDs, REF, ALT field, whether the record's own GT is
+    called, the names that bind on the record itself). Every record, plain or
+    split, joined or not, counts by one rule (``_source_bound``): a listed
+    rsID binds where a source other than the list ties it to one of the
+    record's own ALTs, by ClinVar's own exact row or by the chain's name for
+    a called ALT; the identity table's placements are read in
+    ``_unbound_listed``. A name the list alone gave binds nothing, and a name
+    on a sibling record's ALT binds nothing on this record.
+
+    A split-site call stands for several records, each with its own ID
+    column and ALT, so each is its own record here, if it passed the quality
+    gate and its GT calls an ALT; any other call is one.
+    The key is unique per input record, across batches and revisited loci.
+    """
+    site = v.split_site
+    if site is not None and site.records:
+        out: list[tuple[tuple, tuple[str, ...], str, str, bool, frozenset[str]]] = []
+        for r in site.records:
+            listed = vcf_listed_rsids(r.raw_id, r.alt)
+            called = any(a not in ("", ".", "0") for a in re.split(r"[/|]", r.gt))
+            # Only a record that gave a call counts: a rejected or no-call
+            # sibling is in neither listed count.
+            if listed and r.passing and called:
+                key = ("site", normalize_chromosome(site.chromosome), site.position, r.index)
+                carried = {int(x) for x in re.split(r"[/|]", r.gt) if x.isdigit() and x != "0"}
+                own = _source_bound(v, r.index, r.alt, carried)
+                out.append((key, listed, r.ref, r.alt, True, own))
+        return out
+    if v.listed_rsids and v.record_index is not None:
+        # A reference copy is no call of an ALT: a 0/. record calls nothing.
+        called = bool({v.allele1, v.allele2} - {NO_CALL_MARKER, v.ref})
+        if not called:
+            return []  # a no-call (or a quality-masked call) is in neither count
+        record_key: tuple = ("record", v.record_index)
+        # A name the list alone gave (rule 3's first listed rsID) binds nothing:
+        # only a placement or another source does.
+        by_list = v.listed_fallback or any(
+            n.source == "listed" and n.rsid == v.rsid for n in (v.naming or {}).values()
+        )
+        own = (frozenset() if by_list else frozenset({v.rsid})) | _source_bound(
+            v, v.record_index, v.input_alt or "", set()
+        )
+        return [(record_key, tuple(v.listed_rsids), v.ref or "", v.input_alt or "", called, own)]
+    return []
+
+
+def _unbound_listed(
+    variants: list[Variant],
+    identity: RsidIdentityAnnotator | None,
+    build: str,
+    seen: set | None = None,
+) -> int:
+    """How many listed rsID occurrences bind to none of their record's ALTs.
+
+    Each input record's listed rsIDs (once each) are counted once per input
+    record (``_listed_records``: a split-site call's records each count):
+    ``seen`` keeps the records counted so far, across batches. A listed rsID is bound when it
+    named the call or one of its ALTs (``bind_alleles``, the position lookup),
+    or when the identity table places it on ``build`` at the record's
+    chromosome and position with one of its ALTs, called or not (each
+    trimmed, ADR-0047). An unbound one names nothing: it is never guessed
+    onto an ALT.
+    """
+    seen = set() if seen is None else seen
+    calls = []
+    for v in variants:
+        for key, listed, ref, alt_field, _called, own in _listed_records(v):
+            if key not in seen:
+                seen.add(key)
+                if v.naming_conflict or (key[0] == "site" and _record_lost(v, key[3], alt_field)):
+                    # a conflict, whole or of the record alone, counts no dropped name, and no
+                    # listed one either; a merged record counts as its split form, for the ALTs
+                    # that are not the conflict
+                    continue
+                calls.append((v, listed, ref, alt_field, own))
+    if not calls:
+        return 0
+    ready = identity is not None and build in _IDENTITY_BUILDS and identity.is_ready()
+    rows = (
+        identity.placements({r for _v, listed, _r, _a, _o in calls for r in listed})
+        if ready and identity is not None
+        else {}
+    )
+    unbound = 0
+    for v, listed, ref, alt_field, names in calls:
+        chrom = normalize_chromosome(v.chromosome)
+        alleles = set()
+        if ref:
+            for alt in alt_field.split(","):
+                if alt and alt[0] != "<" and alt != "*":
+                    alleles.add(trim_allele_pair(v.position, ref.upper(), alt.upper()))
+        for name in listed:
+            bound = name in names
+            if not bound and ready:
+                for row_chrom, pos37, ref37, alt37, pos38, ref38, alt38 in rows.get(name, ()):
+                    pos, ref, alt = (
+                        (pos37, ref37, alt37) if build == BUILD_GRCH37 else (pos38, ref38, alt38)
+                    )
+                    if (
+                        pos
+                        and ref
+                        and alt
+                        and normalize_chromosome(str(row_chrom)) == chrom
+                        and trim_allele_pair(pos, ref.upper(), alt.upper()) in alleles
+                    ):
+                        bound = True
+                        break
+            unbound += not bound
+    return unbound
+
+
+def _listed_rsid_warning(count: int) -> ReportWarning | None:
+    """The ``listed_rsid_unbound`` note: listed rsIDs that name none of their record's ALTs."""
+    if not count:
+        return None
+    message = f"{count} listed rsID occurrences could not be bound to an ALT of their record."
+    return ReportWarning(LISTED_RSID_UNBOUND, message, count)
+
+
+def _compound_haplotype_warning(count: int) -> ReportWarning | None:
+    """The ``compound_haplotype_records`` note: sites read one record at a time.
+
+    Records at one position whose ALTs change different reference bases
+    describe one haplotype together; none contradicts another.
+    """
+    if not count:
+        return None
+    message = (
+        f"{count} sites have records that together describe one haplotype; "
+        "each record was read on its own."
+    )
+    return ReportWarning(COMPOUND_HAPLOTYPE_RECORDS, message, count)
 
 
 PLACED_ELSEWHERE = "clinvar_rsid_placed_elsewhere"
@@ -1349,7 +1606,40 @@ def _trimmed_snv(v: Variant) -> Variant | None:
     )
 
 
-def _annotate_batch(annotator: Annotator, batch: list[Variant]) -> list[Annotation]:
+def _taken(variant: Variant, build: str, seeds: list[Variant], *, track_seeds: bool) -> Variant:
+    """A parsed call, given the run's build in place; a build-detection seed is copied first.
+
+    No parser depends on a yielded call's fields afterwards (a split site
+    keeps its calls, read later only for whether it has any), so the call
+    itself is accepted, not a copy. Resolution later changes the accepted
+    call's rsID and REF in place; the late build check
+    (``check_late_seeds``) reads the seeds as the parser gave them, so an
+    rsID-less seed still votes by position.
+    """
+    if track_seeds and known_snp_seed(variant) is not None:
+        seeds.append(replace(variant))
+    variant.build = build
+    return variant
+
+
+def _trimmed_views(run: list[Variant]) -> dict[int, Variant]:
+    """Each padded VCF call's single-base form (``_trimmed_snv``), by ``id`` of the call.
+
+    Made once per run of calls and read by every source that does not trim:
+    the form depends on the call alone, and no source changes the calls it
+    is given.
+    """
+    views = {}
+    for v in run:
+        view = _trimmed_snv(v)
+        if view is not None:
+            views[id(v)] = view
+    return views
+
+
+def _annotate_batch(
+    annotator: Annotator, batch: list[Variant], views: dict[int, Variant] | None = None
+) -> list[Annotation]:
     """One annotator's findings for a batch, with padded VCF alleles trimmed first.
 
     Sources that do not trim (ClinPGx, SNPedia, GWAS) see a padded call as
@@ -1359,12 +1649,16 @@ def _annotate_batch(annotator: Annotator, batch: list[Variant]) -> list[Annotati
     even when several padded records trim to one site. Plain calls go in one
     batch call per run of them; the findings keep the batch's call order.
     """
+    # Which split-site calls and views this source reads.
+    batch = [v for v in batch if source_reads(annotator.name, v)]
+    if not batch:
+        return []
     if annotator.name in _SELF_TRIMMING_SOURCES:
         return list(annotator.batch_annotate(batch))
     found: list[Annotation] = []
     plain: list[Variant] = []
     for v in batch:
-        view = _trimmed_snv(v)
+        view = _trimmed_snv(v) if views is None else views.get(id(v))
         if view is None:
             plain.append(v)
             continue
@@ -1532,6 +1826,78 @@ def _score_down_common_zero_star(
 IDENTITY_LOCUS_CONFLICT = "identity_locus_conflict"
 
 
+def _with_partial_conflict(variants: list[Variant], conflicts: set[int]) -> list[Variant]:
+    """The calls, not whole conflicts, with an ALT that is the identity conflict on its own."""
+    return [
+        v
+        for v in variants
+        if id(v) not in conflicts
+        and v.naming_conflict_alts
+        and not v.naming_conflict
+        and not v.rsid_view
+    ]
+
+
+def _conflict_alt_names(v: Variant) -> list[tuple[str, str]]:
+    """Each conflict ALT with its own rsID placed at another locus (the first in rsID order)."""
+    from allelix.annotators.naming_chain import rsid_order
+
+    out: list[tuple[str, str]] = []
+    for (_record, alt), n in (v.naming or {}).items():
+        if alt.upper() not in v.naming_conflict_alts:
+            continue
+        foreign = sorted((set(n.clinvar_rejected) | set(n.rejected)) & n.foreign, key=rsid_order)
+        if foreign and foreign[0] not in {r for r, _a in out}:
+            out.append((foreign[0], alt.upper()))
+    return out
+
+
+def _partial_conflicts(variants: list[Variant]) -> int:
+    """The records of joined calls that are the identity conflict on their own (ADR-0063).
+
+    Rejection belongs to a source and an ALT: in a split site's exact pair, a record whose
+    ALT's own name is placed at another locus is the conflict while the other record keeps
+    the call. Each such record counts once, as a withheld call does.
+    """
+    return sum(
+        1
+        for v in variants
+        if v.naming_conflict_alts and not v.naming_conflict and not v.rsid_view
+        for _alt in v.naming_conflict_alts
+    )
+
+
+def _conflict_runs(
+    runs: Iterable[list[Variant]],
+) -> Iterator[tuple[list[Variant], frozenset[str]]]:
+    """Each run, with a call whose record is the conflict on its own taken out as its own run.
+
+    Such a call (``naming_conflict_alts``) is annotated alone, so the findings for its
+    conflict ALTs can be told from every other call's and dropped (``_drop_conflict_alts``).
+    """
+    for run in runs:
+        rest = [v for v in run if not (v.naming_conflict_alts and not v.naming_conflict)]
+        if rest:
+            yield rest, frozenset()
+        for v in run:
+            if v.naming_conflict_alts and not v.naming_conflict:
+                yield [v], v.naming_conflict_alts
+
+
+def _drop_conflict_alts(found: list[Annotation], lost: frozenset[str]) -> list[Annotation]:
+    """``found`` (one call's findings) without any finding for one of its conflict ALTs."""
+    if not lost:
+        return found
+    return [a for a in found if not (a.alt and a.alt.upper() in lost)]
+
+
+def _reference_half(v: Variant) -> bool:
+    """A VCF call that carries no ALT beside a missing allele (``_resolution._reference_half``)."""
+    from allelix.annotators._resolution import _reference_half as half
+
+    return half(v)
+
+
 def _identity_conflicts(
     variants: list[Variant], identity: RsidIdentityAnnotator | None, build: str
 ) -> set[int]:
@@ -1550,19 +1916,30 @@ def _identity_conflicts(
     """
     if identity is None or build not in _IDENTITY_BUILDS or not identity.is_ready():
         return set()
+    # a call the naming chain named is the conflict exactly where the chain says so; a
+    # reference half call is decided as the same record called 0/0 is, by this check
+    chained = {
+        id(v)
+        for v in variants
+        if v.naming is not None
+        and not _reference_half(v)
+        and v.naming_conflict
+        and (not v.is_no_call or v.is_half_call)
+    }
     named = [
         v
         for v in variants
-        if v.rsid.startswith("rs")
+        if (v.naming is None or _reference_half(v))
+        and v.rsid.startswith("rs")
         and v.chromosome
         and v.position > 0
         and (not v.is_no_call or v.is_half_call)
     ]
     sites = {id(v): found for v in named if (found := _base_call_sites(v))}
     if not sites:
-        return set()
+        return chained
     rows = identity.placements({v.rsid for v in named if id(v) in sites})
-    out: set[int] = set()
+    out: set[int] = set(chained)
     for v in named:
         site = sites.get(id(v))
         if site is None:
@@ -1571,6 +1948,110 @@ def _identity_conflicts(
         if places and not places & site:
             out.add(id(v))
     return out
+
+
+def _site_key(v: Variant) -> object:
+    """The site a call is read at: its split site, else its locus."""
+    if v.split_site is not None:
+        return id(v.split_site)
+    return (v.chromosome, v.position)
+
+
+def _reject_misplaced(
+    variants: list[Variant],
+    identity: RsidIdentityAnnotator | None,
+    build: str,
+    counted: set[tuple[int, str]],
+) -> tuple[int, int]:
+    """Count, per call read with its site, the names the naming chain rejected (ADR-0063).
+
+    A call read with the other records at its position (a split site's, or one
+    beside a reference, no-call or filtered sibling) is named by the chain
+    (``annotators.naming_chain``), which has already named every ALT without
+    them; nothing is renamed here. Returns the written names rejected (not a
+    listed one, counted as unbound), for ``identity_locus_conflict``, and the
+    position-found names dropped (gnomAD's, or ClinVar's own row rsID, which
+    still labels its row), for
+    ``position_found_rsid_dropped``; each rsID once per call.
+
+    Every call at a site carries the whole site's naming, and a site's calls
+    can fall in different batches. A written name's rejection belongs to its
+    own record: it is counted only by the call that carries that record, and
+    once per run (``counted``, the (record, rsID) pairs counted so far, kept
+    across batches). A whole-call conflict is counted once, as the call
+    (``_identity_conflicts``), and its records' rejections never as dropped
+    names through a sibling.
+    """
+    del identity, build
+    written = dropped = 0
+    # every call's conflict ALTs, by site: a conflict ALT's names are never counted through any
+    # call at its site (a copy of its record, a sibling half call, a no-call or filtered one)
+    site_conflicts: dict[object, set[str]] = {}
+    for v in variants:
+        if not v.naming:
+            continue
+        mine = set(v.naming_conflict_alts)
+        if v.naming_conflict:
+            mine |= {a.upper() for a in (v.allele1, v.allele2) if a and a != NO_CALL_MARKER}
+        if mine:
+            site_conflicts.setdefault(_site_key(v), set()).update(mine)
+    for v in variants:
+        if not v.naming:
+            continue
+        if not any(
+            a and a != NO_CALL_MARKER and a.upper() != (v.ref or "").upper()
+            for a in (v.allele1, v.allele2)
+        ):
+            # a no-call or a reference-only record is read by no source: the names its
+            # site's naming rejects are counted by the calls that are read, never by it
+            continue
+        own = {record for _allele, record in v.allele_records or ()}
+        if not own and v.record_index is not None:
+            own = {v.record_index}
+        # an ALT that is the conflict on its own counts once, as the conflict, and no dropped
+        # name (as a whole-call conflict); only its (record, ALT) pairs are skipped, so the
+        # record's other ALT counts as in the split forms, and a sibling copy's entry for that
+        # ALT names nothing either (a repeated record counts as one)
+        lost = {
+            (record, alt)
+            for (record, alt) in v.naming
+            if alt.upper() in v.naming_conflict_alts and record in own
+        }
+        conflict_alts = {alt.upper() for (_record, alt) in lost} | site_conflicts.get(
+            _site_key(v), set()
+        )
+        if v.naming_conflict or lost:
+            for (record, alt), named in v.naming.items():
+                if record in own and (v.naming_conflict or (record, alt) in lost):
+                    counted.update(
+                        (record, r) for r, s in named.rejected.items() if s == "written"
+                    )
+            if v.naming_conflict:
+                continue
+        seen: dict[str, str] = {}
+        # a merged record counts as its copied-ID split form: a written name rejected for one of
+        # its ALTs is dropped for that ALT, though it names another ALT of the record, and only for
+        # an ALT the call carries (the split form's record of an uncalled ALT is no call's own
+        # record); a position-found name is counted for every ALT at the site, as the split form's
+        # called record counts its uncalled sibling's
+        carried = {a.upper() for a in (v.allele1, v.allele2) if a and a != NO_CALL_MARKER}
+        merged = {
+            r for (r, _a) in v.naming if r in own and sum(1 for (q, _b) in v.naming if q == r) > 1
+        }
+        for (record, alt), named in v.naming.items():
+            if alt.upper() in conflict_alts:
+                continue
+            uncalled = record in merged and alt.upper() not in carried
+            for rsid, source in named.rejected.items():
+                if source != "written":
+                    seen.setdefault(rsid, source)
+                elif record in own and not uncalled and (record, rsid) not in counted:
+                    counted.add((record, rsid))
+                    written += 1
+        # a listed rsID rejected for an ALT is counted as unbound, never as a
+        # conflict (``listed_rsid_unbound``)
+        dropped += sum(1 for s in seen.values() if s in ("gnomad", "clinvar"))
+    return written, dropped
 
 
 _BASES = frozenset("ACGT")
@@ -1618,16 +2099,38 @@ def _base_placements(
     return places
 
 
-def _identity_conflict_warning(count: int, build: str) -> ReportWarning | None:
-    if not count:
+def _identity_conflict_warning(
+    withheld: int, dropped: int, build: str, *, partial: int = 0
+) -> ReportWarning | None:
+    """``identity_locus_conflict``: calls withheld whole, ALTs withheld alone, names dropped.
+
+    A call whose name the identity table places at another locus reaches no source. An ALT of a
+    joined or merged call whose own name it places at another locus is withheld alone; the
+    call's other ALT keeps its findings. A written name dropped because the table places it on
+    another ALT or allele at the call's position leaves the call, and its findings, without it.
+    """
+    if not withheld and not dropped and not partial:
         return None
-    return ReportWarning(
-        IDENTITY_LOCUS_CONFLICT,
-        f"{count} call(s) carry an rsID that the rsID identity table places elsewhere on "
-        f"{build}, so no source annotated them. A stale rsID, or coordinates converted "
-        "from another build, usually causes this.",
-        count,
-    )
+    parts = []
+    if withheld:
+        parts.append(
+            f"{withheld} call(s) carry an rsID that the rsID identity table places elsewhere "
+            f"on {build}, so no source annotated them."
+        )
+    if partial:
+        parts.append(
+            f"{partial} ALT(s) of a call carry an rsID that the rsID identity table places "
+            f"elsewhere on {build}, so no source annotated those ALTs; the call's other ALT was "
+            "still annotated."
+        )
+    if dropped:
+        parts.append(
+            f"{dropped} written rsID(s) were dropped because the rsID identity table places "
+            f"them on another ALT or allele at the same position on {build}; their calls were "
+            "still annotated, without the rsID."
+        )
+    parts.append("A stale rsID, or coordinates converted from another build, usually causes this.")
+    return ReportWarning(IDENTITY_LOCUS_CONFLICT, " ".join(parts), withheld + partial + dropped)
 
 
 def _multiple_homozygous_plp(
@@ -1698,6 +2201,99 @@ def _enrichment_keys(
         translated = identity.translate_to_grch38({key for _a, key in keyed})
         return [(a, translated[key]) for a, key in keyed if key in translated]
     return []
+
+
+def _stamp_consequences(
+    annotations: list[Annotation],
+    transcripts: TranscriptAnnotator | None,
+    build: str,
+    *,
+    mt_rcrs: bool,
+) -> ConsequenceSummary | None:
+    """Set each annotation's ``consequence`` from its own locus, REF and ALT (2.8).
+
+    Only the findings' ALTs are looked up (the annotated VCF computes every
+    record's). None, and nothing set, when the build's caches are not ready.
+    """
+    from allelix.consequence.report import (
+        ConsequenceSummary,
+        consequence,
+        count_findings,
+        lookup,
+    )
+
+    if transcripts is None or build not in ("GRCh38", "GRCh37"):
+        return None
+    cache = transcripts.open(build)
+    if cache is None:
+        return None
+    gene_map = "MANE v1.5" if build == "GRCh38" else "MANE v1.5 / GENCODE 50lift37"
+    summary = ConsequenceSummary(
+        transcripts=gene_map,
+        transcript_sets=[gene_map, "Ensembl 116 MT"],
+        dropped_transcripts=transcripts.dropped(build),
+    )
+    keyed = []
+    for a in annotations:
+        if a.locus is None or a.locus[1] <= 0 or not a.locus_ref or not a.alt:
+            continue
+        ref, alt = a.locus_ref.upper(), a.alt.upper()
+        if alt == ref or not set(ref) | set(alt) <= set("ACGT"):
+            continue
+        keyed.append((a, (a.locus[0], a.locus[1], ref, alt)))
+    found = lookup(cache, (key for _a, key in keyed), summary, mt_rcrs=mt_rcrs)
+    for a, key in keyed:
+        entries = found.get(key)
+        if entries:
+            a.consequence = consequence(entries, key, a.gene)
+    count_findings(cache, found, ((key, a.consequence is not None) for a, key in keyed), summary)
+    return summary
+
+
+def _record_csq(
+    transcripts: TranscriptAnnotator | None,
+    build: str,
+    skip_mt: bool,
+    *,
+    ucsc_mito: tuple[bool, frozenset[str]] = (False, frozenset()),
+    gnomad: GnomadAnnotator | None,
+    alphamissense: AlphaMissenseAnnotator | None,
+    cadd: CaddAnnotator | None,
+    identity: RsidIdentityAnnotator | None,
+    clinvar: ClinVarAnnotator | None,
+) -> RecordCsq | None:
+    """The annotated VCF's CSQ writer for ``build``; None when its transcript caches aren't ready.
+
+    Its gnomAD, CADD and AlphaMissense values are looked up by the GRCh38
+    key the analysis uses (ADR-0040). MT records get no CSQ where the
+    file's MT is not the rCRS (``skip_mt``), nor where the parser leaves a
+    record out as hg19's chrM (``ucsc_mito``: its decision and the names
+    declared with the rCRS length), so the CSQ follows the analysis. The writer runs after this run
+    has closed its sources, so the caller closes the writer's
+    (``RecordCsq.close``) once the VCF is written.
+    """
+    from allelix.consequence.csq import Enricher, RecordCsq
+
+    if transcripts is None or build not in ("GRCh38", "GRCh37"):
+        return None
+    cache = transcripts.open(build)
+    if cache is None:
+        return None
+    enricher = Enricher(
+        build,
+        gnomad=gnomad,
+        cadd=cadd,
+        alphamissense=alphamissense,
+        identity=identity,
+        clinvar=clinvar,
+    )
+    return RecordCsq(
+        cache,
+        enricher,
+        mt_rcrs=not skip_mt,
+        drop_ucsc_mito=ucsc_mito[0],
+        rcrs_mito_names=ucsc_mito[1],
+    )
 
 
 def _enrich(
@@ -1803,7 +2399,9 @@ def _unchecked_calls(
     placement: PlacementStats | None,
     build: str,
     split_withheld: Sequence[SplitSiteWithheld] = (),
-    split_high_value: Sequence[frozenset[str]] = (),
+    split_names: Sequence[tuple[str, ...]] = (),
+    *,
+    partial: Sequence[Variant] = (),
 ) -> list[UncheckedCall]:
     """The calls the run could not check, each with its ClinVar P/LP gene if any.
 
@@ -1820,9 +2418,11 @@ def _unchecked_calls(
     2.7.1) carries the gene of ClinVar's P/LP row at its position for an ALT
     its records carry (``plp_at_sites``), under each rsID its records name,
     or, with none, under that row's rsID, or its locus when the row has none
-    (then the row and its gene are given as evidence). It is also named under
-    each high-value rsID it stands for by placement (``split_high_value``, one
-    set per withheld site, in order), whatever IDs or ALTs its records carry.
+    (then the row and its gene are given as evidence). The names are
+    ``split_names``, one tuple per withheld site, in order: the rsIDs its
+    records write, then the high-value rsIDs placed there with its REF
+    (``attribution.site_names``, the rule extract uses too); a site named
+    under a high-value rsID is not also named by its locus.
     """
     from allelix.annotators._placement import DI_CALL, UNPLACED_WORDS
     from allelix.reports.high_value import (
@@ -1860,8 +2460,15 @@ def _unchecked_calls(
         for (site, reason), (call, gene, detail) in kept.items()
     ]
     conflicts = [v for v in variants if id(v) in conflict_ids]
+    # an ALT withheld alone is named as the same record alone is: under its own rsID that the
+    # identity table places at another locus (the first in rsID order), with that rsID's gene
+    alone = [(v, rsid, alt) for v in partial for rsid, alt in _conflict_alt_names(v)]
     unplaced = placement.unplaced_rows if placement is not None else {}
-    genes = clinvar.plp_genes({v.rsid for v in conflicts}, build) if clinvar is not None else {}
+    genes = (
+        clinvar.plp_genes({v.rsid for v in conflicts} | {rsid for _v, rsid, _a in alone}, build)
+        if clinvar is not None
+        else {}
+    )
     unplaced_genes = (
         clinvar.plp_genes(unplaced, placement.build)
         if clinvar is not None and placement is not None
@@ -1881,6 +2488,18 @@ def _unchecked_calls(
     calls.extend(
         UncheckedCall(
             rsid,
+            v.genotype,
+            UNCHECKED_IDENTITY_CONFLICT,
+            detail=f"{v.chromosome}:{v.position} on {build}",
+            plp_gene=genes.get(rsid),
+            own_plp=rsid in genes,
+            withheld_alt=alt,
+        )
+        for v, rsid, alt in alone
+    )
+    calls.extend(
+        UncheckedCall(
+            rsid,
             call,
             UNCHECKED_UNPLACED,
             detail=UNPLACED_WORDS[reason],
@@ -1891,29 +2510,26 @@ def _unchecked_calls(
         if reason != DI_CALL
     )
     # A withheld site is named where ClinVar holds a P/LP row at its position
-    # for an ALT its records carry, whatever rsIDs they name (SUP, 2.7.1);
+    # for an ALT its records carry, whatever rsIDs they name (2.7.1);
     # a high-value rsID is named by ``unchecked_sites`` in any case, written
     # or found by placement.
     # One answer per withheld site, in order: two groups at one position
     # never lend each other their evidence.
     evidence = (
-        clinvar.plp_at_sites(
-            [(w.chromosome, w.position, w.ref, w.alts) for w in split_withheld], build
-        )
+        clinvar.plp_at_sites([(w.chromosome, w.alleles) for w in split_withheld], build)
         if clinvar is not None
         else [None for _ in split_withheld]
     )
-    placed = list(split_high_value) or [frozenset() for _ in split_withheld]
-    for w, found, high_value in zip(split_withheld, evidence, placed, strict=True):
+    named = list(split_names) or [w.rsids for w in split_withheld]
+    for w, found, names in zip(split_withheld, evidence, named, strict=True):
         row_rsid, gene = found if found is not None else ("", None)
         # The P/LP row named as evidence when it is not the site's own rsID's:
         # by its rsID, or by its locus when it has none, with its gene.
         row_name = row_rsid or f"{w.chromosome}:{w.position}"
         evidence_text = f"{row_name} ({gene})" if gene else row_name
-        # The high-value rsIDs the site stands for by placement, after the
-        # rsIDs its records name.
-        extra = sorted(high_value - set(w.rsids))
-        for rsid in (*w.rsids, *extra):
+        # The names after the rsIDs its records write: placed there with its REF.
+        extra = [rsid for rsid in names if rsid not in w.rsids]
+        for rsid in names:
             own = gene is not None and rsid == row_rsid
             calls.append(
                 UncheckedCall(
@@ -1932,9 +2548,10 @@ def _unchecked_calls(
             calls.append(
                 UncheckedCall(row_rsid, w.call, UNCHECKED_SPLIT_SITE, plp_gene=gene, own_plp=True)
             )
-        else:
+        elif not extra:
             # A row without an rsID: the site is named by its locus, and the
-            # row and its gene are the evidence, not the site's own gene.
+            # row and its gene are the evidence, not the site's own gene. A
+            # site already named under a high-value rsID is not named again.
             calls.append(
                 UncheckedCall(
                     row_name, w.call, UNCHECKED_SPLIT_SITE, detail=evidence_text, plp_gene=gene
@@ -1979,25 +2596,130 @@ def _record_rows(
     Other records at the same key, such as a low-quality or hom-ref
     duplicate, get nothing.
     """
+    own_keys = _split_record_keys(with_ref)
     for v in with_ref:
         if v.record_index is None:
             continue
         for allele in {v.allele1, v.allele2} - {NO_CALL_MARKER}:
             key = (v.chromosome, v.position, cast("str", v.ref), allele)
+            key = own_keys.get((key, v.record_index), key)
             if key in annotations_by_key:
                 rows.setdefault(key, set()).add(cast("int", _allele_record(v, allele)))
     for v in recovered:
-        if v.record_index is not None and {v.allele1, v.allele2} - {NO_CALL_MARKER}:
+        if v.split_site is not None and v.split_site.two_rsids:
+            # Its records are named one by one, below; a merged record keeps
+            # its ID, and is named by position again when read.
+            continue
+        # A call left with no rsID never writes an empty ID: its record keeps
+        # its own ID column.
+        if v.record_index is not None and v.rsid and {v.allele1, v.allele2} - {NO_CALL_MARKER}:
             record_recovered[v.record_index] = v.rsid
     # A merged split pair is one rsID's call, recovered or named by one of its
-    # records: both records carry that rsID, each with its own original ID, so
-    # the annotated file pairs again when it is read (``pair_records``: the
-    # pairs whose ID columns do not both name it already; 2.7.1).
+    # records: each record whose ALT that rsID names carries it (``pair_records``:
+    # the pairs whose ID columns do not both name it already); the filter below
+    # keeps it off a record whose ALT it does not name, and off one whose ID
+    # column already is it.
+    # A pair whose ALTs two rsIDs name gives each record its own ALT's rsID
+    # where its ID column is not already exactly that rsID (found by
+    # position, or written as another ID such as ``tag;RS1``), so the file
+    # reads back as two named records of one call.
     for v in with_ref:
         records = [record for _allele, record in v.allele_records or ()]
+        site = v.split_site
+        if site is not None and site.two_rsids:
+            if records:
+                raw = {r.index: r.raw_id for r in site.records}
+                for binding in site.alleles:
+                    # A name the identity table rejected is never written: its
+                    # record keeps its own ID.
+                    if (
+                        binding.rsid
+                        and not binding.rejected
+                        and raw.get(binding.record) != binding.rsid
+                    ):
+                        record_recovered[binding.record] = binding.rsid
+            continue
         if v.rsid and records and set(records) <= pair_records:
             for record in records:
                 record_recovered[record] = v.rsid
+    # A name that is one of a record's own listed rsIDs is never recovered:
+    # the record keeps its list as written.
+    lists: dict[int, set[str]] = {}
+    for v in [*with_ref, *recovered]:
+        if v.split_site is not None:
+            for r in v.split_site.records:
+                if ";" in r.raw_id:
+                    lists[r.index] = {i for i in r.raw_id.split(";") if i.startswith("rs")}
+        elif v.record_index is not None and v.listed_rsids:
+            lists[v.record_index] = set(v.listed_rsids)
+    # A record whose own written rsID the naming chain kept is never rewritten
+    # to another name, though its call is named by another ALT's; its own rsID
+    # is still stamped (a pair's records, ``tag;RS1`` as ``rs1``; 2.7.1).
+    kept = {r: x for v in [*with_ref, *recovered] for r, x in v.naming_kept.items()}
+    # Nor is a name the identity table places at another locus ever written there as
+    # recovered. ClinVar's own rsID placed only on another ALT of the site still names its
+    # ALT, and is written there (ADR-0063's amendment).
+    elsewhere = {
+        (key[0], rsid)
+        for v in [*with_ref, *recovered]
+        for key, named in (v.naming or {}).items()
+        for rsid in named.rejected
+        if rsid in named.foreign or named.source in ("", "written", "listed")
+    }
+    # A recovered rsID is written only into a record one of whose own ALTs
+    # the chain names by it: a pair's one name never goes onto the record of
+    # an ALT it does not name.
+    own: dict[int, set[str]] = {}
+    for v in [*with_ref, *recovered]:
+        for (record, _alt), named in (v.naming or {}).items():
+            own.setdefault(record, set()).update({named.rsid} - {""})
+    # A record whose ID column already is the name is not rewritten, so it gets
+    # no ALLELIX_ORIGINAL_ID (nor ALLELIX_SOURCE_ID).
+    raw = {
+        r.index: r.raw_id
+        for v in [*with_ref, *recovered]
+        if v.split_site is not None
+        for r in v.split_site.records
+    }
+    for record, name in list(record_recovered.items()):
+        if (
+            raw.get(record) == name
+            or name in lists.get(record, ())
+            or (record in kept and name != kept[record])
+            or (record, name) in elsewhere
+            or (record in own and name not in own[record])
+        ):
+            del record_recovered[record]
+
+
+def _split_record_keys(
+    calls: Iterable[Variant],
+) -> dict[tuple[tuple[str, int, str, str], int | None], tuple[str, int, str, str]]:
+    """Each split-site ALT's key in the site's frame, mapped to its record's own REF and ALT.
+
+    A split site is read in the frame of its longest REF, but each record
+    writes the REF its own ALT needs (``GAC>G`` beside ``GA>G``, ``G>A``
+    beside ``GT>G``): the annotated VCF finds a record's findings by that
+    record's REF and ALT as written. A merged record's ALTs are in its frame
+    already and are not mapped. Each entry is keyed by the frame key and the
+    split call's own record (its findings' ``call_index``), so a lone record
+    at the same frame key, as an unsorted file can have, is never re-keyed.
+    """
+    out: dict[tuple[tuple[str, int, str, str], int | None], tuple[str, int, str, str]] = {}
+    for v in calls:
+        site = v.split_site
+        if site is None or v.ref is None or not v.allele_records:
+            continue
+        own = {r.index: r for r in site.records if "," not in r.alt}
+        for allele, index in v.allele_records:
+            record = own.get(index)
+            if record is None:
+                continue
+            frame = (v.chromosome, v.position, v.ref, allele)
+            written = (v.chromosome, v.position, record.ref.upper(), record.alt.upper())
+            if frame != written:
+                out[(frame, v.record_index)] = written
+    return out
 
 
 def _allele_record(v: Variant, allele: str | None) -> int | None:
@@ -2074,6 +2796,7 @@ def run_analysis(
     alphamissense: AlphaMissenseAnnotator | None = None,
     cadd: CaddAnnotator | None = None,
     identity: RsidIdentityAnnotator | None = None,
+    transcripts: TranscriptAnnotator | None = None,
     plausibility: PlausibilityThresholds = DEFAULT_THRESHOLDS,
     high_value_rsids: set[str] | None = None,
     panel_rsids: frozenset[str] | None = None,
@@ -2125,7 +2848,7 @@ def run_analysis(
     from allelix.parsers.vcf import VcfParser
 
     with _owned_annotators(
-        chain(annotators, (gnomad, alphamissense, cadd, identity), resource_owners)
+        chain(annotators, (gnomad, alphamissense, cadd, identity, transcripts), resource_owners)
     ) as owners:
         bound = [owners[id(a)] for a in annotators]
         _read_vendor_probe_pages(bound, parser)
@@ -2195,6 +2918,10 @@ def run_analysis(
         vcf_record_rows: dict[tuple[str, int, str, str], set[int]] = {}
         # The rsID recovered for a record's own call, by record (2.5.2).
         vcf_record_recovered: dict[int, str] = {}
+        # What names each split-site ALT, by (record, ALT): its binding's
+        # rsID, or "" where nothing names it or the name was rejected.
+        vcf_csq_bindings: dict[tuple[int, str], str] = {}
+        vcf_csq_rejected: dict[tuple[int, str], str] = {}
 
         clinvar_resolver = next((a for a in bound if a.name == "clinvar"), None)
 
@@ -2208,7 +2935,7 @@ def run_analysis(
             """The requested rsIDs a streamed call stands for (VCF: placement and REF)."""
             if not v.ref_from_input:
                 # Array and text-chip input (no REF): by ID, as annotation
-                # matches such files (supervisor ruling, 2.5.2).
+                # matches such files (since 2.5.2).
                 return {v.rsid} if v.rsid in wanted else set()
             return attributed_rsids(
                 wanted, v.chromosome, v.position, v.ref, v.rsid, attr_placements, attr_index
@@ -2224,37 +2951,49 @@ def run_analysis(
         # The input records those reference calls were rebuilt from.
         rebuilt_records: set[int] = set()
         identity_conflict_total = 0
+        # of those, the ALTs of a joined or merged call that are the conflict alone
+        identity_partial_total = 0
+        # written names dropped from calls that still go on (``_reject_misplaced``)
+        identity_name_dropped_total = 0
+        listed_unbound_total = 0
+        listed_unnamed_total = 0
+        position_dropped_total = 0
+        listed_seen: set[tuple] = set()
+        unnamed_seen: set[tuple] = set()
+        # each input record's rejected written names counted so far (``_reject_misplaced``)
+        rejected_seen: set[tuple[int, str]] = set()
         # identity-conflict calls (``id()`` of the
         # conflicts in ``conflict_ids``), named later where it matters.
         unchecked_variants: list[Variant] = []
         conflict_ids: set[int] = set()
+        # the joined or merged calls with an ALT withheld alone, named like their record alone
+        partial_variants: list[Variant] = []
 
         def _flush() -> None:
             if not batch_buf:
                 return
             # By object: resolution may replace a call with two (a split pair
             # whose ALTs name two rsIDs), and those new calls' rsIDs are recovered.
-            ids_before = {id(v): v.rsid for v in batch_buf} if collect_vcf_write_inputs else {}
+            # A listed call's rsID before resolution came only from its list, so
+            # a name resolution gives it is recovered and stamped.
+            ids_before = (
+                {id(v): "" if v.listed_rsids else v.rsid for v in batch_buf}
+                if collect_vcf_write_inputs
+                else {}
+            )
+            # Each record's one written rsID as read, for the names of a site
+            # with more than one ALT.
+            written_before = {id(v): "" if v.listed_rsids else v.rsid for v in batch_buf}
             # REF population and rsID-less resolution are one shared
             # step (ClinVar, identity table, gnomAD), the same for every
             # command that needs rsIDs. See allelix.annotators._resolution.
-            split_pairs = resolve_batch(
+            resolve_batch(
                 batch_buf,
                 clinvar=cast("ClinVarAnnotator | None", clinvar_resolver),
                 gnomad=gnomad,
                 identity=identity,
                 resolved_coords=resolved_coords,
             )
-            if split_pairs:
-                # No pair after all (D1 point 5): both records are counted,
-                # and both alleles are split-site half calls. The parser gave
-                # one call for the pair; the run assesses two.
-                nonlocal total
-                total += split_pairs
-                vcf_parser = cast("VcfParser", parser)  # only a VCF has split pairs
-                vcf_parser.split_site_calls += 2 * split_pairs
-                vcf_parser.split_site_two_rsid_calls += 2 * split_pairs
-                vcf_parser.quality_stats.split_site_half_calls += 2 * split_pairs
             # High-value rsID match runs AFTER resolution so a variant
             # entering as ID=. that resolves to a high-value rsID is still
             # caught.
@@ -2286,20 +3025,77 @@ def run_analysis(
             rsidless_total += sum(1 for v in batch_buf if not v.rsid.startswith("rs"))
             # ADR-0063: a named call at a position the identity table does not
             # give for its rsID on this build reaches no source.
+            nonlocal identity_conflict_total, identity_partial_total, identity_name_dropped_total
+            nonlocal listed_unbound_total
+            nonlocal listed_unnamed_total, position_dropped_total
+            listed_unbound_total += _unbound_listed(
+                batch_buf, identity, effective_build, listed_seen
+            )
+            written_rejected, found_dropped = _reject_misplaced(
+                batch_buf, identity, effective_build, rejected_seen
+            )
+            identity_name_dropped_total += written_rejected
+            position_dropped_total += found_dropped
             conflicts = _identity_conflicts(batch_buf, identity, effective_build)
-            nonlocal identity_conflict_total
-            identity_conflict_total += len(conflicts)
+            # Each ALT's name, after the identity checks: a rejected name names nothing.
+            site_names = _name_site_alts(
+                batch_buf,
+                cast("ClinVarAnnotator | None", clinvar_resolver),
+                identity,
+                effective_build,
+                written_before,
+                gnomad=gnomad,
+                conflicts=conflicts,
+            )
+            # Counted on each record's final name, after the identity checks.
+            # Each called listed input record left with no rsID counts once, on
+            # its own final naming: a split site's record by its own ALTs' one
+            # names (``alt_naming``; a named sibling, or a full call's name,
+            # does not name it), any other record by its call's rsID.
+            for v in batch_buf:
+                if not {v.allele1, v.allele2} - {NO_CALL_MARKER} or v.naming_conflict:
+                    # a whole-call conflict counts no listed counter
+                    continue
+                for key, _listed, _ref, alt_field, called, _own in _listed_records(v):
+                    if key[0] == "site" and _record_lost(v, key[3], alt_field):
+                        # nor does a record that is the conflict on its own (a merged record:
+                        # each of its ALTs, as its split form)
+                        continue
+                    site = v.split_site
+                    if site is None or not site.records:
+                        named = v.rsid.startswith("rs")
+                    else:
+                        index = key[3]
+                        named = any(
+                            site_names.get((index, a.upper()), "").startswith("rs")
+                            for a in alt_field.split(",")
+                        )
+                    if called and not named and key not in unnamed_seen:
+                        unnamed_seen.add(key)
+                        listed_unnamed_total += 1
+            partial = _partial_conflicts([v for v in batch_buf if id(v) not in conflicts])
+            identity_conflict_total += len(conflicts) + partial
+            identity_partial_total += partial
+            partial_variants.extend(_with_partial_conflict(batch_buf, conflicts))
             # kept to name the ones at high-value or P/LP sites.
             unchecked_variants.extend(v for v in batch_buf if id(v) in conflicts)
             conflict_ids.update(conflicts)
             to_annotate = (
                 [v for v in batch_buf if id(v) not in conflicts] if conflicts else batch_buf
             )
+            # A full split-site call whose ALTs two rsIDs name is also read
+            # under each rsID by the sources that read by rsID; the
+            # views are never counted as calls.
+            views = [view for v in to_annotate for view in rsid_views(v)]
+            if views:
+                to_annotate = [*to_annotate, *views]
             batch_new: list[Annotation] = []
-            for run in _record_runs(to_annotate):
+            for run, lost in _conflict_runs(_record_runs(to_annotate)):
                 run_new: list[Annotation] = []
+                trimmed = _trimmed_views(run)
                 for annotator in bound:
-                    run_new.extend(_annotate_batch(annotator, run))
+                    run_new.extend(_annotate_batch(annotator, run, trimmed))
+                run_new = _drop_conflict_alts(run_new, lost)
                 _mark_haploid(run_new, run)
                 batch_new.extend(run_new)
             annotations.extend(batch_new)
@@ -2321,24 +3117,93 @@ def run_analysis(
                 by_index.update(
                     (record, v) for v in with_ref for _allele, record in v.allele_records or ()
                 )
+                own_keys = _split_record_keys(with_ref)
                 for a in batch_new:
                     if not a.alt:
                         continue
                     if a.record_key is not None:
                         # ADR-0047: matched after trimming; stamp the
                         # allele as the record wrote it.
-                        vcf_annotations_by_key.setdefault(a.record_key, []).append(a)
+                        key = own_keys.get((a.record_key, a.call_index), a.record_key)
+                        vcf_annotations_by_key.setdefault(key, []).append(a)
                         continue
                     record = _record_for(a, by_index, by_locus, by_rsid)
                     if record is None or record.ref is None:
                         continue
                     key = (record.chromosome, record.position, record.ref, a.alt)
+                    key = own_keys.get((key, a.call_index), key)
                     vcf_annotations_by_key.setdefault(key, []).append(a)
+                # An ALT's CSQ name is the rsID of its own finding; else its own
+                # binding (found by position or from a placed listed name, or a
+                # single-ALT record's written rsID); else none. A multi-ALT
+                # record's one written rsID cannot say which ALT it names, so it
+                # names only an ALT whose finding carries it.
+                found: dict[tuple[int, str], str] = {}
+                for a in batch_new:
+                    if a.record_index is not None and a.alt and a.rsid.startswith("rs"):
+                        found.setdefault((a.record_index, a.alt.upper()), a.rsid)
+                for v in with_ref:
+                    for key, named in (v.naming or {}).items():
+                        # a ClinVar own rsID placed at another locus names its ALT nowhere
+                        # in CSQ, ClinVar's row included, whatever names the call
+                        if bad := named.clinvar_rejected & named.foreign:
+                            had = vcf_csq_rejected.get(key, "")
+                            vcf_csq_rejected[key] = "&".join(
+                                sorted({*filter(None, had.split("&")), *bad})
+                            )
+                    if (
+                        (id(v) in conflicts or v.naming_conflict)
+                        and v.record_index is not None
+                        and v.rsid
+                    ):
+                        # the rejected name names none of the record's ALTs in CSQ, a
+                        # no-call's (never read by a source, so never a conflict above) too
+                        for alt in (v.input_alt or "").split(","):
+                            if alt:
+                                had = vcf_csq_rejected.get((v.record_index, alt.upper()), "")
+                                vcf_csq_rejected[(v.record_index, alt.upper())] = "&".join(
+                                    sorted({*filter(None, had.split("&")), v.rsid})
+                                )
+                    if id(v) in conflicts or v.alt_names is not None:
+                        # A conflict's ALT is left to its own ClinVar row; a site
+                        # with more than one ALT is named below, whatever the call.
+                        continue
+                    if v.naming is not None and v.split_site is None:
+                        # the chain's name for each ALT, called or not: never a
+                        # finding's label, and never copied from a finding
+                        for key, named in v.naming.items():
+                            vcf_csq_bindings.setdefault(key, named.rsid)
+                        continue
+                    if v.split_site is None and v.record_index is not None:
+                        carried = {v.allele1.upper(), v.allele2.upper()}
+                        alts = [a for a in (v.input_alt or "").split(",") if a]
+                        for alt in alts:
+                            if alt.upper() not in carried:
+                                continue
+                            name = found.get((v.record_index, alt.upper()), "")
+                            # one real ALT (beside <NON_REF>, <*> or *) is a single-ALT record
+                            real = [x for x in alts if not _symbolic_alt(x)]
+                            if not name and len(real) == 1 and v.rsid.startswith("rs"):
+                                name = v.rsid
+                            vcf_csq_bindings.setdefault((v.record_index, alt.upper()), name)
+                        continue
+                # Every ALT of a site with more than one ALT, called or not, by
+                # its one name (``alt_naming``), as its ClinVar finding names it.
+                vcf_csq_bindings.update(site_names)
                 _record_rows(
                     # A call the identity check rejected (ADR-0063) produced
                     # no finding and is eligible for none.
                     [v for v in with_ref if id(v) not in rebuilt_calls and id(v) not in conflicts],
-                    [v for v in batch_buf if v.rsid != ids_before.get(id(v), "")],
+                    # A name that is one of the record's own listed rsIDs is
+                    # not recovered: the record keeps its list as written.
+                    [
+                        v
+                        for v in batch_buf
+                        if v.rsid != ids_before.get(id(v), "")
+                        and not (v.listed_rsids and v.rsid in v.listed_rsids)
+                        # a name the identity check rejected is never recovered
+                        and id(v) not in conflicts
+                    ],
                     vcf_annotations_by_key,
                     vcf_record_rows,
                     vcf_record_recovered,
@@ -2432,9 +3297,7 @@ def run_analysis(
                 if decision.skip_mt and variant.chromosome == "MT":
                     mt_skipped += 1
                     continue
-                if track_seeds and known_snp_seed(variant) is not None:
-                    late_seeds.append(variant)
-                _accept(replace(variant, build=effective_build))
+                _accept(_taken(variant, effective_build, late_seeds, track_seeds=track_seeds))
         rc_keys: set[tuple[str, Locus]] = set()
         rc_split: set[tuple[Locus, str]] = set()
         for call in reference_carried_calls(
@@ -2492,15 +3355,22 @@ def run_analysis(
                 # The identity check (ADR-0063) runs as for every call: a named
                 # single-base record placed elsewhere is a counted conflict.
                 conflicts = _identity_conflicts(chunk, identity, effective_build)
-                identity_conflict_total += len(conflicts)
+                partial = _partial_conflicts([v for v in chunk if id(v) not in conflicts])
+                identity_conflict_total += len(conflicts) + partial
+                identity_partial_total += partial
+                partial_variants.extend(_with_partial_conflict(chunk, conflicts))
                 unchecked_variants.extend(v for v in chunk if id(v) in conflicts)
                 conflict_ids.update(conflicts)
                 # One rsID can stand at two placements in a chunk: annotate in
                 # runs so each finding keeps its own call (ADR-0062).
-                for run in _record_runs([v for v in chunk if id(v) not in conflicts]):
+                for run, lost in _conflict_runs(
+                    _record_runs([v for v in chunk if id(v) not in conflicts])
+                ):
                     found: list[Annotation] = []
+                    trimmed = _trimmed_views(run)
                     for annotator in ref_sources:
-                        found.extend(_annotate_batch(annotator, run))
+                        found.extend(_annotate_batch(annotator, run, trimmed))
+                    found = _drop_conflict_alts(found, lost)
                     _mark_haploid(found, run)
                     annotations.extend(found)
         if isinstance(parser, VcfParser) and panel_rsids:
@@ -2531,6 +3401,10 @@ def run_analysis(
         # an annotation without an allele-specific key gets no value.
         enrichment_keys = _enrichment_keys(annotations, effective_build, identity)
         enriched_by = _enrich(enrichment_keys, gnomad, alphamissense, cadd)
+        # 2.8: each finding's own ALT on its gene's main transcript.
+        consequence_summary = _stamp_consequences(
+            annotations, transcripts, effective_build, mt_rcrs=not decision.skip_mt
+        )
         # ADR-0041: zygosity x gnomAD frequency where gnomAD was queried;
         # every other annotation says why it was not assessed (ADR-0050).
         _flag_plausibility(
@@ -2544,16 +3418,53 @@ def run_analysis(
             gnomad,
         )
         ploidy_contradictions.close()
+        parsed_stats = getattr(parser, "quality_stats", None)
+        unreadable = set(parsed_stats.source_id_unreadable) if parsed_stats is not None else set()
+        # An earlier pass's display IDs: naming that rsID again is not a recovery.
+        display_ids = parsed_stats.display_ids if parsed_stats is not None else {}
+        shown_ids = set(display_ids.values())
+        for record, name in list(vcf_record_recovered.items()):
+            if display_ids.get(record) == name:
+                del vcf_record_recovered[record]
+        if parsed_stats is not None and parsed_stats.source_id_foreign:
+            # The file's key is another's: a record whose ID is rewritten gets no
+            # provenance, and is counted (once, with any value it carries)
+            unreadable |= set(vcf_record_recovered)
+        source_unreadable = len(unreadable)
         warnings = [
             w
             for w in [
                 _multiple_homozygous_plp(annotations, plausibility),
                 _contradictory_calls_warning(ploidy_contradictions.count),
-                _split_site_calls_warning(
-                    getattr(parser, "split_site_calls", 0),
-                    getattr(parser, "split_site_two_rsid_calls", 0),
+                _split_site_calls_warning(getattr(parser, "split_site_calls", 0)),
+                _compound_haplotype_warning(getattr(parser, "compound_haplotype_sites", 0)),
+                _identity_conflict_warning(
+                    identity_conflict_total - identity_partial_total,
+                    identity_name_dropped_total,
+                    effective_build,
+                    partial=identity_partial_total,
                 ),
-                _identity_conflict_warning(identity_conflict_total, effective_build),
+                _listed_rsid_warning(listed_unbound_total),
+                _count_warning(
+                    LISTED_RSID_UNNAMED,
+                    listed_unnamed_total,
+                    "{n} records whose ID column lists rsIDs were left with no rsID: no listed "
+                    "rsID could be bound to their called ALT.",
+                ),
+                _count_warning(
+                    POSITION_FOUND_RSID_DROPPED,
+                    position_dropped_total,
+                    "{n} rsIDs found by position are placed elsewhere by the rsID identity "
+                    "table and were dropped; the calls were read without them.",
+                ),
+                _count_warning(
+                    SOURCE_ID_UNREADABLE,
+                    source_unreadable,
+                    "{n} records have no usable ALLELIX_SOURCE_ID: the value or its header "
+                    "declaration could not be read, so the ID column was read instead, or the "
+                    "file declares the field in another form, so a rewritten ID column could "
+                    "not be recorded.",
+                ),
             ]
             if w
         ]
@@ -2567,6 +3478,9 @@ def run_analysis(
         if gnomad is not None and gnomad_queried[0] and gnomad not in enriched_by:
             # Queried as allele evidence only: used, though it enriched nothing.
             annotators_used.append((gnomad.name, gnomad.version()))
+        if transcripts is not None and consequence_summary is not None:
+            # The build's transcript caches were read for the findings' gene effects.
+            annotators_used.append((transcripts.name, consequence_summary.transcripts))
 
         # panel coverage derives genotyped rsIDs above (state 2+3
         # boundary) and annotated rsIDs from the post-enrichment annotation
@@ -2594,9 +3508,11 @@ def run_analysis(
             vcf_recovered_rsids = {
                 (chrom, pos, ref, alt): rsid
                 for rsid, (chrom, pos, ref, alt) in resolved_coords.items()
+                if rsid not in shown_ids
             }
             vcf_stats = getattr(parser, "quality_stats", None)
             vcf_write_inputs = _VcfWriteInputs(
+                sample_index=getattr(parser, "_sample_idx", None),
                 annotations_by_key=vcf_annotations_by_key,
                 recovered_rsids=vcf_recovered_rsids,
                 record_rows=vcf_record_rows,
@@ -2604,6 +3520,22 @@ def run_analysis(
                 reference_rows=vcf_stats.reference_rows if vcf_stats is not None else {},
                 reference_records=frozenset(rebuilt_records),
                 reference_split=frozenset(rc_split),
+                csq=_record_csq(
+                    transcripts,
+                    effective_build,
+                    decision.skip_mt,
+                    ucsc_mito=(
+                        bool(getattr(parser, "drop_ucsc_mito", False)),
+                        frozenset(getattr(parser, "rcrs_mito_names", frozenset())),
+                    ),
+                    gnomad=gnomad,
+                    alphamissense=alphamissense,
+                    cadd=cadd,
+                    identity=identity,
+                    clinvar=cast("ClinVarAnnotator | None", clinvar_resolver),
+                ),
+                csq_names=vcf_csq_bindings,
+                csq_rejected=vcf_csq_rejected,
             )
 
         clinvar_counts = clinvar_resolver.run_counts() if clinvar_resolver is not None else {}
@@ -2627,6 +3559,12 @@ def run_analysis(
             for a in annotators
             if a.name in STRAND_CHECKED_SOURCES and a.serves_build(effective_build)
         }
+        # The cached GWAS release's rows left out for a direction conflict.
+        gwas_direction_conflict = sum(
+            _direction_conflict(a)
+            for a in annotators
+            if a.name == "gwas" and a.serves_build(effective_build)
+        )
         array_quality: ArrayInputStats | None = None
         if is_array:
             # The parser's counts from this, its last, parse (ADR-0051).
@@ -2662,21 +3600,18 @@ def run_analysis(
                 effective_build,
                 getattr(parser, "split_site_withheld", ()),
                 [
-                    frozenset(
-                        rsid
-                        for record_id in w.rsids or ("",)
-                        for rsid in attributed_rsids(
-                            hv_set,
-                            w.chromosome,
-                            w.position,
-                            w.ref or None,
-                            record_id,
-                            attr_placements,
-                            attr_index,
-                        )
+                    site_names(
+                        hv_set,
+                        w.chromosome,
+                        w.position,
+                        w.refs,
+                        w.rsids,
+                        attr_placements,
+                        attr_index,
                     )
                     for w in getattr(parser, "split_site_withheld", ())
                 ],
+                partial=partial_variants,
             ),
             panel_rsids=result_panel,
             genotyped_panel_rsids=result_genotyped,
@@ -2693,6 +3628,7 @@ def run_analysis(
             no_ref_variant_count=no_ref_total,
             rsidless_variant_count=rsidless_total,
             vcf_write_inputs=vcf_write_inputs,
+            consequence_summary=consequence_summary,
             vcf_quality=_with_trimmed_matches(
                 getattr(parser, "quality_stats", None), clinvar_counts
             ),
@@ -2702,14 +3638,26 @@ def run_analysis(
             if is_array
             else None,
             high_value_vcf_states=high_value_states(
-                getattr(parser, "quality_stats", None), hv_placements, hv_set, effective_build
+                getattr(parser, "quality_stats", None),
+                hv_placements,
+                hv_set,
+                effective_build,
+                _decided_sites(parser),
             ),
             clinvar_scored_down=scored_down_count(annotations),
             clinvar_scored_down_variants=scored_down_variants(annotations),
             clinvar_unrecognised=clinvar_counts.get("unrecognised_rows", 0),
             clinvar_common_allele=common_allele_count(annotations),
             strand_abstentions=strand_abstentions,
+            gwas_direction_conflict=gwas_direction_conflict,
         )
+
+
+def _direction_conflict(annotator: Annotator) -> int:
+    """The source's saved ``direction_conflict`` count (GWAS), or 0."""
+    counts_fn = getattr(annotator, "source_skip_counts", None)
+    counts = counts_fn() if callable(counts_fn) else None
+    return int((counts or {}).get("direction_conflict", 0))
 
 
 # The pre-scan parses the file once more; its malformed-line warnings would
@@ -2958,7 +3906,16 @@ def with_effective_build(
             continue
         if track and known_snp_seed(variant) is not None:
             seen.append(variant)
-        yield replace(variant, build=decision.build)
+        # A shallow copy with the build set (``copy.copy``'s, without its
+        # reduce protocol): what ``replace(variant, build=...)`` gives (every
+        # field is an init field, and ``__post_init__`` only uppercases what the
+        # parser already uppercased), without re-running it.
+        # The caller's call is a new object; the parser's own is left as it was.
+        kind = type(variant)
+        out = kind.__new__(kind)
+        out.__dict__.update(variant.__dict__)
+        out.build = decision.build
+        yield out
     if track:
         late = detect_build(seen)
         check_late_seeds(decision, late, file_name)

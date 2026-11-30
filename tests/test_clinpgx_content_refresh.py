@@ -15,12 +15,11 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-import allelix
 from allelix.annotators import pharmgkb
 from allelix.annotators.pharmgkb import PharmGKBAnnotator
 from allelix.cli import main
 
-_FIXTURES = Path(allelix.__file__).resolve().parent.parent / "tests/fixtures/mock_pharmgkb"
+_FIXTURES = Path(__file__).resolve().parent / "fixtures/mock_pharmgkb"
 _LEGACY_FIELDS = {
     "name",
     "source_url",

@@ -69,8 +69,8 @@ Python 3.13 joins the existing 3.11/3.12 validation matrix and package classifie
 Warnings remain errors and the coverage floor and publication workflow remain
 unchanged. Routine private work uses local regression/static checks and
 independent review. Hosted Linux validation is reserved for the finished
-candidate before main/public release, together with the owner-run FULL Mac
-battery on the exact final RC. Windows execution is not a release gate.
+candidate before main/public release, together with the full Mac release run
+on the exact final RC. Windows execution is not a release gate.
 
 ## Verification and limits
 
@@ -87,7 +87,7 @@ live-source, complete platform or final release readiness.
 
 ## Amendment 2.6.0 (2026-10-30): a switched-off source is not used through callbacks
 
-ADR-0067 (owner decision D3) reverses the context note above. A ClinVar, gnomAD or identity-table provider the user switched off is no longer used through another source's reference-filter or placement callback. The callbacks read a stand-in that reads as an absent cache. Ownership is unchanged: the registry still lists every source, and each still closes once per run.
+ADR-0067 (a switched-off source is fully off) reverses the context note above. A ClinVar, gnomAD or identity-table provider the user switched off is no longer used through another source's reference-filter or placement callback. The callbacks read a stand-in that reads as an absent cache. Ownership is unchanged: the registry still lists every source, and each still closes once per run.
 
 ## Amendment 2.6.0 (2026-11-01): Python versions
 

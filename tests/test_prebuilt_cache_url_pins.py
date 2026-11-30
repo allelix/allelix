@@ -22,6 +22,7 @@ from allelix.databases import (
     gnomad_loader,
     rsid_identity_loader,
     snpedia_loader,
+    transcript_loader,
 )
 
 HF_CACHE_URLS = {
@@ -30,6 +31,27 @@ HF_CACHE_URLS = {
     "gnomad": gnomad_loader.GNOMAD_CACHE_URL,
     "rsid_identity": rsid_identity_loader.RSID_IDENTITY_CACHE_URL,
     "snpedia": snpedia_loader.SNPEDIA_CACHE_URL,
+    "transcripts_GRCh38": transcript_loader.TRANSCRIPT_CACHE_URLS["GRCh38"],
+    "transcripts_GRCh37": transcript_loader.TRANSCRIPT_CACHE_URLS["GRCh37"],
+    "transcript_windows_GRCh38": transcript_loader.WINDOW_CACHE_URLS["GRCh38"],
+    "transcript_windows_GRCh37": transcript_loader.WINDOW_CACHE_URLS["GRCh37"],
+}
+
+# The transcript caches as published at allelix/allelix-transcripts (2.8):
+# each asset's SHA-256, read from the published files.
+TRANSCRIPT_ASSETS = {
+    "transcripts.GRCh38.sqlite.gz": (
+        "6fbd85b4f35c0f76cec29c74476cdf523848f284c5de61f871b94b95798f4bfe"
+    ),
+    "transcript_windows.GRCh38.sqlite.gz": (
+        "12d5f2bf0a549a992f45b7d2730625051f933dbce879940e915af850b8334c40"
+    ),
+    "transcripts.GRCh37.sqlite.gz": (
+        "9b599b329add1814c819ba4c74f679a8a58d18a7bc85aa5c05f9b14f20c08c19"
+    ),
+    "transcript_windows.GRCh37.sqlite.gz": (
+        "53664849c9ce8f7c43fddb70d17be69f392af568f077b401c61b417e20d4dbe7"
+    ),
 }
 
 
@@ -78,3 +100,27 @@ def test_identity_url_pin_keeps_the_released_asset_digest() -> None:
     assert urlsplit(rsid_identity_loader.RSID_IDENTITY_CACHE_URL).path.endswith(
         "/rsid_identity.sqlite.gz"
     )
+
+
+@pytest.mark.parametrize("build", ["GRCh38", "GRCh37"])
+def test_transcript_pins_pair_each_asset_with_its_published_digest(build: str) -> None:
+    """Each URL names its build's asset at the one dataset commit, beside that file's SHA-256."""
+    commit = transcript_loader.TRANSCRIPTS_HF_COMMIT
+    assert re.fullmatch(r"[0-9a-f]{40}", commit)
+    for urls, digests, asset in (
+        (
+            transcript_loader.TRANSCRIPT_CACHE_URLS,
+            transcript_loader.TRANSCRIPT_CACHE_SHA256,
+            f"transcripts.{build}.sqlite.gz",
+        ),
+        (
+            transcript_loader.WINDOW_CACHE_URLS,
+            transcript_loader.WINDOW_CACHE_SHA256,
+            f"transcript_windows.{build}.sqlite.gz",
+        ),
+    ):
+        assert urls[build] == (
+            f"https://huggingface.co/datasets/allelix/allelix-transcripts/resolve/{commit}/{asset}"
+        )
+        assert re.fullmatch(r"[0-9a-f]{64}", digests[build])
+        assert digests[build] == TRANSCRIPT_ASSETS[asset]

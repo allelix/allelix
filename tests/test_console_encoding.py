@@ -299,7 +299,12 @@ def test_db_clean_in_an_ascii_locale_prints_an_undecodable_path_as_its_bytes(tmp
     )
 
     _ok(result)
-    assert b"caf\xe9" in result.stdout.replace(b"\n", b"")
+    # rich folds the table's title to the table's width and centres each line, so the path
+    # can wrap anywhere, its last line padded: match it with each line's padding removed
+    folded = b"".join(line.strip() for line in result.stdout.splitlines())
+    assert b"caf\xe9" in folded
+    assert os.fsencode(os.fsdecode(data)) in folded  # the whole path, none of it dropped
+    assert b"..." not in result.stdout and "\u2026".encode() not in result.stdout
 
 
 def test_an_undecodable_command_line_value_in_an_ascii_locale_prints_as_its_bytes(tmp_path):

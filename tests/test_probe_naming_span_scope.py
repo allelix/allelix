@@ -8,7 +8,7 @@ Neither is interpretation; no ClinVar finding may be emitted for D/I.
 """
 
 import pytest
-from test_outside_review_rc1_b import (
+from test_chip_identity_and_di_probe_naming import (
     BUILDS,
     POS_A,
     RSB,
@@ -60,7 +60,7 @@ def test_probe_naming_covers_the_span_and_keeps_existing_names(
                 clinvar.annotate(call) if path == "single" else clinvar.batch_annotate([call])
             )
             assert not list(findings), "a D/I probe must never become a ClinVar finding"
-            # The old accessor permits a direct RC1 preservation check too.
+            # The old accessor permits a direct check that the earlier behaviour is kept too.
             getter = getattr(clinvar, "unchecked", None) or clinvar.unchecked_at_plp_loci
             names = list(getter())
     assert ((PROBE, "di_call") in names) is named, names

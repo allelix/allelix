@@ -20,6 +20,7 @@ from allelix.annotators.base import (
     forward_alleles_at_call,
     variant_locus,
 )
+from allelix.annotators.rare_alleles import prune_rare_alleles
 from allelix.databases.cache_state import CacheState, CacheStatus, cache_state, connect_readonly
 from allelix.databases.gwas_loader import (
     _CATEGORIZER_VERSION,
@@ -27,6 +28,8 @@ from allelix.databases.gwas_loader import (
     GWAS_CATALOG_URL,
     GWAS_DB_FILENAME,
     GWAS_MIN_ROWS,
+    _ci_identifies_odds_ratio,
+    _raises_odds,
     gwas_source_hash,
     load_gwas_tsv,
     retained_source_stamp,
@@ -47,6 +50,7 @@ from allelix.utils.allele import (
     STRAND_ABSTAIN_REASONS,
     STRAND_COMPLEMENT,
     STRAND_DIRECT,
+    STRAND_FORWARD_CONFLICT,
     STRAND_NOT_IN_IDENTITY,
     complement,
     forward_strand_reading,
@@ -73,7 +77,7 @@ _MUST_INCLUDE_RSIDS = frozenset(
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
 
-    from allelix.annotators.base import ForwardSiteProvider
+    from allelix.annotators.base import ForwardSiteProvider, RareAlleleProvider
     from allelix.annotators.rsid_identity import ForwardSite
     from allelix.models import Variant
 
@@ -91,10 +95,6 @@ _BATCH_CHUNK = 500  # SQLite default SQLITE_MAX_VARIABLE_NUMBER is 999
 # ``Annotation.trait``; ``description`` is rebuilt below from the structured
 # parts so display surfaces still show the PheCode label.
 _PHECODE_SUFFIX_RE = re.compile(r"\s*\(PheCode\s+([\d.]+)\)\s*$")
-_POSITIVE_CI_NUMBER = r"(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?"
-_ODDS_RATIO_CI_RE = re.compile(
-    rf"^\[\s*{_POSITIVE_CI_NUMBER}\s*(?:-|\u2013)\s*{_POSITIVE_CI_NUMBER}\s*\]$"
-)
 
 
 def _split_trait_and_phecode(raw_trait: str) -> tuple[str, str]:
@@ -108,20 +108,6 @@ def _split_trait_and_phecode(raw_trait: str) -> tuple[str, str]:
     if m is None:
         return raw_trait.strip(), ""
     return raw_trait[: m.start()].rstrip(), m.group(1)
-
-
-def _ci_identifies_odds_ratio(ci_text: str | None) -> bool:
-    """True only for GWAS Catalog's bare positive ratio-interval shape.
-
-    ``OR or BETA`` combines two incompatible measures. The adjacent
-    ``95% CI (TEXT)`` column is the only discriminator the Catalog export
-    provides: odds ratios use a bare positive interval such as
-    ``[0.95-1.05]``; beta rows carry units or direction text such as
-    ``[0.01-0.03] unit increase``. Missing, descriptive, negative, and
-    otherwise ambiguous intervals abstain so beta values never receive
-    odds-ratio thresholds.
-    """
-    return ci_text is not None and _ODDS_RATIO_CI_RE.fullmatch(ci_text.strip()) is not None
 
 
 def _magnitude(
@@ -196,7 +182,7 @@ def _effect_direction(
         return EFFECT_UNKNOWN, ""
     text = (ci_text or "").lower()
     if "decrease" in text:
-        signed = -or_beta
+        signed = -abs(or_beta)
     elif "increase" in text or or_beta < 0:
         signed = or_beta
     else:
@@ -232,6 +218,7 @@ class GWASCatalogAnnotator(Annotator):
         *,
         filter_traits: bool = True,
         forward_site_provider: ForwardSiteProvider | None = None,
+        rare_allele_provider: RareAlleleProvider | None = None,
     ) -> None:
         """Initialize with path to the data directory.
 
@@ -245,7 +232,10 @@ class GWASCatalogAnnotator(Annotator):
         self._conn: sqlite3.Connection | None = None
         self._filter_traits = filter_traits
         self._forward_site_provider = forward_site_provider
-        self._strand_abstained = dict.fromkeys(STRAND_ABSTAIN_REASONS, 0)
+        self._rare_allele_provider = rare_allele_provider
+        self._strand_abstained = dict.fromkeys(
+            (*STRAND_ABSTAIN_REASONS, STRAND_FORWARD_CONFLICT), 0
+        )
 
     def _connection(self) -> sqlite3.Connection:
         if self._conn is None:
@@ -446,6 +436,11 @@ class GWASCatalogAnnotator(Annotator):
             return None
         return self._forward_site_provider(rsids, build)
 
+    def _rare_alleles(self, rsids: set[str], build: str) -> dict[str, frozenset[str]]:
+        if self._rare_allele_provider is None or not rsids:
+            return {}
+        return self._rare_allele_provider(rsids, build)
+
     def _forward_risk_allele(self, risk_allele: str, forward: frozenset[str] | None) -> str | None:
         """The risk allele on the forward strand, or None (counted) when it abstains."""
         if forward is None:
@@ -474,14 +469,15 @@ class GWASCatalogAnnotator(Annotator):
 
         sql = (
             "SELECT risk_allele, trait, p_value, or_beta, ci_text, gene, "
-            "study_accession, pubmed_id, trait_category "
+            "study_accession, pubmed_id, trait_category, mapped_trait_uri "
             "FROM gwas_associations WHERE rsid = ?"
         )
         rows = self._connection().execute(sql, (variant.rsid,)).fetchall()
         if not rows:
             return []
         sites = self._forward_sites({variant.rsid}, variant.build)
-        return list(self._annotations_for(variant, rows, sites))
+        rare = self._rare_alleles({variant.rsid}, variant.build) if sites else {}
+        return list(self._annotations_for(variant, rows, sites, rare))
 
     def batch_annotate(self, variants: Iterable[Variant]) -> Iterator[Annotation]:
         """Bulk-annotate via chunked ``WHERE rsid IN (...)`` queries.
@@ -510,7 +506,7 @@ class GWASCatalogAnnotator(Annotator):
             placeholders = ",".join("?" * len(chunk))
             cursor = conn.execute(
                 f"SELECT rsid, risk_allele, trait, p_value, or_beta, ci_text, gene, "
-                f"study_accession, pubmed_id, trait_category "
+                f"study_accession, pubmed_id, trait_category, mapped_trait_uri "
                 f"FROM gwas_associations WHERE rsid IN ({placeholders})",
                 chunk,
             )
@@ -518,29 +514,43 @@ class GWASCatalogAnnotator(Annotator):
                 rows_by_rsid.setdefault(row[0], []).append(row[1:])
 
         sites_by_build: dict[str, dict[str, ForwardSite] | None] = {}
+        rare_by_build: dict[str, dict[str, frozenset[str]]] = {}
         for build in {v.build for v in variants_list}:
             wanted = {v.rsid for v in variants_list if v.build == build and v.rsid in rows_by_rsid}
-            sites_by_build[build] = self._forward_sites(wanted, build)
+            sites = self._forward_sites(wanted, build)
+            sites_by_build[build] = sites
+            # Only the sites with three or more alleles can have one to set aside.
+            rare_by_build[build] = self._rare_alleles(
+                {rsid for rsid, (_, _, alleles) in (sites or {}).items() if len(alleles) >= 3},
+                build,
+            )
 
         for variant in variants_list:
             rows = rows_by_rsid.get(variant.rsid)
             if not rows:
                 continue
-            yield from self._annotations_for(variant, rows, sites_by_build[variant.build])
+            yield from self._annotations_for(
+                variant, rows, sites_by_build[variant.build], rare_by_build[variant.build]
+            )
 
     def _annotations_for(
         self,
         variant: Variant,
         rows: list[tuple],
         sites: dict[str, ForwardSite] | None,
+        rare: dict[str, frozenset[str]],
     ) -> Iterator[Annotation]:
         """The annotations of one call from its rsID's association rows.
 
         ``sites`` is None when no identity table is wired (tests,
         standalone use): risk alleles are then compared as written.
+        ``rare`` holds the rsIDs' gnomAD-rare ALTs, set aside from the
+        reading where the call does not carry them (`prune_rare_alleles`).
         """
         user_diploid = diploid_label(variant)
         forward = forward_alleles_at_call(variant, sites) if sites is not None else None
+        forward = prune_rare_alleles(forward, rare.get(variant.rsid, frozenset()), variant)
+        conflicted = _forward_conflicts(rows, forward if sites is not None else None, sites)
         for row in rows:
             (
                 risk_allele,
@@ -552,7 +562,17 @@ class GWASCatalogAnnotator(Annotator):
                 study_accession,
                 pubmed_id,
                 trait_category,
+                mapped_trait_uri,
             ) = row
+
+            if (
+                _raises_odds(risk_allele, or_beta, ci_text)
+                and _trait_group(mapped_trait_uri, trait) in conflicted
+            ):
+                # Rows of one variant and trait that read as two forward
+                # alleles: none is assessed, whatever the genotype (2.8).
+                self._strand_abstained[STRAND_FORWARD_CONFLICT] += 1
+                continue
 
             if self._filter_traits and trait_category in _EXCLUDED_TRAIT_CATEGORIES:
                 continue
@@ -616,6 +636,39 @@ class GWASCatalogAnnotator(Annotator):
                 effect_direction=direction,
                 effect_measure=measure,
             )
+
+
+def _trait_group(mapped_trait_uri: str | None, trait: str) -> tuple[str, str]:
+    """One rsID's vote group (`gwas_loader._vote_group`): its exact URI, else its exact trait."""
+    return ("uri", mapped_trait_uri) if mapped_trait_uri else ("trait", trait)
+
+
+def _forward_conflicts(
+    rows: list[tuple], forward: frozenset[str] | None, sites: dict[str, ForwardSite] | None
+) -> set[tuple[str, str]]:
+    """The vote groups whose odds-raising rows read as two different forward alleles.
+
+    Read for every row before any carrier check or row choice, so no
+    genotype can be told that both alleles of one site raise the odds of one
+    trait. A row whose strand reading abstains stands for no allele; rows
+    that do not raise the odds (`_raises_odds`) take no part. Without an
+    identity table (``sites`` None) the alleles are compared as written.
+    """
+    seen: dict[tuple[str, str], set[str]] = {}
+    for risk_allele, trait, _p, or_beta, ci_text, *_rest, mapped_trait_uri in rows:
+        if not _raises_odds(risk_allele, or_beta, ci_text):
+            continue
+        allele = risk_allele
+        if sites is not None:
+            reading = forward_strand_reading((risk_allele,), forward) if forward else None
+            if reading == STRAND_DIRECT:
+                allele = risk_allele
+            elif reading == STRAND_COMPLEMENT:
+                allele = complement(risk_allele)
+            else:
+                continue
+        seen.setdefault(_trait_group(mapped_trait_uri, trait), set()).add(allele)
+    return {group for group, alleles in seen.items() if len(alleles) > 1}
 
 
 def _stamp_existing_gwas_cache(db_path: Path) -> bool:

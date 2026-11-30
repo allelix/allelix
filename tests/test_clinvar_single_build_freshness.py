@@ -6,8 +6,8 @@
 then ready for input on that build. Its cache must be probed and refreshed
 when stale before an analysis, and `db status` must show it ready.
 
-The first test is reviewer C's (outside review of 2.6.0 RC4, finding R4-03),
-unchanged but for line wrapping. Synthetic data only.
+The first test is kept as first written, but for line wrapping. Synthetic
+data only.
 """
 
 from __future__ import annotations
@@ -65,7 +65,7 @@ def _clinvar_cache(path: Path, build: str, signal: str) -> None:
         conn.commit()
 
 
-def test_r03_single_build_clinvar_is_freshness_checked_before_analysis(tmp_path, monkeypatch):
+def test_single_build_clinvar_is_freshness_checked_before_analysis(tmp_path, monkeypatch):
     """README Privacy / ADR-0012: the switched-on sources get a freshness check before
     analysis. `db update --build grch37` is a supported install (ClinVar is then
     ready for GRCh37 input), so its stale cache must be probed and refreshed too."""

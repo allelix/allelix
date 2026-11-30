@@ -16,7 +16,7 @@ from click.testing import CliRunner
 
 from allelix.annotators import clinvar
 from allelix.cli import main
-from allelix.databases import manager
+from allelix.databases import manager, sidecar
 from allelix.databases._versions import CLINVAR_INTERPRETER_VERSION
 from allelix.models import Variant
 from tests.databases.test_clinvar_tsv_loader import _SS_HEADER, _VS_HEADER, _ss_row, _vs_row
@@ -97,8 +97,16 @@ def _old_caches(data: Path, counts: dict[str, int], *, legacy=False) -> dict[str
 
 
 def _cache_entries(directory: Path) -> list[Path]:
-    """The data directory's entries other than the ClinVar build log (2.5.2)."""
-    return [p for p in directory.iterdir() if p.name != manager.CLINVAR_BUILD_LOG]
+    """The data directory's entries other than the ClinVar build log (2.5.2).
+
+    A cache's derived sidecar (ADR-0071), which ``db update`` writes for each
+    cache it keeps, is left out too; ``_assert_old`` checks it on its own.
+    """
+    return [
+        p
+        for p in directory.iterdir()
+        if p.name != manager.CLINVAR_BUILD_LOG and not p.name.endswith(sidecar.SUFFIX)
+    ]
 
 
 def _assert_old(data: Path, snapshots: dict[str, bytes]) -> None:
@@ -107,6 +115,15 @@ def _assert_old(data: Path, snapshots: dict[str, bytes]) -> None:
     assert sorted(p.name for p in _cache_entries(data) if p.name != "config.toml") == sorted(
         clinvar.clinvar_db_filename(build) for build in snapshots
     )
+    # A sidecar there describes the kept cache, never a refused one (ADR-0071).
+    for build in snapshots:
+        db = data / clinvar.clinvar_db_filename(build)
+        if sidecar.sidecar_path(db).exists():
+            record = clinvar.clinvar_record_name(build)
+            assert sidecar.load(db, record, clinvar._SIDECAR_KIND) is not None
+    assert {p.name for p in data.glob(f"*{sidecar.SUFFIX}")} <= {
+        f"{clinvar.clinvar_db_filename(build)}{sidecar.SUFFIX}" for build in snapshots
+    }
 
 
 @pytest.mark.parametrize("builds", [("GRCh37",), ("GRCh38",), BUILDS])

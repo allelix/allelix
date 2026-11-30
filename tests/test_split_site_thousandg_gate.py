@@ -13,9 +13,7 @@ from allelix.parsers.vcf import VcfParser, _canonical_rsid
 
 @pytest.mark.slow
 @pytest.mark.bundle
-def test_hg00096_chr22_has_eight_pairs_and_58102_calls(
-    tmp_path, all_annotators_data_dir, monkeypatch
-):
+def test_hg00096_chr22_split_site_counts(tmp_path, all_annotators_data_dir, monkeypatch):
     default = Path(__file__).parents[1] / "test_data/real/vcf/thousandG_chr22.vcf.gz"
     source = Path(os.environ.get("ALLELIX_THOUSANDG_VCF", str(default)))
     assert source.is_file(), (
@@ -80,8 +78,14 @@ def test_hg00096_chr22_has_eight_pairs_and_58102_calls(
         report["input"]["total_variants"],
         counts["merged"],
         sum(w["count"] for w in report["report_warnings"] if w["code"] == "split_site_calls"),
+        sum(
+            w["count"]
+            for w in report["report_warnings"]
+            if w["code"] == "compound_haplotype_records"
+        ),
     )
-    assert counts["positional_pairs"] == 8, counts
+    # Same-REF indel pairs are positional pairs too (2.8), so the count includes them.
+    assert counts["positional_pairs"] == 182, counts
     # Verify Addendum section 1's dot-ID control independently of the failing
     # aggregate assertion. All other per-record/sample fields are preserved.
     monkeypatch.setattr(VcfParser, "_split_site_calls", original)
@@ -108,5 +112,10 @@ def test_hg00096_chr22_has_eight_pairs_and_58102_calls(
             }
         )
     )
-    assert control_counts == (8, 8, 0)
-    assert actual == (58102, 8, 0), "calls read / merged calls / records counted as non-pairs"
+    assert control_counts == (182, 182, 0)
+    # 504 merged pairs, single-base and indel; 4 sites whose records overlap on one
+    # haplotype are withheld (8 records); 4 whose records change different bases
+    # are read record by record.
+    assert actual == (57598, 504, 8, 4), (
+        "calls read / merged calls / records counted as non-pairs / compound sites"
+    )

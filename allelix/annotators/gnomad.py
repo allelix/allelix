@@ -44,9 +44,23 @@ if TYPE_CHECKING:
 
 
 _BULK_BATCH_SIZE = 900
+# The CSQ field's group names for the af_<group> columns, in column order.
+_CSQ_GROUPS = ("AFR", "AMR", "ASJ", "EAS", "FIN", "NFE", "SAS")
 # Positions bound per position-lookup statement, plus one chromosome:
 # 999 parameters, the SQLite default limit every query here respects.
 _POSITIONS_PER_STATEMENT = 998
+
+# Per database file (path, mtime, size): each rsID inside a joined value -> those values.
+_JOINED_BY_FILE: dict[tuple[str, int, int], dict[str, tuple[str, ...]]] = {}
+
+
+def rsid_names(value: str) -> tuple[str, ...]:
+    """The rsIDs one gnomAD ``rsid`` value holds, in its order.
+
+    dbSNP merges leave some rows with several rsIDs joined by ``;``
+    (``rs1;rs2``); each is a name, and none is the joined text.
+    """
+    return tuple(dict.fromkeys(x.strip() for x in value.split(";") if x.strip()))
 
 
 class GnomadAnnotator(Annotator):
@@ -75,6 +89,37 @@ class GnomadAnnotator(Annotator):
         super().__init__(data_dir)
         self._db_path = data_dir / GNOMAD_DB_FILENAME
         self._conn: sqlite3.Connection | None = None
+        self._joined: dict[str, tuple[str, ...]] | None = None
+
+    def _joined_values(self) -> dict[str, tuple[str, ...]]:
+        """Each rsID inside a joined value -> those values, so a lookup by it finds its row.
+
+        The column holds the joined text, so the values are read from the
+        table once per database file, whatever this annotator read before.
+        """
+        if self._joined is None:
+            conn = self._connection()
+            stat = self._db_path.stat()
+            key = (str(self._db_path.resolve()), stat.st_mtime_ns, stat.st_size)
+            if key not in _JOINED_BY_FILE:
+                found: dict[str, list[str]] = {}
+                for (value,) in conn.execute(
+                    "SELECT DISTINCT rsid FROM gnomad_frequencies WHERE rsid LIKE '%;%'"
+                ):
+                    for rsid in rsid_names(value):
+                        found.setdefault(rsid, []).append(value)
+                _JOINED_BY_FILE[key] = {k: tuple(v) for k, v in found.items()}
+            self._joined = _JOINED_BY_FILE[key]
+        return self._joined
+
+    def _values(self, rsids: set[str]) -> dict[str, set[str]]:
+        """Each ``rsid`` column value to ask for -> the requested rsIDs it answers."""
+        joined = self._joined_values()
+        out: dict[str, set[str]] = {}
+        for rsid in rsids:
+            for value in (rsid, *joined.get(rsid, ())):
+                out.setdefault(value, set()).add(rsid)
+        return out
 
     def _connection(self) -> sqlite3.Connection:
         if self._conn is None:
@@ -133,6 +178,7 @@ class GnomadAnnotator(Annotator):
         if self._conn is not None:
             self._conn.close()
             self._conn = None
+        self._joined = None
 
     def fetch_remote_signal(self) -> str | None:
         """Code-driven source — no runtime freshness probe (ADR-0030)."""
@@ -148,11 +194,7 @@ class GnomadAnnotator(Annotator):
 
     def lookup(self, rsid: str) -> float | None:
         """Return global allele frequency for a single rsID, or None."""
-        conn = self._connection()
-        row = conn.execute(
-            "SELECT MAX(af) FROM gnomad_frequencies WHERE rsid = ?", (rsid,)
-        ).fetchone()
-        return row[0] if row else None
+        return self.bulk_lookup({rsid}).get(rsid)
 
     def bulk_lookup(self, rsids: set[str]) -> dict[str, float]:
         """Return ``{rsid: af}`` for all rsIDs found in the cache.
@@ -167,18 +209,20 @@ class GnomadAnnotator(Annotator):
             return {}
         conn = self._connection()
         result: dict[str, float] = {}
-        rsid_list = list(rsids)
-        for i in range(0, len(rsid_list), _BULK_BATCH_SIZE):
-            batch = rsid_list[i : i + _BULK_BATCH_SIZE]
+        values = self._values(rsids)
+        value_list = list(values)
+        for i in range(0, len(value_list), _BULK_BATCH_SIZE):
+            batch = value_list[i : i + _BULK_BATCH_SIZE]
             placeholders = ",".join("?" * len(batch))
             rows = conn.execute(
                 f"SELECT rsid, MAX(af) FROM gnomad_frequencies"
                 f" WHERE rsid IN ({placeholders}) GROUP BY rsid",
                 batch,
             ).fetchall()
-            for rsid, af in rows:
+            for value, af in rows:
                 if af is not None:
-                    result[rsid] = af
+                    for rsid in values[value]:
+                        result[rsid] = max(af, result.get(rsid, af))
         return result
 
     def bulk_resolve_coordinates(
@@ -194,17 +238,19 @@ class GnomadAnnotator(Annotator):
             return {}
         conn = self._connection()
         result: dict[str, list[tuple[str, int, str, str]]] = {}
-        rsid_list = list(rsids)
-        for i in range(0, len(rsid_list), _BULK_BATCH_SIZE):
-            batch = rsid_list[i : i + _BULK_BATCH_SIZE]
+        values = self._values(rsids)
+        value_list = list(values)
+        for i in range(0, len(value_list), _BULK_BATCH_SIZE):
+            batch = value_list[i : i + _BULK_BATCH_SIZE]
             placeholders = ",".join("?" * len(batch))
             rows = conn.execute(
                 f"SELECT rsid, chrom, pos, ref, alt FROM gnomad_frequencies"
                 f" WHERE rsid IN ({placeholders})",
                 batch,
             ).fetchall()
-            for rsid, chrom, pos, ref, alt in rows:
-                result.setdefault(rsid, []).append((chrom, pos, ref, alt))
+            for value, chrom, pos, ref, alt in rows:
+                for rsid in values[value]:
+                    result.setdefault(rsid, []).append((chrom, pos, ref, alt))
         return result
 
     def bulk_resolve_rsids_from_positions(
@@ -223,7 +269,8 @@ class GnomadAnnotator(Annotator):
         gap by querying ``gnomad_frequencies`` (keyed on the full dbSNP
         rsID universe with published allele frequencies).
 
-        Returns ``{(chrom, pos): [(ref, alt, rsid), ...]}``. Multi-allelic
+        Returns ``{(chrom, pos): [(ref, alt, rsid), ...]}``, one row per rsID a
+        row's value holds (``rsid_names``). Multi-allelic
         positions return multiple rows; the caller is responsible for
         applying carrier-rule disambiguation (matching the user's allele
         pair as a subset of ``{ref, alt}`` and abstaining on ties — same
@@ -259,10 +306,11 @@ class GnomadAnnotator(Annotator):
                     f" WHERE chrom = ? AND pos IN ({placeholders})",
                     (chrom, *chunk),
                 ).fetchall()
-                for c, p, ref, alt, rsid in rows:
-                    if not rsid:
+                for c, p, ref, alt, value in rows:
+                    if not value:
                         continue
-                    result.setdefault((c, p), []).append((ref, alt, rsid))
+                    for rsid in rsid_names(value):
+                        result.setdefault((c, p), []).append((ref, alt, rsid))
         # Deterministic ordering for the carrier-rule pass.
         for rows in result.values():
             rows.sort()
@@ -274,7 +322,13 @@ class GnomadAnnotator(Annotator):
             return {}
         conn = self._connection()
         result: dict[tuple[str, str], float] = {}
-        key_list = list(keys)
+        # each (rsid column value, alt) to ask for -> the requested keys it answers
+        asked: dict[tuple[str, str], set[tuple[str, str]]] = {}
+        joined = self._joined_values()
+        for rsid, alt in keys:
+            for value in (rsid, *joined.get(rsid, ())):
+                asked.setdefault((value, alt), set()).add((rsid, alt))
+        key_list = list(asked)
         batch_size = _BULK_BATCH_SIZE // 2
         for i in range(0, len(key_list), batch_size):
             batch = key_list[i : i + batch_size]
@@ -284,9 +338,10 @@ class GnomadAnnotator(Annotator):
                 f"SELECT rsid, alt, af FROM gnomad_frequencies WHERE {clauses}",
                 params,
             ).fetchall()
-            for rsid, alt, af in rows:
+            for value, alt, af in rows:
                 if af is not None:
-                    result[(rsid, alt)] = af
+                    for key in asked.get((value, alt), ()):
+                        result[key] = af
         return result
 
     def sites_frequencies(
@@ -313,6 +368,34 @@ class GnomadAnnotator(Annotator):
                 params,
             ):
                 result.setdefault((chrom, pos, ref), {})[alt] = af
+        return result
+
+    def sites_group_frequencies(
+        self, sites: set[tuple[str, int, str]]
+    ) -> dict[tuple[str, int, str], dict[str, tuple[object, ...]]]:
+        """Every ALT gnomAD lists at each ``(chrom, pos, ref)``, with its frequencies as stored.
+
+        ``(af, af_popmax, af_afr, af_amr, af_asj, af_eas, af_fin, af_nfe,
+        af_sas)`` per ALT, unchecked (a stored value may be NULL or not a
+        frequency). A site gnomAD does not list is absent; nothing is
+        returned when the cache is not ready.
+        """
+        result: dict[tuple[str, int, str], dict[str, tuple[object, ...]]] = {}
+        if not sites or not self.is_ready():
+            return result
+        conn = self._connection()
+        site_list = sorted(sites)
+        batch_size = _BULK_BATCH_SIZE // 3
+        for i in range(0, len(site_list), batch_size):
+            batch = site_list[i : i + batch_size]
+            clauses = " OR ".join(["(chrom = ? AND pos = ? AND ref = ?)"] * len(batch))
+            params = [v for site in batch for v in site]
+            for chrom, pos, ref, alt, *frequencies in conn.execute(
+                "SELECT chrom, pos, ref, alt, af, af_popmax, af_afr, af_amr, af_asj, "
+                f"af_eas, af_fin, af_nfe, af_sas FROM gnomad_frequencies WHERE {clauses}",
+                params,
+            ):
+                result.setdefault((chrom, pos, ref), {})[alt] = tuple(frequencies)
         return result
 
     def bulk_lookup_by_position(
@@ -343,4 +426,37 @@ class GnomadAnnotator(Annotator):
             for chrom, pos, ref, alt, af in rows:
                 if af is not None:
                     result[(chrom, pos, ref, alt)] = af
+        return result
+
+    def bulk_rows_by_position(
+        self, keys: set[tuple[str, int, str, str]]
+    ) -> dict[tuple[str, int, str, str], dict[str, float | str | None]]:
+        """Each key's frequencies: ``AF``, the groups, ``MAX_AF`` and ``MAX_AF_POPS``.
+
+        For the CSQ field (2.8); the names are VEP's group names. A key
+        gnomAD does not list is absent.
+        """
+        result: dict[tuple[str, int, str, str], dict[str, float | str | None]] = {}
+        if not keys:
+            return result
+        conn = self._connection()
+        key_list = sorted(keys)
+        batch_size = _BULK_BATCH_SIZE // 4
+        for i in range(0, len(key_list), batch_size):
+            batch = key_list[i : i + batch_size]
+            clauses = " OR ".join(["(chrom = ? AND pos = ? AND ref = ? AND alt = ?)"] * len(batch))
+            params = [v for k in batch for v in k]
+            for row in conn.execute(
+                "SELECT chrom, pos, ref, alt, af, af_afr, af_amr, af_asj, af_eas, af_fin,"
+                " af_nfe, af_sas, af_popmax, popmax"
+                f" FROM gnomad_frequencies WHERE {clauses}",
+                params,
+            ):
+                chrom, pos, ref, alt, af, *groups, af_max, max_pop = row
+                result[(chrom, pos, ref, alt)] = {
+                    "AF": af,
+                    **dict(zip(_CSQ_GROUPS, groups, strict=True)),
+                    "MAX_AF": af_max,
+                    "MAX_AF_POPS": max_pop,
+                }
         return result

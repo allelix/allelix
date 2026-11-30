@@ -185,6 +185,41 @@ def test_stale_original_id_is_removed_without_restoring_id(tmp_path: Path) -> No
     assert _body(out)[0][7] == "."
 
 
+SOURCE_HEADER = (
+    '##INFO=<ID=ALLELIX_SOURCE_ID,Number=1,Type=String,Description="Allelix source ID v1: '
+    "the record's ID column as its input wrote it, percent-encoded (%, ;, =, comma, space and "
+    'non-ASCII); . for none">\n'
+)
+
+
+def test_an_existing_source_id_is_kept_unchanged_and_stale_history_removed(
+    tmp_path: Path,
+) -> None:
+    src = tmp_path / "input.vcf"
+    _input(
+        tmp_path,
+        [
+            _row(
+                info="ALLELIX_ORIGINAL_ID=older;ALLELIX_CLINVAR=OLD_PATHOGENIC;"
+                "ALLELIX_SOURCE_ID=rs1%3Brs2;ALLELIX_RETIRED;DP=3"
+            )
+        ],
+        owned=True,
+    )
+    text = src.read_text(encoding="utf-8")
+    src.write_text(text.replace("#CHROM", SOURCE_HEADER + "#CHROM", 1), encoding="utf-8")
+    out = tmp_path / "out.vcf"
+    render_vcf(
+        input_path=src, output_path=out, build="GRCh37", annotators_used=[], annotations_by_key={}
+    )
+    assert _body(out)[0][2] == "rs900227001"
+    # The source ID is the one Allelix field kept, though the ID is unchanged.
+    assert _body(out)[0][7] == "DP=3;ALLELIX_SOURCE_ID=rs1%3Brs2"
+    text = out.read_text(encoding="utf-8")
+    assert text.count("##INFO=<ID=ALLELIX_SOURCE_ID,") == 1
+    assert "ALLELIX_CLINVAR" not in text and "ALLELIX_RETIRED" not in text
+
+
 def test_three_analysis_passes_stabilize_after_recovery_history_cleanup(
     tmp_path: Path,
     data: Path,
@@ -208,11 +243,15 @@ def test_three_analysis_passes_stabilize_after_recovery_history_cleanup(
         assert ("##INFO=<ID=ALLELIX_ORIGINAL_ID," in output.read_text(encoding="utf-8")) == (
             number == 0
         )
+        # The source ID is the one Allelix field a later pass keeps, unchanged.
+        assert "ALLELIX_SOURCE_ID=." in record[7]
+        assert "##INFO=<ID=ALLELIX_SOURCE_ID," in output.read_text(encoding="utf-8")
         with pysam.VariantFile(str(output)) as stream:
             decoded = next(stream)
             assert decoded.id == "rs900227001"
             assert decoded.info["ALLELIX_CLINVAR"] == ("clinvar_pathogenic|rs900227001|GENE",)
             assert ("ALLELIX_ORIGINAL_ID" in decoded.info) == (number == 0)
+            assert decoded.info["ALLELIX_SOURCE_ID"] == "."
     assert outputs[0].read_bytes() != outputs[1].read_bytes()
     assert outputs[1].read_bytes() == outputs[2].read_bytes()
     assert src.read_bytes() == before

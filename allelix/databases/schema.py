@@ -34,7 +34,11 @@ CREATE TABLE IF NOT EXISTS clinvar_variants (
     clinical_significance TEXT,
     condition TEXT,
     gene TEXT,
+    -- The submission's own review status (its tier), and ClinVar's
+    -- aggregate review status of the variant (variant_summary
+    -- ReviewStatus), from which its stars come.
     review_status TEXT,
+    aggregate_review_status TEXT,
     allele_id INTEGER,
     -- ClinVar's aggregate classification of the variant (variant_summary
     -- ClinicalSignificance), and how many of the submitters it counts gave
@@ -206,6 +210,110 @@ CREATE TABLE IF NOT EXISTS rsid_identity (
 CREATE INDEX IF NOT EXISTS idx_rsid_identity_rsid ON rsid_identity(rsid);
 CREATE INDEX IF NOT EXISTS idx_rsid_identity_pos37 ON rsid_identity(chrom, pos37);
 CREATE INDEX IF NOT EXISTS idx_rsid_identity_pos38 ON rsid_identity(chrom, pos38);
+"""
+    + _DATABASE_VERSIONS_TABLE
+)
+
+# The consequence caller's transcripts (2.8): MANE v1.5 and Ensembl 116's MT
+# genes, one row per transcript, with its exons and the gene spans that tell
+# "no main transcript here" from "no gene here". ``sec_positions`` lists the
+# protein positions read as selenocysteine, comma-separated.
+TRANSCRIPT_SCHEMA = (
+    """
+CREATE TABLE IF NOT EXISTS transcripts (
+    id INTEGER PRIMARY KEY,
+    transcript TEXT NOT NULL UNIQUE,
+    refseq TEXT NOT NULL,
+    gene_id TEXT NOT NULL,
+    symbol TEXT NOT NULL,
+    hgnc_id TEXT NOT NULL,
+    chrom TEXT NOT NULL,
+    strand INTEGER NOT NULL,
+    tx_start INTEGER NOT NULL,
+    tx_end INTEGER NOT NULL,
+    cds_start INTEGER,
+    cds_end INTEGER,
+    mane_status TEXT NOT NULL,
+    transcript_set TEXT NOT NULL,
+    biotype TEXT NOT NULL,
+    codon_table INTEGER,
+    protein TEXT,
+    flags TEXT NOT NULL,
+    sec_positions TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_transcripts_locus ON transcripts(chrom, tx_start);
+
+CREATE TABLE IF NOT EXISTS exons (
+    transcript_id INTEGER NOT NULL,
+    number INTEGER NOT NULL,
+    start INTEGER NOT NULL,
+    end INTEGER NOT NULL,
+    cds_start INTEGER,
+    cds_end INTEGER,
+    phase INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_exons_transcript ON exons(transcript_id, number);
+
+CREATE TABLE IF NOT EXISTS gene_spans (
+    chrom TEXT NOT NULL,
+    start INTEGER NOT NULL,
+    end INTEGER NOT NULL,
+    gene_id TEXT NOT NULL,
+    biotype TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_gene_spans_locus ON gene_spans(chrom, start);
+
+CREATE TABLE IF NOT EXISTS source_files (
+    name TEXT NOT NULL,
+    url TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    release TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS build_checks (
+    "check" TEXT PRIMARY KEY,
+    count INTEGER NOT NULL
+);
+
+-- Each MANE transcript the build left out, and why (GRCh37: not carried
+-- over whole by lift37, or not MANE's sequence on hg19). No gene effect is
+-- reported for it on this build; another kept transcript of its gene (its
+-- MANE Select or Plus Clinical) can still give one.
+CREATE TABLE IF NOT EXISTS dropped_transcripts (
+    transcript TEXT PRIMARY KEY,
+    symbol TEXT NOT NULL,
+    reason TEXT NOT NULL
+);
+"""
+    + _DATABASE_VERSIONS_TABLE
+)
+
+# The reference sequence around each transcript's exons, 2-bit packed (four
+# bases a byte, A=0 C=1 G=2 T=3), with the runs of N listed apart as
+# ``start:length`` pairs (0-based in the window), comma-separated.
+TRANSCRIPT_WINDOWS_SCHEMA = (
+    """
+CREATE TABLE IF NOT EXISTS windows (
+    transcript TEXT NOT NULL,
+    start INTEGER NOT NULL,
+    end INTEGER NOT NULL,
+    seq BLOB NOT NULL,
+    n_runs TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_windows_transcript ON windows(transcript, start);
+
+CREATE TABLE IF NOT EXISTS source_files (
+    name TEXT NOT NULL,
+    url TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    release TEXT NOT NULL
+);
 """
     + _DATABASE_VERSIONS_TABLE
 )

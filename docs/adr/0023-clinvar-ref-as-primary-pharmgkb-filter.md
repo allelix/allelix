@@ -154,13 +154,13 @@ filter reads it as not installed, and the report carries
 
 ## Amendment 2.6.0 (2026-11-02): a normal allele from the other build is written on this build's strand
 
-The outside review of RC3 found that the 2.5.2 fallback above, and the
+A pre-release review found that the 2.5.2 fallback above, and the
 other-build steps of ADR-0039, read "the two builds' REFs differ" as "the
 reference allele changed". REFs also differ where dbSNP's reference strand
 was inverted between the assemblies: the two letters can then be one allele
 written on opposite strands. An allele from the other build (its REF, its
 ClinVar row, gnomAD's GRCh38 major allele) was compared with the call
-without translation. In the reviewer's case a GRCh37 TT call matched
+without translation. In the reported case a GRCh37 TT call matched
 GRCh38's major T, the letter of GRCh37's minor A, and its SNPedia finding
 was suppressed. In the identity cache, 3,436 of the 5,875 rsIDs whose
 single-base REFs differ are such inversions; 1,339 are flagged palindromic.
@@ -181,7 +181,7 @@ strand first:
   not change: the other build's ClinVar decides nothing there, and only
   gnomAD can.
 
-**F5 rs6025 on a one-ClinVar-build install (supervisor ruling, option a).**
+**F5 rs6025 on a one-ClinVar-build install.**
 The identity table flags rs6025 palindromic (dbSNP lists every base), so
 its strand relation between the builds cannot be told. With only one
 ClinVar build installed (`db update --build grch37` or `--build grch38`),

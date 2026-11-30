@@ -155,7 +155,7 @@ def test_every_committed_vcf_fixture_keeps_its_findings_after_annotating(
     ],
 )
 @pytest.mark.parametrize("reverse", [False, True])
-def test_merged_pair_stamps_the_rsid_and_each_original_id_on_both_records(
+def test_merged_pair_stamps_the_rsid_on_both_records_and_each_rewritten_ones_original_id(
     tmp_path, build, ids, reverse
 ):
     data = data_dir(tmp_path / "data")
@@ -172,7 +172,10 @@ def test_merged_pair_stamps_the_rsid_and_each_original_id_on_both_records(
     for original, row in zip(rows, emitted, strict=True):
         assert row[2] == RSID, "Both component records must carry the recovered/sole rsID"
         info = dict(item.split("=", 1) for item in row[7].split(";") if "=" in item)
-        assert info.get("ALLELIX_ORIGINAL_ID") == original["rsid"]
+        # ALLELIX_ORIGINAL_ID only where the ID column is rewritten: a record whose ID already is
+        # the rsID gets none
+        rewritten = original["rsid"] != RSID
+        assert info.get("ALLELIX_ORIGINAL_ID") == (original["rsid"] if rewritten else None)
         assert row[4] == original["alt"]
         assert "ALLELIX_CLINVAR" in info
     assert {a["genotype_match"] for a in first["annotations"]} == {"AC"}

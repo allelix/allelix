@@ -219,7 +219,8 @@ class TestHalfCalls:
         halves = [v for v in variants if v.position == 6_000]
         assert [(v.allele1, v.allele2) for v in halves] == [("-", "T"), ("T", "-")]
         assert all(v.is_half_call for v in halves)
-        assert parser.quality_stats.half_calls == 2
+        # the two at 6000, and 7000's G beside its spanning deletion
+        assert parser.quality_stats.half_calls == 3
 
     def test_clinvar_assesses_the_called_allele(self, tmp_path, data_dir) -> None:
         found = _at(tmp_path, data_dir, 6_000)
@@ -361,7 +362,7 @@ class TestDropsAreCounted:
         _variants, parser = _parse(tmp_path)
         lines = vcf_quality_lines(parser.quality_stats)
         assert any(line.startswith("2 call(s) with a spanning deletion (*)") for line in lines)
-        assert any(line.startswith("2 half call(s)") for line in lines)
+        assert any(line.startswith("3 half call(s)") for line in lines)
 
 
 def _analyze(tmp_path: Path, data_dir: Path) -> tuple[str, dict, str]:
@@ -391,7 +392,7 @@ class TestEndToEnd:
     def test_json_input_block_counts_every_reason(self, tmp_path, data_dir) -> None:
         _output, report, _vcf_text = _analyze(tmp_path, data_dir)
         quality = report["input"]["vcf_quality"]
-        assert quality["half_calls"] == 2
+        assert quality["half_calls"] == 3
         assert quality["trimmed_matches"] == 4
         assert quality["spanning_deletion_sites"] == ["1:7000 A>G,* 1/2", "1:8000 C>* 1/1"]
 

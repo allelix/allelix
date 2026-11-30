@@ -266,7 +266,7 @@ keeps no locus.
   evidence of the site's orientation.
 - The non-finding filters (ADR-0020, ADR-0023) are unchanged.
 
-## Amendment 2.7.0 RC2 (2026-11-10): one reading per ClinPGx call
+## Amendment 2.7.0 (2026-11-10): one reading per ClinPGx call
 
 The 2.7.0 amendment above kept "the exact match still comes first" beside
 the new site evidence, so one call could meet two genotypes. At a

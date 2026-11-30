@@ -10,7 +10,7 @@ decide it: a record with another ID, or none, at the placement is that
 rsID's record, and one carrying the rsID's ID elsewhere is not. With no
 placement for the rsID, the record's ID decides, as before. An input that
 supplies no REF (array and text-chip files) is matched by ID too
-(supervisor ruling): annotation of such files matches by rsID, and
+(since 2.5.2): annotation of such files matches by rsID, and
 coverage must agree with it.
 """
 
@@ -97,3 +97,35 @@ def attributed_rsids(
         for rsid in candidates
         if rsid in wanted_set and attributed(rsid, chrom, pos, ref, record_id, placements)
     }
+
+
+def site_names(
+    wanted: Iterable[str] | frozenset[str] | set[str],
+    chrom: str,
+    pos: int,
+    refs: tuple[str, ...],
+    record_ids: tuple[str, ...],
+    placements: Placements,
+    index: Mapping[tuple[str, int], frozenset[str]],
+) -> tuple[str, ...]:
+    """The rsIDs a split site stands for (ADR-0062, 2.8): one naming rule for every reader.
+
+    The rsIDs its records write, in file order, whatever their placements;
+    then, of ``wanted``, the rsIDs placed at its locus with the REF of any
+    of its records (``refs``, each record's own), by the test a single
+    record takes (``attributed``), in sorted order. A record whose REF is
+    shorter than the site's frame is placed by its own REF. ``analyze``
+    names a withheld site under each of these, and ``extract`` gives it as
+    the no-call of each one it was asked for, on both of its paths, so the
+    two cannot differ.
+    """
+    written = tuple(dict.fromkeys(r for r in record_ids if r))
+    placed = sorted(
+        {
+            rsid
+            for ref in refs or (None,)
+            for rsid in attributed_rsids(wanted, chrom, pos, ref or None, "", placements, index)
+        }
+        - set(written)
+    )
+    return (*written, *placed)

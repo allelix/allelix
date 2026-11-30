@@ -1,9 +1,9 @@
 """A contradicting split site at a high-value rsID's placement is named under that rsID (2.7.1).
 
-Reviewer B's B-03: records G>A 1/1 + G>C 0/1 at rs4680's identity placement
+Records G>A 1/1 + G>C 0/1 at rs4680's identity placement
 contradict each other, so no source reads them. Written rs4680 on both, the
 site is named in ``high_value_unchecked``; with dot IDs, positional IDs or
-another rsID it was only counted. SUP's ruling: the site is attributed to
+another rsID it was only counted. The rule: the site is attributed to
 high-value rsIDs by placement (chromosome, position, REF, whatever ID or ALT),
 as a record is, and named. A wrong REF or another position names nothing.
 """

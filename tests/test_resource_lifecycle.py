@@ -23,6 +23,7 @@ from allelix.annotators.gwas import GWASCatalogAnnotator
 from allelix.annotators.pharmgkb import PharmGKBAnnotator
 from allelix.annotators.rsid_identity import RsidIdentityAnnotator
 from allelix.annotators.snpedia import SNPediaAnnotator
+from allelix.annotators.transcripts import TranscriptAnnotator
 from allelix.parsers.vcf import VcfParser
 
 _CLASSES = (
@@ -60,6 +61,16 @@ class Handles:
 
             monkeypatch.setattr(cls, "_connection", tracked_connection)
             monkeypatch.setattr(cls, "close", tracked_close)
+        # The transcript caches hold no connection of their own (each read
+        # opens and closes one): only their close is counted.
+        close = TranscriptAnnotator.close
+
+        def tracked_transcripts_close(owner, original=close):
+            self.owners[id(owner)] = owner
+            self.closes.append(id(owner))
+            original(owner)
+
+        monkeypatch.setattr(TranscriptAnnotator, "close", tracked_transcripts_close)
 
     def assert_closed(self):
         assert self.connections, "the control must actually acquire a SQLite handle"
@@ -317,7 +328,7 @@ def test_explicit_callback_owners_identity_dedup_and_unused_laziness(
     enriched_data, tmp_path, handles
 ):
     registry = get_annotators(enriched_data)
-    clinvar, pharm, _, _, gnomad, _, _, identity = registry
+    clinvar, pharm, _, _, gnomad, _, _, identity, _ = registry
     unused = GnomadAnnotator(enriched_data)  # Same source name, distinct owner.
     result = pipeline.run_analysis(
         _vcf(tmp_path),
@@ -358,7 +369,7 @@ def test_panel_placement_failure_clears_registered_watches(
     enriched_data, tmp_path, handles, monkeypatch
 ):
     registry = get_annotators(enriched_data)
-    identity = registry[-1]
+    identity = next(owner for owner in registry if owner.name == "rsid_identity")
     parser = VcfParser()
     original = identity.placements
     calls = []
@@ -463,7 +474,7 @@ def test_identity_reached_only_through_callback_is_owned(
         for owner in registry
         if owner.name == ("pharmgkb" if consumer == "clinvar" else consumer)
     )
-    identity = registry[-1]
+    identity = next(owner for owner in registry if owner.name == "rsid_identity")
     result = pipeline.run_analysis(
         _vcf(tmp_path),
         VcfParser(),

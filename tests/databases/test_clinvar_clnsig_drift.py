@@ -31,6 +31,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+import allelix
 from allelix.annotators.clinvar import (
     _AGGREGATE_CAP,
     _BENIGN_CLNSIGS,
@@ -41,7 +42,7 @@ from allelix.annotators.clinvar import (
 from allelix.databases import resolve_data_dir
 from allelix.databases.manager import _CLINVAR_PLACEHOLDER_CLNSIGS, aggregate_germline_term
 
-_SNAPSHOT_PATH = Path("allelix/data/clinvar_clnsig_snapshot.yaml")
+_SNAPSHOT_PATH = Path(allelix.__file__).resolve().parent / "data" / "clinvar_clnsig_snapshot.yaml"
 
 
 def _load_snapshot() -> set[str]:

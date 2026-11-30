@@ -21,6 +21,7 @@ from allelix.annotators.gwas import (
 from allelix.utils.allele import (
     STRAND_ABSTAIN_REASONS,
     STRAND_BOTH_FIT,
+    STRAND_FORWARD_CONFLICT,
     STRAND_NO_FIT,
     STRAND_NOT_IN_IDENTITY,
     STRAND_PALINDROMIC,
@@ -99,3 +100,32 @@ def strand_abstention_lines(abstentions: dict[str, dict[str, int]]) -> list[str]
             f"source's alleles could not be settled ({parts})."
         )
     return lines
+
+
+def forward_conflict_line(abstentions: dict[str, dict[str, int]]) -> str:
+    """GWAS rows of one variant and trait that read as two forward alleles, or "" (2.8)."""
+    count = (abstentions.get("gwas") or {}).get(STRAND_FORWARD_CONFLICT, 0)
+    if not count:
+        return ""
+    start = "1 GWAS Catalog row was" if count == 1 else f"{count:,} GWAS Catalog rows were"
+    return (
+        f"{start} not assessed: rows for the same variant and trait name different "
+        "alleles on the forward strand."
+    )
+
+
+def direction_conflict_line(count: int) -> str:
+    """The GWAS Catalog rows left out because they disagreed on the odds-raising allele, or ""."""
+    if not count:
+        return ""
+    start = (
+        "1 GWAS Catalog row was left out"
+        if count == 1
+        else f"{count:,} GWAS Catalog rows were left out"
+    )
+    pronoun = "it" if count == 1 else "them"
+    return (
+        f"{start}: other rows for the same variant and trait named a different allele "
+        f"as the one raising the odds, and more of {pronoun} did. When the two sides "
+        "had the same number of rows, both were left out."
+    )

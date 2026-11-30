@@ -50,7 +50,7 @@ same person got a row from a chip file and nothing from a VCF. A half call
     common case. The record order does not matter.
   - So does a site the file does not mention: absence is never read as
     reference.
-- **Evidence for the target** (supervisor ruling, 2026-10-29). An
+- **Evidence for the target** (decided 2026-10-29). An
   explicit `0/0` is evidence only for the variant its record describes.
   - A single-base change (`G>A`) counts from any record at the position
     with that REF base, as before.
@@ -84,13 +84,13 @@ same person got a row from a chip file and nothing from a VCF. A half call
 - **Shared checks.** The calls pass the identity check (ADR-0063) like
   every call. They are annotated in runs that share no locus or rsID, and
   each finding keeps its own record's ploidy and number (ADR-0062).
-- **Ploidy** (supervisor ruling, 2026-10-30; ADR-0062 amendment). A
+- **Ploidy** (decided 2026-10-30; ADR-0062 amendment). A
   reference record is kept only at a target site, for annotation and for
   the ploidy count alike. `contradictory_calls` is the number of records
   in scope at positions where records in scope disagree on ploidy. In
   scope are:
   - every non-reference record (one carrying an ALT, or a half call),
-    anywhere, as V7 counts them;
+    anywhere, as `non_reference_calls` counts them;
   - an explicit reference record (`0/0`, `0|0`, haploid `0`) that passes
     the quality gate, only at a target site of an enabled source: a
     position a ClinPGx, SNPedia or GWAS Catalog placement watches, a

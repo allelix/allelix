@@ -112,7 +112,7 @@ not a table either: `_check_whole_table` raises `CpicIncompleteError` for
 it, so it takes the CPIC-unavailable path instead of failing the ClinPGx
 update.
 
-## Amendment 2.6.1 RC3 (2026-11-06): column types
+## Amendment 2.6.1 (2026-11-06): column types
 
 Each column read from the three tables has a type: `id`, `locationid`,
 `alleledefinitionid` and `definitionid` are integers, `dbsnpid`,

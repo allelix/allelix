@@ -20,6 +20,8 @@ from typing import TYPE_CHECKING
 
 import yaml
 
+from allelix.models import NO_CALL_MARKER
+
 if TYPE_CHECKING:
     from collections.abc import Iterable
     from pathlib import Path
@@ -45,8 +47,9 @@ class NoCallWarning:
 
     ``reason`` (VCF input) says why: ``no_call`` (the caller emitted
     a missing genotype), ``filtered``, ``low_gq_call``, ``low_gq_block``,
-    ``spanning_deletion``, ``symbolic_allele`` or ``no_coverage`` (gVCF:
-    no record covers the position). Empty for array input.
+    ``spanning_deletion``, ``symbolic_allele``, ``no_coverage`` (gVCF:
+    no record covers the position) or ``split_site_half_call`` (a split
+    site gave only half calls there, 2.8). Empty for array input.
     """
 
     snp: HighValueSNP
@@ -63,6 +66,7 @@ _REASON_TEXT: dict[str, str] = {
     "spanning_deletion": "overlapped by a deletion on one copy",
     "symbolic_allele": "structural or symbolic allele",
     "no_coverage": "no record covers this position",
+    "split_site_half_call": "written over several records; each allele assessed alone",
 }
 
 
@@ -136,7 +140,7 @@ def scan_no_calls(
     for v in variants:
         if v.rsid in high_value:
             if v.is_no_call:
-                no_call_reasons.setdefault(v.rsid, "")
+                no_call_reasons.setdefault(v.rsid, _call_reason(v))
             else:
                 called_rsids.add(v.rsid)
     for rsid, (state, reason) in (vcf_states or {}).items():
@@ -163,6 +167,21 @@ def scan_no_calls(
     return warnings
 
 
+def _call_reason(v: Variant) -> str:
+    """A no-call's reason from the call itself, where the file's states give none.
+
+    A VCF half call (``./1``) named only after reading (ClinVar's rsID for a
+    record with no ID) has no state under that rsID, but the call says a copy
+    is missing: ``no_call``, or ``spanning_deletion`` where its GT named a
+    ``*`` for that copy (``Variant.star_half``, as the parser read it; an
+    uncarried ``*`` among the ALTs says nothing). Empty for anything else,
+    and for array input.
+    """
+    if not v.ref_from_input or (v.allele1 == NO_CALL_MARKER) == (v.allele2 == NO_CALL_MARKER):
+        return ""
+    return "spanning_deletion" if v.star_half else "no_call"
+
+
 # The report warning that names D/I calls at high-value or Pathogenic sites.
 DI_CALLS_NOT_CHECKED = "di_calls_not_checked"
 
@@ -179,7 +198,7 @@ UNCHECKED_UNKNOWN_ALLELES = "unknown_alleles"
 # not matched because ClinVar places the call's own rsID elsewhere.
 UNCHECKED_PLACED_ELSEWHERE = "placed_elsewhere"
 # 2.7.1: a site written over several VCF records that contradict each other
-# (owner decision D1, ADR-0062), so no source read it.
+# (ADR-0062), so no source read it.
 UNCHECKED_SPLIT_SITE = "split_site"
 # ``detail`` of a foreign- or unknown-allele call when another rsID's ClinVar
 # row stands at its position.
@@ -198,6 +217,8 @@ class UncheckedCall:
     Pathogenic or Likely pathogenic, None where it does not; a call is named
     when it is P/LP or its rsID is high-value. ``own_plp`` (2.6.2) says
     whether the call's own rsID has a P/LP row, not only a row at its locus.
+    ``withheld_alt`` is the ALT withheld alone where the conflict is one ALT of a joined or
+    merged call whose other ALT was annotated ("" for a whole call).
     """
 
     site: str
@@ -206,6 +227,7 @@ class UncheckedCall:
     detail: str = ""
     plp_gene: str | None = None
     own_plp: bool = False
+    withheld_alt: str = ""
 
 
 @dataclass(frozen=True)
@@ -239,6 +261,7 @@ class UncheckedSite:
     detail: str = ""
     high_value: bool = False
     own_plp: bool = False
+    withheld_alt: str = ""  # an ALT withheld alone (``UncheckedCall.withheld_alt``)
 
     @property
     def named_inline(self) -> bool:
@@ -316,6 +339,14 @@ class UncheckedSite:
                 f"{site}: called {self.call}, a row of the rsID and genotype list that "
                 f"could not be placed ({self.detail}), so ClinVar could not check it. "
                 "This does not affect a source that looks a call up by its rsID."
+            )
+        if self.reason == UNCHECKED_IDENTITY_CONFLICT and self.withheld_alt:
+            # one ALT of the call is withheld; the call's other ALT was annotated
+            return (
+                f"{site}: called {self.call} at {self.detail}. The {self.withheld_alt} allele "
+                "carries this rsID, which the rsID identity table places at another locus, so "
+                f"no source read the {self.withheld_alt} allele; the call's other ALT was "
+                f"annotated. {not_assessed}"
             )
         if self.reason == UNCHECKED_IDENTITY_CONFLICT:
             return (
@@ -513,6 +544,7 @@ def unchecked_sites(
                 detail=c.detail,
                 high_value=snp is not None,
                 own_plp=c.own_plp,
+                withheld_alt=c.withheld_alt,
             )
         )
     return sites

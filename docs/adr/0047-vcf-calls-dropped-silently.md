@@ -161,3 +161,29 @@ forward genotype is the call's own pair, so the label is the call's, as for
 the other sources. The match itself (orientation, reverse complement of a
 minus page, ADR-0066) is unchanged, and so are chip, D/I (ADR-0070) and
 haploid labels.
+
+## Amendment 2.8 (2026-11-21): a real ALT beside a spanning deletion is a half call
+
+The consequence above said a call with one haplotype deleted (`*`) has no
+Variant shape. A merged record of a real ALT and `*` (`1/2` on `A,*`, either
+ALT order, phased or not) is now read as its split form, `1/.` plus `./1`, is
+read: the real ALT is a half call (`A/.`). The deleted haplotype is unknown,
+not REF. As for any half call:
+- ClinVar and the GWAS Catalog assess the called allele;
+- ClinPGx and SNPedia, which need both alleles, do not;
+- the quality gate (FILTER, FT, GQ, DP) decides it as before.
+
+The star allele itself is still not assessed, and the call is still counted
+in `spanning_deletion_calls` and listed in `spanning_deletion_sites`. It is
+also counted in `half_calls`. The notice reads: "N call(s) with a spanning
+deletion (*): the star allele is not assessed; a passing real ALT paired
+with it is assessed as a half call. The JSON report lists their positions."
+
+Nothing else changes:
+- `--vcf-out` stamps only the real ALT's Number=A slot;
+- `extract` shows the call as `A/-`, as for the split form;
+- a call naming no real ALT (`*` on both haplotypes, `0/2`, `./2`, a
+  haploid `*`) gives no call, as before;
+- other symbolic ALTs (`<NON_REF>`, `<DEL>`) are refused, as before.
+
+There is no new counter and no schema change.

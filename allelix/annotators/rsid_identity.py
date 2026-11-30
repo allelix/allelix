@@ -20,9 +20,12 @@ dbSNP is a US government work in the public domain.
 
 from __future__ import annotations
 
+from array import array
+from bisect import bisect_left, bisect_right
 from typing import TYPE_CHECKING, ClassVar
 
 from allelix.annotators.base import Annotator, LicenseDescriptor
+from allelix.databases import sidecar as _sidecar
 from allelix.databases._versions import RSID_IDENTITY_SCHEMA_VERSION
 from allelix.databases.cache_state import (
     CacheStatus,
@@ -53,6 +56,17 @@ _BASES = frozenset("ACGT")
 # Every column of a row, with its rowid, for the lookups that trim it.
 _ROW = "rowid, rsid, chrom, pos37, ref37, alt37, pos38, ref38, alt38, palindromic"
 _BUILD_FIELDS = {"GRCh37": (3, 4, 5), "GRCh38": (6, 7, 8)}
+# Every row longer than one base on either build: the rows ``snv_form`` may move.
+_MULTI_BASE_SQL = (
+    f"SELECT {_ROW} FROM rsid_identity WHERE length(ref37) > 1 "
+    "OR length(alt37) > 1 OR length(ref38) > 1 OR length(alt38) > 1"
+)
+# ADR-0071: the sections this version writes to and reads from the identity
+# sidecar; a change to any of them is a new kind.
+_SIDECAR_KIND = "rsid_identity:2"
+# A moved row's sidecar key is its chromosome's index times this, plus its
+# trimmed position; a position outside [0, _POSITION_SPAN) gets no sidecar.
+_POSITION_SPAN = 1 << 40
 
 
 def snv_form(pos: int, ref: str, alt: str) -> tuple[int, str, str]:
@@ -70,6 +84,30 @@ def snv_form(pos: int, ref: str, alt: str) -> tuple[int, str, str]:
     if trimmed_ref in _BASES and trimmed_alt in _BASES:
         return at, trimmed_ref, trimmed_alt
     return pos, ref, alt
+
+
+def _scan_multi_base(
+    rows: Iterable[tuple],
+) -> tuple[dict[str, dict[Locus, list[tuple]]], set[str]]:
+    """The moved rows per build by trimmed locus, in row order, and the trimmed-REF changes.
+
+    A row is moved on a build when its single-base form (``snv_form``) stands
+    at another position. Its rsID is a trimmed-REF change when the two
+    builds' trimmed REFs are different single bases.
+    """
+    moved: dict[str, dict[Locus, list[tuple]]] = {b: {} for b in _BUILD_FIELDS}
+    ref_differs: set[str] = set()
+    for row in rows:
+        trimmed = {}
+        for b, (pos_i, ref_i, alt_i) in _BUILD_FIELDS.items():
+            at, ref, alt = snv_form(row[pos_i], row[ref_i], row[alt_i])
+            trimmed[b] = ref
+            if at != row[pos_i] and len(ref) == 1 and len(alt) == 1:
+                moved[b].setdefault((row[2], at), []).append(row)
+        r37, r38 = trimmed["GRCh37"], trimmed["GRCh38"]
+        if len(r37) == 1 and len(r38) == 1 and r37 != r38:
+            ref_differs.add(row[1])
+    return moved, ref_differs
 
 
 # Build -> (position, ref, alt) column names. Fixed mapping, never user input.
@@ -133,6 +171,15 @@ class RsidIdentityAnnotator(Annotator):
         # Per build, the rows padded before their variant (``_moved_rows``).
         self._moved: dict[str, dict[Locus, list[tuple]]] = {}
         self._ref_differs: set[str] = set()
+        # The sidecar (ADR-0071) once looked for, False before that; and,
+        # per build, its moved-row index (chromosome indexes, sorted keys,
+        # row ids) once read.
+        self._sidecar: _sidecar.Sidecar | bool | None = False
+        self._moved_index: dict[str, tuple[dict[str, int], array, array] | None] = {}
+        # Per build, the sidecar's stored positions (L4), once read: the
+        # chromosomes' spans over one sorted array; None without a sidecar.
+        self._stored_index: dict[str, tuple[dict[str, tuple[int, int]], array] | None] = {}
+        self._sidecar_differs: set[str] | None = None
 
     def _connection(self) -> sqlite3.Connection:
         if self._conn is None:
@@ -186,6 +233,70 @@ class RsidIdentityAnnotator(Annotator):
             self._conn = None
         self._moved = {}
         self._ref_differs = set()
+        self._sidecar = False
+        self._moved_index = {}
+        self._sidecar_differs = None
+        self._stored_index = {}
+
+    def _loaded_sidecar(self) -> _sidecar.Sidecar | None:
+        if self._sidecar is False:
+            self._sidecar = _sidecar.load(self._db_path, RSID_IDENTITY_RECORD_NAME, _SIDECAR_KIND)
+        return self._sidecar if isinstance(self._sidecar, _sidecar.Sidecar) else None
+
+    def write_sidecars(self) -> list[str]:
+        """Write the identity sidecar when it is missing or stale (``db update`` only).
+
+        It holds the multi-base rows' scan (ADR-0071): per build, the moved
+        rows' row ids by chromosome and trimmed position, in row order; and
+        the trimmed-REF changes. Returns the file names written.
+        """
+        if not self.is_ready():
+            return []
+        if _sidecar.load(self._db_path, RSID_IDENTITY_RECORD_NAME, _SIDECAR_KIND) is not None:
+            return []
+        stamp = _sidecar.stamp_of(self._db_path, RSID_IDENTITY_RECORD_NAME)
+        if stamp is None:
+            return []
+        moved, ref_differs = _scan_multi_base(self._connection().execute(_MULTI_BASE_SQL))
+        chroms = sorted({chrom for by_locus in moved.values() for chrom, _pos in by_locus})
+        index = {chrom: i for i, chrom in enumerate(chroms)}
+        sections: dict[str, _sidecar.Section] = {
+            "chroms": chroms,
+            "ref_differs": sorted(ref_differs),
+        }
+        for build, (pos_col, _, _) in _COLUMNS.items():
+            # Every position a row is stored at (L4), per chromosome over one
+            # sorted array: a locus missing from it has no stored row.
+            chromosomes: list[list] = []
+            positions = array("i")
+            for chrom, pos in self._connection().execute(
+                f"SELECT DISTINCT chrom, {pos_col} FROM rsid_identity ORDER BY 1, 2"
+            ):
+                if not -(1 << 31) <= pos < 1 << 31:
+                    return []
+                if not chromosomes or chromosomes[-1][0] != chrom:
+                    chromosomes.append([chrom, len(positions)])
+                positions.append(pos)
+            sections[f"stored_chromosomes_{build}"] = chromosomes
+            sections[f"stored_positions_{build}"] = positions
+        for build, by_locus in moved.items():
+            keys, rowids = array("q"), array("q")
+            for (chrom, pos), rows in sorted(
+                by_locus.items(), key=lambda i: (index[i[0][0]], i[0][1])
+            ):
+                if not 0 <= pos < _POSITION_SPAN:
+                    return []
+                for row in rows:
+                    keys.append(index[chrom] * _POSITION_SPAN + pos)
+                    rowids.append(row[0])
+            sections[f"moved_keys_{build}"] = keys
+            sections[f"moved_rowids_{build}"] = rowids
+        written = _sidecar.write(
+            self._db_path, RSID_IDENTITY_RECORD_NAME, _SIDECAR_KIND, stamp, sections
+        )
+        self._sidecar = False
+        self._stored_index = {}
+        return [_sidecar.sidecar_path(self._db_path).name] if written else []
 
     def fetch_remote_signal(self) -> str | None:
         """Pinned prebuilt cache: no remote freshness signal."""
@@ -211,6 +322,13 @@ class RsidIdentityAnnotator(Annotator):
 
     def _trimmed_ref_differs(self) -> set[str]:
         """The rsIDs with a padded row whose two builds' REFs, trimmed, are different bases."""
+        if self._sidecar_differs is None:
+            found = self._loaded_sidecar()
+            section = found.section("ref_differs") if found is not None else None
+            if isinstance(section, list):
+                self._sidecar_differs = set(section)
+        if self._sidecar_differs is not None:
+            return self._sidecar_differs
         self._scan_multi_base_rows()
         return self._ref_differs
 
@@ -218,21 +336,94 @@ class RsidIdentityAnnotator(Annotator):
         """One pass over the multi-base rows: the moved rows and the trimmed-REF changes."""
         if self._moved:
             return
-        self._moved = {b: {} for b in _BUILD_FIELDS}
-        self._ref_differs = set()
-        for row in self._connection().execute(
-            f"SELECT {_ROW} FROM rsid_identity WHERE length(ref37) > 1 "
-            "OR length(alt37) > 1 OR length(ref38) > 1 OR length(alt38) > 1"
-        ):
-            trimmed = {}
-            for b, (pos_i, ref_i, alt_i) in _BUILD_FIELDS.items():
-                at, ref, alt = snv_form(row[pos_i], row[ref_i], row[alt_i])
-                trimmed[b] = ref
-                if at != row[pos_i] and len(ref) == 1 and len(alt) == 1:
-                    self._moved[b].setdefault((row[2], at), []).append(row)
-            r37, r38 = trimmed["GRCh37"], trimmed["GRCh38"]
-            if len(r37) == 1 and len(r38) == 1 and r37 != r38:
-                self._ref_differs.add(row[1])
+        self._moved, self._ref_differs = _scan_multi_base(
+            self._connection().execute(_MULTI_BASE_SQL)
+        )
+
+    def _sidecar_moved_index(self, build: str) -> tuple[dict[str, int], array, array] | None:
+        """The sidecar's moved rows on ``build``: chromosome indexes, sorted keys, row ids."""
+        if build not in self._moved_index:
+            found = self._loaded_sidecar()
+            index = None
+            if found is not None:
+                chroms = found.section("chroms")
+                keys = found.section(f"moved_keys_{build}")
+                rowids = found.section(f"moved_rowids_{build}")
+                if (
+                    isinstance(chroms, list)
+                    and isinstance(keys, array)
+                    and isinstance(rowids, array)
+                    and len(keys) == len(rowids)
+                ):
+                    index = ({chrom: i for i, chrom in enumerate(chroms)}, keys, rowids)
+            self._moved_index[build] = index
+        return self._moved_index[build]
+
+    def _moved_at(self, build: str, loci: list[Locus]) -> list[tuple]:
+        """The moved rows (``_moved_rows``) at each of ``loci`` in turn, each locus's in row order.
+
+        From the sidecar's index, reading only those rows by row id; without
+        a usable sidecar, from the scan of every multi-base row.
+        """
+        index = self._sidecar_moved_index(build)
+        if index is not None:
+            chroms, keys, rowids = index
+            wanted: list[int] = []
+            for chrom, pos in loci:
+                i = chroms.get(chrom)
+                if i is None or not 0 <= pos < _POSITION_SPAN:
+                    continue
+                key = i * _POSITION_SPAN + pos
+                start = bisect_left(keys, key)
+                wanted.extend(rowids[start : bisect_right(keys, key, start)])
+            if not wanted:
+                return []
+            conn = self._connection()
+            by_id: dict[int, tuple] = {}
+            ids = sorted(set(wanted))
+            for start in range(0, len(ids), _CHUNK):
+                chunk = ids[start : start + _CHUNK]
+                marks = ",".join("?" * len(chunk))
+                for row in conn.execute(
+                    f"SELECT {_ROW} FROM rsid_identity WHERE rowid IN ({marks})", chunk
+                ):
+                    by_id[row[0]] = row
+            if all(rowid in by_id for rowid in wanted):
+                return [by_id[rowid] for rowid in wanted]
+        moved = self._moved_rows(build)
+        return [row for locus in loci for row in moved.get(locus, ())]
+
+    def _stored_loci(self, build: str, loci: list[Locus]) -> list[Locus]:
+        """The sorted ``loci`` a row is stored at on ``build`` (L4): all without a sidecar.
+
+        A locus the sidecar lacks has no stored row, so its query would
+        return nothing. Rows padded before a locus are found by
+        ``_moved_at`` at every asked locus.
+        """
+        if build not in self._stored_index:
+            self._stored_index[build] = None
+            found = self._loaded_sidecar()
+            chromosomes = found.section(f"stored_chromosomes_{build}") if found else None
+            values = found.section(f"stored_positions_{build}") if found else None
+            if isinstance(chromosomes, list) and isinstance(values, array):
+                bounds = [start for _, start in chromosomes] + [len(values)]
+                spans = {
+                    chrom: (start, bounds[i + 1]) for i, (chrom, start) in enumerate(chromosomes)
+                }
+                self._stored_index[build] = (spans, values)
+        stored = self._stored_index[build]
+        if stored is None:
+            return loci
+        index, positions = stored
+        out: list[Locus] = []
+        for chrom, pos in loci:
+            span = index.get(chrom)
+            if span is None:
+                continue
+            at = bisect_left(positions, pos, *span)
+            if at < span[1] and positions[at] == pos:
+                out.append((chrom, pos))
+        return out
 
     def _rows_at_loci(self, build: str, loci: set[Locus]) -> list[tuple]:
         """Every row (``_ROW``) whose variant, read trimmed (``snv_form``), stands at a locus.
@@ -246,18 +437,25 @@ class RsidIdentityAnnotator(Annotator):
         pos_i, ref_i, alt_i = _BUILD_FIELDS[build]
         conn = self._connection()
         locus_list = sorted(loci)
+        by_chrom: dict[str, list[int]] = {}
+        for chrom, pos in self._stored_loci(build, locus_list):
+            by_chrom.setdefault(chrom, []).append(pos)
         out: dict[int, tuple] = {}
-        for start in range(0, len(locus_list), _CHUNK):
-            chunk = locus_list[start : start + _CHUNK]
-            clauses = " OR ".join(f"(chrom = ? AND {pos_col} = ?)" for _ in chunk)
-            params = [value for locus in chunk for value in locus]
-            for row in conn.execute(f"SELECT {_ROW} FROM rsid_identity WHERE {clauses}", params):
-                if snv_form(row[pos_i], row[ref_i], row[alt_i])[0] == row[pos_i]:
-                    out[row[0]] = row
-        moved = self._moved_rows(build)
-        for locus in locus_list:
-            for row in moved.get(locus, ()):
-                out[row[0]] = row
+        # Per chromosome, sorted: the rows come back by locus, then row id.
+        for chrom in sorted(by_chrom):
+            positions = by_chrom[chrom]
+            for start in range(0, len(positions), _CHUNK):
+                chunk = positions[start : start + _CHUNK]
+                marks = ",".join("?" * len(chunk))
+                for row in conn.execute(
+                    f"SELECT {_ROW} FROM rsid_identity "
+                    f"WHERE chrom = ? AND {pos_col} IN ({marks}) ORDER BY {pos_col}, rowid",
+                    (chrom, *chunk),
+                ):
+                    if snv_form(row[pos_i], row[ref_i], row[alt_i])[0] == row[pos_i]:
+                        out[row[0]] = row
+        for row in self._moved_at(build, locus_list):
+            out[row[0]] = row
         return list(out.values())
 
     def alleles_at_loci(

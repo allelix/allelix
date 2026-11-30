@@ -77,7 +77,7 @@ directory (`gnomad.sqlite.gz` and the other prebuilt archives,
 place, and the offline gnomAD, AlphaMissense and CADD builders
 (`scripts/build_*_cache.py`) staged at `<output>.tmp`. Two refreshes of one cache (two `db update`s, or an `analyze` that
 refreshes a stale source beside another) could then publish or delete each
-other's bytes: in the outside review of RC3, a successful GWAS refresh
+other's bytes: in a pre-release review, a successful GWAS refresh
 installed the other refresh's empty file, losing the previous cache.
 
 Now each operation owns its staging, as outputs do above:
@@ -202,7 +202,7 @@ run the SIGTERM/SIGHUP cleanup of the amendment above. A normal exit, an
 error and Ctrl-C do. After a forced end, as after SIGKILL, `db clean`
 removes what is left.
 
-## Amendment 2.6.1 RC3 (2026-11-06): what a killed update's staging directory holds
+## Amendment 2.6.1 (2026-11-06): what a killed update's staging directory holds
 
 `db clean` removes a staging directory when it holds only names allelix
 writes there: its downloads and their partial files (amendment above), a

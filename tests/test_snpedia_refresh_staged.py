@@ -2,9 +2,8 @@
 # Copyright (C) 2026 Allelix
 """A SNPedia refresh parses its own staged copy and publishes only a parsed cache.
 
-The four ``test_r02_*`` tests and their fixtures are reviewer C's (outside
-review of 2.6.0 RC4, finding R4-02), unchanged but for line wrapping and
-one unused name (``_downloads``): an interrupted, failed,
+The first four tests and their fixtures are kept as first written, but for
+line wrapping and one unused name (``_downloads``): an interrupted, failed,
 concurrent or killed refresh must not leave SNPedia unusable or report
 success. The tests after them cover the update step's re-parse of an
 outdated cache, and the stale journal beside any installed cache.
@@ -103,7 +102,7 @@ def snpedia_only(tmp_path, monkeypatch):
     return data, downloads
 
 
-def test_r02_interrupted_snpedia_refresh_keeps_the_cache_you_had(snpedia_only, monkeypatch):
+def test_interrupted_snpedia_refresh_keeps_the_cache_you_had(snpedia_only, monkeypatch):
     """README: "a failed or interrupted update keeps the cache you had". SNPedia's
     refresh replaces the parsed cache with raw pages before its multi-minute parse,
     so a Ctrl-C during the parse leaves no usable SNPedia."""
@@ -126,7 +125,7 @@ def test_r02_interrupted_snpedia_refresh_keeps_the_cache_you_had(snpedia_only, m
     assert after.record_count() == rows
 
 
-def test_r02_failed_snpedia_parse_is_not_reported_as_success(snpedia_only, monkeypatch):
+def test_failed_snpedia_parse_is_not_reported_as_success(snpedia_only, monkeypatch):
     """A parse that fails with an SQLite error (disk full) is swallowed by
     prepare_cache; db update prints "✓ snpedia refreshed" and exits 0 although
     the cache it replaced is gone and the new one is not usable."""
@@ -144,11 +143,11 @@ def test_r02_failed_snpedia_parse_is_not_reported_as_success(snpedia_only, monke
 
 
 @pytest.mark.skipif(not hasattr(os, "fork"), reason="a second process is started with fork")
-def test_r02_concurrent_snpedia_updates_leave_a_parsed_cache(snpedia_only, monkeypatch, tmp_path):
+def test_concurrent_snpedia_updates_leave_a_parsed_cache(snpedia_only, monkeypatch, tmp_path):
     """CHANGELOG 2.6.0 / README: two updates running at once cannot install each
     other's files. Two SNPedia refreshes that both report success must leave a
     usable cache. The second process runs to completion at a fixed point of the
-    first one's parse (no timing): on RC4 its raw install lands under the first
+    first one's parse (no timing): before the fix its raw install lands under the first
     one's in-place parse, both print "✓ snpedia refreshed", and SNPedia is left
     unparsed."""
     data, _ = snpedia_only
@@ -189,9 +188,9 @@ def test_r02_concurrent_snpedia_updates_leave_a_parsed_cache(snpedia_only, monke
     )
 
 
-def test_r02_killed_snpedia_parse_does_not_trap_db_update(snpedia_only, tmp_path):
+def test_killed_snpedia_parse_does_not_trap_db_update(snpedia_only, tmp_path):
     """A parse killed without Python cleanup (SIGTERM, SIGKILL, closed terminal)
-    leaves a hot journal beside the published snpedia.sqlite. RC4 never recovers
+    leaves a hot journal beside the published snpedia.sqlite. Before the fix nothing recovers
     it: SNPedia reads as "cannot read" and every db update re-downloads it,
     prints "✓ snpedia ready" and exits 0 while it stays unusable."""
     data, _downloads = snpedia_only

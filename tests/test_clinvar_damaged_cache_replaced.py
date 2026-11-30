@@ -9,8 +9,8 @@ to protect, so it is replaced like a missing cache (the absolute floor still
 applies). A readable database with a missing or invalid count is still
 refused, as before.
 
-The first test and its fixtures are reviewer C's (outside review of 2.6.0
-RC4, finding R4-05), unchanged but for line wrapping. Synthetic data only.
+The first test and its fixtures are kept as first written, but for line
+wrapping. Synthetic data only.
 """
 
 from __future__ import annotations
@@ -118,7 +118,7 @@ def _clinvar_sources(folder: Path, build: str) -> dict[str, bytes]:
     return out
 
 
-def test_r05_damaged_clinvar_cache_is_replaced_by_db_update(tmp_path, monkeypatch):
+def test_damaged_clinvar_cache_is_replaced_by_db_update(tmp_path, monkeypatch):
     """ADR-0048: a corrupt cache is reported as "damaged ... Run `allelix db update`",
     which replaces only the damaged source. For ClinVar, db update refuses forever
     because the damaged file has no record count (with or without --force)."""

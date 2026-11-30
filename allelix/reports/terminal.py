@@ -162,6 +162,8 @@ def render_terminal_diff(
         lines = textwrap.wrap(site, width, break_long_words=True, break_on_hyphens=False)
         return literal("\n".join([d["rsid"], *lines]))
 
+    for note in diff.notes:
+        console.print(f"[dim]{literal(note)}[/dim]")
     if not diff.has_changes:
         console.print(f"[green]{literal(summary)}[/green]")
         return 0

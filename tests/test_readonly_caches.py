@@ -790,7 +790,7 @@ def test_sources_on_the_analysis_result(
     code, output = _analyze(data, tmp_path / "r.json")
     assert code == 0, output
     skipped = [(s.name, s.reason) for s in seen[0].sources if s.state == "skipped"]
-    assert skipped == [("alphamissense", "wal"), ("cadd", "disabled")]
+    assert skipped == [("alphamissense", "wal"), ("cadd", "disabled"), ("transcripts", "missing")]
 
 
 def test_connect_readonly_reads_every_committed_row_through_a_symlink(tmp_path: Path) -> None:
@@ -924,6 +924,37 @@ _MAIN_TABLE = {
 }
 
 
+def _install_transcripts(tmp_path: Path, data: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A ready synthetic transcript and window pair for both builds, pinned, offline."""
+    import hashlib
+
+    from test_transcript_download_integrity import _payloads
+
+    from allelix.annotators import transcripts as annotator_module
+    from allelix.databases import transcript_loader as pins
+
+    served: dict[str, bytes] = {}
+    for build in ("GRCh38", "GRCh37"):
+        payloads = _payloads(tmp_path / f"transcript-source-{build}", build, "synthetic")
+        for kind, urls, digests in (
+            ("transcripts", pins.TRANSCRIPT_CACHE_URLS, pins.TRANSCRIPT_CACHE_SHA256),
+            ("transcript_windows", pins.WINDOW_CACHE_URLS, pins.WINDOW_CACHE_SHA256),
+        ):
+            url = f"https://synthetic.invalid/{kind}.{build}.sqlite.gz"
+            served[url] = payloads[kind]
+            monkeypatch.setitem(urls, build, url)
+            monkeypatch.setitem(digests, build, hashlib.sha256(payloads[kind]).hexdigest())
+
+    def download(url: str, dest: Path) -> None:
+        Path(dest).write_bytes(served[url])
+
+    monkeypatch.setattr(annotator_module, "download", download)
+    with annotator_module.TranscriptAnnotator(data) as both:
+        both.setup()
+        assert both.published(), "the synthetic pins must be set"
+        assert all(both.cache_status(build).ready for build in ("GRCh38", "GRCh37"))
+
+
 class TestDbUpdateDownloadsOnlyWhatIsNeeded:
     """Plain ``db update`` replaces a damaged cache only, and never re-downloads a WAL one."""
 
@@ -958,6 +989,7 @@ class TestDbUpdateDownloadsOnlyWhatIsNeeded:
     def test_damaged_cache_is_the_only_source_fetched(
         self,
         tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
         build_synthetic_clinvar_cache,
         mock_pharmgkb_dir: Path,
         mock_gwas_tsv: Path,
@@ -966,6 +998,9 @@ class TestDbUpdateDownloadsOnlyWhatIsNeeded:
         from allelix.databases.loader_utils import convert_to_rollback_journal
 
         data = _data_dir(tmp_path, build_synthetic_clinvar_cache, mock_pharmgkb_dir, mock_gwas_tsv)
+        # The transcript caches are published (pinned), so this data directory
+        # holds a ready pair for each build: only the damaged cache is missing.
+        _install_transcripts(tmp_path, data, monkeypatch)
         assert convert_to_rollback_journal(data / "alphamissense.sqlite")
         (data / "pharmgkb.sqlite").write_bytes(b"x" * 4096)
         others = {k: v for k, v in _snapshot(data).items() if k != "pharmgkb.sqlite"}
@@ -974,7 +1009,10 @@ class TestDbUpdateDownloadsOnlyWhatIsNeeded:
         assert setups == ["pharmgkb"]
         after = _snapshot(data)
         assert {k: after[k] for k in others} == others
-        assert sorted(after) == sorted([*others, "pharmgkb.sqlite", "config.toml"])
+        # ADR-0071: db update also writes the sidecars of the caches that have one.
+        sidecars = [f"{clinvar_db_filename(b)}.keys" for b in ("GRCh37", "GRCh38")]
+        sidecars.append("rsid_identity.sqlite.keys")
+        assert sorted(after) == sorted([*others, "pharmgkb.sqlite", "config.toml", *sidecars])
 
     def test_wal_cache_that_cannot_be_converted_is_not_downloaded(
         self,

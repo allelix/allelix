@@ -1,6 +1,6 @@
 """The start-up hard-link probe accepts every name the writer can write (2.7.1).
 
-Reviewer A's A-03: the probe linked ``.NAME.XXXXXXXX.tmp`` to a name 5 bytes
+The probe linked ``.NAME.XXXXXXXX.tmp`` to a name 5 bytes
 longer, so a 237-241 byte ``--vcf-out`` name the writer itself handles failed
 with a raw ENAMETOOLONG naming the probe's paths. The probe's names must not
 depend on the destination's length, and any other error must name the

@@ -216,7 +216,13 @@ def test_gwas_reads_risk_alleles_on_the_forward_strand(
     assert by_trait["Trait read complemented"].alt == "A"
     assert by_trait["Trait with C read as G"].alt == "G"
     # T and its complement A are both forward at the four-base site.
-    assert counts == {"not_in_identity_table": 1, "palindromic": 1, "both_fit": 1, "no_fit": 0}
+    assert counts == {
+        "not_in_identity_table": 1,
+        "palindromic": 1,
+        "both_fit": 1,
+        "no_fit": 0,
+        "forward_conflict": 0,
+    }
 
 
 def test_gwas_single_and_batch_paths_agree(
@@ -281,7 +287,7 @@ def test_effect_direction(
 def test_protective_reference_allele_is_shown_as_protective(
     data_dir: Path, identity: RsidIdentityAnnotator
 ) -> None:
-    """The outside review's case: a hom-ref user, the effect allele is REF, OR 0.30."""
+    """A hom-ref user, the effect allele is REF, OR 0.30."""
     hom_ref = _call("rs900159004", 4000, "C", "C", "C")
     with _gwas(data_dir, identity) as gwas:
         (row,) = gwas.annotate(hom_ref)
@@ -327,7 +333,13 @@ def test_effect_direction_in_json_and_empty_elsewhere(tmp_path: Path) -> None:
     assert directions == {"gwas": "decreases", "snpedia": ""}
     assert "effect_measure" not in payload["annotations"][0]
     assert payload["strand_abstentions"] == {
-        "gwas": {"not_in_identity_table": 0, "palindromic": 2, "both_fit": 0, "no_fit": 0},
+        "gwas": {
+            "not_in_identity_table": 0,
+            "palindromic": 2,
+            "both_fit": 0,
+            "no_fit": 0,
+            "forward_conflict": 0,
+        },
         "snpedia": {"not_in_identity_table": 0, "palindromic": 0, "both_fit": 0, "no_fit": 0},
     }
 

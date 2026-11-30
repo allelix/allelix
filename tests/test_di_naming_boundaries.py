@@ -8,7 +8,7 @@ such a disclosure. Exercise the fixed window and the separate long rows.
 """
 
 import pytest
-from test_outside_review_rc1_b import (
+from test_chip_identity_and_di_probe_naming import (
     BUILDS,
     _analyze,
     _chip,

@@ -9,8 +9,8 @@ SQLite cache. So `db update --cadd` downloads nothing for full mode and
 reports the missing files as a failure; `analyze` names them and does not
 send the user to `db update`; `db status` shows CADD not ready.
 
-The first test is reviewer C's (outside review of 2.6.0 RC4, finding
-R4-06), unchanged but for line wrapping. Synthetic data only.
+The first test is kept as first written, but for line wrapping. Synthetic
+data only.
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ def _flat(text: str) -> str:
     return " ".join(text.split())
 
 
-def test_r06_cadd_full_mode_does_not_redownload_the_sqlite_cache(tmp_path, monkeypatch):
+def test_cadd_full_mode_does_not_redownload_the_sqlite_cache(tmp_path, monkeypatch):
     """ADR-0030: a code-driven cache is downloaded once. With options.cadd_full
     true and the tabix files not yet in place, each `db update --cadd` downloads
     and installs the ~5.8 GB SQLite cache again (full mode never reads it) and

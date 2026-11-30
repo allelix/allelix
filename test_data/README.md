@@ -25,6 +25,13 @@ verification.
   build-mismatch warning, unsupported formats, byte order marks, blank
   first lines, CR-only line endings, VCF half calls and haploid calls).
   Documented in `edge_cases/README.md`.
+- **`make_synthetic_chip.py`** — Writes a full-size synthetic chip file in
+  23andMe's raw-data format (645,000 rows by default, about the median of
+  25 real 23andMe exports). Every genotype is invented; ten of the eleven
+  build-detection known-SNP sites sit at their GRCh37 positions (one is left
+  out, so the pre-scan reads the whole file), and the other rsIDs come from
+  a range dbSNP does not use. The same row count writes the same bytes. It
+  times the known-SNP pre-scan on a file of a real chip's size.
 - **`databases/`** — Pinned annotator databases. **Gitignored** (~19 GB
   without the optional CADD cache; ~25 GB with it).
   Restore via `allelix db update --data-dir test_data/databases`.

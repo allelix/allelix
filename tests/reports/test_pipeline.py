@@ -187,7 +187,7 @@ class TestPanelCoverage:
         ]
 
     def test_annotated_wins_over_no_call(self):
-        """A half call with a shown finding is annotated (ruling Q8)."""
+        """A half call with a shown finding is annotated."""
         r = self._result(
             panel_rsids=frozenset({"rs1"}),
             genotyped_panel_rsids=frozenset({"rs1"}),

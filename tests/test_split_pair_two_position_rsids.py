@@ -1,10 +1,10 @@
-"""A pair whose two ALTs resolve by position to two rsIDs is no pair (2.7.1, Route S).
+"""A pair whose two ALTs resolve by position to two rsIDs is no pair (2.7.1).
 
-Reviewer A's A-01: an unnamed exact pair (G>A 1/0 + G>C 0/1, ID '.') whose A
+An unnamed exact pair (G>A 1/0 + G>C 0/1, ID '.') whose A
 is rs999000555 and whose C is rs999000556 merged into one A/C call with no
 rsID, because resolution by position names two rsIDs; the GWAS Catalog, keyed
-by rsID, never saw it. SUP ruled Route S: two rsIDs found by position are D1
-point 1's two different rsIDs, so the records give their ALTs as half calls,
+by rsID, never saw it. The rule: two rsIDs found by position count as two
+different rsIDs, so the records give their ALTs as half calls,
 each under its own rsID, to ClinVar and the GWAS Catalog only; the same as
 the records with those rsIDs written.
 """
@@ -62,9 +62,10 @@ def test_unnamed_pair_gives_each_allele_its_own_rsid(tmp_path, build):
     assert {(a["rsid"], a["alt"]) for a in groups["gwas"]} >= {(RSID, "A")}, (
         "The GWAS Catalog finding 2.6.3 gave for rs999000555 A"
     )
-    assert not groups["pharmgkb"] and not groups["snpedia"], "No full genotype for either rsID"
-    assert all("." in a["genotype_match"] for a in report["annotations"]), "Half calls, not AC"
-    assert _counts(report) == (2, 2), "Not a pair: every record counted, both alleles halves"
+    assert not groups["pharmgkb"] and not groups["snpedia"], "No one rsID explains the genotype"
+    # 2.8: the pair keeps the person's genotype, each ALT under its own rsID.
+    assert {a["genotype_match"] for a in report["annotations"]} == {"AC"}, "AC, not half calls"
+    assert _counts(report) == (0, 0), "One full call: no split-site record, no half call"
 
 
 @pytest.mark.parametrize("build", BUILDS)
@@ -98,7 +99,7 @@ def test_annotated_vcf_reads_back_the_same(tmp_path, build):
     second, _ = run(data, annotated, tmp_path / "second.json", build)
     assert signature(second) == signature(first)
     assert json.dumps(second["report_warnings"]) == json.dumps(first["report_warnings"])
-    assert second["input"]["total_variants"] == first["input"]["total_variants"] == 2
+    assert second["input"]["total_variants"] == first["input"]["total_variants"] == 1
 
 
 @pytest.mark.parametrize("build", BUILDS)

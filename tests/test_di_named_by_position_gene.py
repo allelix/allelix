@@ -17,7 +17,14 @@ import json
 
 import pytest
 from click.testing import CliRunner
-from test_outside_review_rc1_b import BUILDS, _analyze, _chip, _clinvar, _config, _identity
+from test_chip_identity_and_di_probe_naming import (
+    BUILDS,
+    _analyze,
+    _chip,
+    _clinvar,
+    _config,
+    _identity,
+)
 
 from allelix.cli import main
 

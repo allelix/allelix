@@ -52,7 +52,7 @@ from bisect import bisect_left, bisect_right
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
-from typing import TYPE_CHECKING, ClassVar, TextIO
+from typing import TYPE_CHECKING, ClassVar, NamedTuple, TextIO
 
 from allelix.attribution import Placements, attributed_rsids, placement_index
 from allelix.models import NO_CALL_MARKER, Variant
@@ -67,8 +67,21 @@ from allelix.parsers._helpers import (
 )
 from allelix.parsers.base import GenotypeMetadata, GenotypeParser
 from allelix.parsers.genesforgood import METHOD_ARRAY_IMPUTED
+from allelix.parsers.split_site import (
+    SiteRecord,
+    SplitSite,
+    SplitSiteLedger,
+    SplitSiteWithheld,
+    _carries_alt,
+    _complementary,
+    decide,
+    frame,
+    group_records,
+)
+from allelix.utils import source_id
 from allelix.utils.allele import trim_allele_pair
 from allelix.utils.build_detect import is_ucsc_mito_name
+from allelix.utils.numbers import readable_int
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -148,6 +161,16 @@ def _cannot_yield_call(alt: str) -> bool:
     return all(_is_symbolic(a) for a in alts) and _SPANNING_DELETION not in alts
 
 
+@lru_cache(maxsize=1024)
+def _alt_symbolic(alt: str) -> tuple[bool, ...]:
+    """Whether each ALT of an ALT column is symbolic (``_is_symbolic``), in order.
+
+    Cached: a file repeats a few ALT strings.
+    """
+    alts = [] if alt in (".", "") else alt.split(",")
+    return tuple(_is_symbolic(a) for a in alts)
+
+
 # match a ``##contig=<ID=chrN,...>`` line declaring any standard
 # human chromosome with the ``chr`` prefix. Standard names only — alt
 # contigs (``GL00*``, ``hs37d5``, ``NC_*``) don't disambiguate the
@@ -180,6 +203,9 @@ REASON_LOW_GQ_BLOCK = "low_gq_block"  # a reference block or call below the floo
 REASON_SPANNING_DELETION = "spanning_deletion"  # a haplotype is the deletion allele *
 REASON_SYMBOLIC = "symbolic_allele"  # the call is a structural / symbolic allele
 REASON_NO_COVERAGE = "no_coverage"  # gVCF: no record covers the position
+# A split site's records gave only half calls there: each called allele
+# was assessed alone, so the genotype is not known.
+REASON_SPLIT_SITE_HALF_CALL = "split_site_half_call"
 
 Locus = tuple[str, int]
 RowKey = tuple[str, ...]
@@ -308,6 +334,16 @@ class VcfQualityStats:
     half_calls: int = 0
     split_site_half_calls: int = 0
     malformed_rows: int = 0
+    # Records whose ALLELIX_SOURCE_ID could not be read (a bad value, or a
+    # header declaring the key without its version): their ID column was read.
+    # By record index: one count per record, whatever else it is counted for.
+    source_id_unreadable: set[int] = field(default_factory=set)
+    # The file's ALLELIX_SOURCE_ID is another's: declared in another version,
+    # or carried undeclared. No value is read, and --vcf-out writes none.
+    source_id_foreign: bool = False
+    # The display ID column of each record read by its ALLELIX_SOURCE_ID, by
+    # record index: what an earlier pass wrote there, not a written name.
+    display_ids: dict[int, str] = field(default_factory=dict)
     no_genotype_rows: int = 0
     unusable_genotype_calls: int = 0
     symbolic_allele_calls: int = 0
@@ -397,11 +433,15 @@ def extract_reference_candidates(
     except ValueError:
         return []
     record_id = _canonical_rsid(cols[2])
+    # the record's own rsIDs: every listed one is its ID too (ADR-0054)
+    own = list(_listed_rsids(cols[2], cols[4])) or (
+        [record_id] if record_id.startswith("rs") else []
+    )
     chrom = normalize_chromosome(cols[0])
     par = is_par_code(cols[0])
     as_read = numeric_chromosome_code(cols[0])
     end = _info_end(cols) if _reference_block_alts(cols[4]) else None
-    other_rsid = record_id.startswith("rs") and record_id not in rsids
+    other_rsid = any(x not in rsids for x in own)
     stands_at = record_positions(pos, cols[3], cols[4]) if end is None else {}
 
     def call(rsid: str, at: int, base: str) -> Variant:
@@ -422,12 +462,12 @@ def extract_reference_candidates(
         return variant
 
     out: list[ExtractCandidate] = []
-    if record_id in rsids and end is None:
-        out.append((record_id, None, call(record_id, pos, cols[3].upper())))
+    if end is None:
+        out.extend((x, None, call(x, pos, cols[3].upper())) for x in own if x in rsids)
     if other_rsid:
         return out
     for at, ref in loci.get(chrom, ()):
-        if end is None and at in stands_at and record_id not in rsids:
+        if end is None and at in stands_at and not own:
             # The call as written (its POS and REF), standing for the placement
             # at its POS or, for a padded record, at its trimmed site.
             out.append(("", (chrom, at), call("", pos, cols[3].upper())))
@@ -477,10 +517,24 @@ def reference_row_key(cols: list[str]) -> RowKey:
 
 
 def strongest_state(current: LocusState | None, new: LocusState | None) -> LocusState | None:
-    """The stronger of two position states (called > no-call > reference)."""
+    """The stronger of two position states (called > no-call > reference).
+
+    Between two no-calls, a spanning deletion's reason wins over the
+    caller's own no-call, whatever the record order: a copy the deletion
+    covers is why the position has no genotype (``G>A 1/.`` beside ``G>*
+    ./1``). Any other reason (``filtered``, ``low_gq_call``, ...) keeps its
+    place as in 2.7.1, first record first: it names an option the user can
+    change.
+    """
     if new is None:
         return current
     if current is None or _STATE_RANK[new[0]] > _STATE_RANK[current[0]]:
+        return new
+    if (
+        new[0] == current[0] == NO_CALL
+        and new[1] == REASON_SPANNING_DELETION
+        and current[1] == REASON_CALLER_NO_CALL
+    ):
         return new
     return current
 
@@ -598,22 +652,19 @@ class VcfParser(GenotypeParser):
         # one entry per base.
         self._deleted_spans: dict[str, list[tuple[int, int]]] = {}
         # Read a site's single-base records as one genotype: set by the
-        # analysis pipeline only. Off, every record gives its own call, as
-        # ``compare``, ``extract``, ``stats`` and ``export plink`` read them.
+        # analysis pipeline, ``extract`` and ``export plink``. Off, every record
+        # gives its own call, as ``compare`` and ``stats`` read them.
         self.combine_split_sites = False
-        # The records of split sites that were not one exact complementary
-        # pair (the last parse), and the sites whose records contradict each
-        # other, so no call was given there (ADR-0062).
-        self.split_site_calls = 0
-        # Of those, the records of exact complementary pairs split only
-        # because their ALTs belong to two different rsIDs: the genotype is
-        # known, the alleles are assessed apart. Resolution adds the pairs
-        # it splits by position (2.7.1).
-        self.split_site_two_rsid_calls = 0
-        self.split_site_withheld: list[SplitSiteWithheld] = []
-        # The records of merged pairs whose ID columns do not both already
-        # name the call's rsID: ``--vcf-out`` stamps it on both (2.7.1).
-        self.split_pair_records: set[int] = set()
+        # With ``combine_split_sites``: each decided site also gives a copy of
+        # every record's own call, as the per-record read gives it, after the
+        # site's calls, and is kept here. ``export plink`` writes the copies as
+        # its rows and names them from the site's calls, in one pass. None (the
+        # default) gives no copies.
+        self.decided_sites: list[SplitSite] | None = None
+        # The split sites of the last parse, each decided once
+        # (``parsers.split_site``), and their counts (ADR-0062).
+        self.split_sites = SplitSiteLedger(self.quality_stats)
+        self._sample_idx = 0
         # Called with ``(chrom, pos, haploid)`` for every explicit reference
         # record at a target site that passes the quality gate (ADR-0062,
         # ADR-0064).
@@ -763,6 +814,54 @@ class VcfParser(GenotypeParser):
         return False
 
     def parse(self, file_path: Path) -> Iterator[Variant]:
+        """Yield ``Variant`` objects from the VCF, one per non-reference site (``_parse_calls``).
+
+        Each call at a position with several records carries the others in
+        ``locus_records``: every record read there, called or not, for the
+        naming chain. A call is given only once every record at its position
+        has been read: one the reading gives early (a record beside a
+        ``<NON_REF>`` ALT, released by the next record at its position) waits
+        for the first record at another position, or the end of the file.
+        """
+        self._locus_rows: dict[tuple[str, int], list[tuple[int, str, str, str]]] = {}
+        # the number of the first record at the position being read, and the
+        # positions of the calls waiting for it to end, whose records are kept
+        self._locus_first = 0
+        self._locus_waiting: set[tuple[str, int]] = set()
+        waiting: list[Variant] = []
+        waiting_from = 0
+        for variant in self._parse_calls(file_path):
+            if waiting and self._locus_first != waiting_from:
+                if self._locus_rows:
+                    for held in waiting:
+                        self._add_locus_records(held)
+                yield from waiting
+                waiting = []
+                self._locus_waiting.clear()
+            index = variant.record_index
+            if waiting or index is None or index >= self._locus_first:
+                # a call at the position still being read, or after one, in order
+                waiting.append(variant)
+                waiting_from = self._locus_first
+                self._locus_waiting.add((variant.chromosome, variant.position))
+                continue
+            if self._locus_rows:
+                self._add_locus_records(variant)
+            yield variant
+        if self._locus_rows:
+            for held in waiting:
+                self._add_locus_records(held)
+        yield from waiting
+
+    def _add_locus_records(self, variant: Variant) -> None:
+        """Give ``variant`` the other records at its position (``locus_records``)."""
+        rows = self._locus_rows.get((variant.chromosome, variant.position))
+        if rows is not None and len(rows) > 1:
+            variant.locus_records = tuple(
+                r for r in rows if r[0] != variant.record_index or variant.split_site
+            )
+
+    def _parse_calls(self, file_path: Path) -> Iterator[Variant]:
         """Yield ``Variant`` objects from the VCF, one per non-reference site.
 
         Reference blocks (gVCF), reference-only lines (plain VCF with
@@ -788,6 +887,7 @@ class VcfParser(GenotypeParser):
         with _open_vcf(file_path) as handle:
             header = _read_header(handle)
             stats.is_gvcf = header.has_non_ref_alt
+            stats.source_id_foreign = header.source_id_v1 is False
             sample_idx = self._resolve_sample_index(header, file_path)
             self.contig_order = list(header.contig_lengths)
             self.extract_candidates = []
@@ -859,6 +959,10 @@ class VcfParser(GenotypeParser):
                                 stats.reference_rows.setdefault(key, set()).add(locus)
 
             index = -1
+            locus_key: tuple[str, str] | None = None
+            first_row: tuple[int, str, str, str] = (-1, "", "", "")
+            at_rows: list[tuple[int, str, str, str]] | None = None
+            locus_names: dict[str, str] = {}
             # The calls of single-base records at the current site, held until
             # the site ends: a split multi-allelic call is decided as a whole.
             site: list[tuple[Variant | None, int, list[str]]] = []
@@ -866,22 +970,62 @@ class VcfParser(GenotypeParser):
             # Position first: the record read last, not yet decided.
             held: tuple[Variant | None, int, list[str]] | None = None
             combine = self.combine_split_sites
-            self.split_site_calls = 0
-            self.split_site_two_rsid_calls = 0
-            self.split_site_withheld = []
-            self.split_pair_records = set()
+            self.split_sites = SplitSiteLedger(stats)
+            if self.decided_sites is not None:
+                # only this parse's sites
+                self.decided_sites.clear()
+            self._sample_idx = sample_idx
             for line in handle:
                 stripped = line.rstrip("\n").rstrip("\r")
                 if not is_data_line(stripped):
                     continue
                 index += 1
                 cols = stripped.split("\t")
-                if len(cols) >= 8 and _position_out_of_range(cols[1]):
+                if len(cols) >= 8 and source_id.FIELD in cols[7]:
+                    # A record an earlier pass rewrote: every reader takes its
+                    # input IDs from ALLELIX_SOURCE_ID, never the display ID.
+                    present, source = source_id.read(cols[7], header.source_id_v1 is True)
+                    if source is not None:
+                        stats.display_ids[index] = cols[2]
+                        cols[2] = source
+                    elif present:
+                        stats.source_id_unreadable.add(index)
+                        stats.source_id_foreign |= header.source_id_v1 is not True
+                if len(cols) >= 8:
+                    # every record at this position, for the calls given here
+                    # (``parse``); the previous position's are kept while its
+                    # site's calls are still to be given, as are those of a
+                    # position whose calls wait for it to end. A position with
+                    # one record, nearly every one, keeps no list.
+                    row_key = (cols[0], cols[1])
+                    row = (index, cols[3], cols[4], cols[2])
+                    if row_key == locus_key:
+                        if at_rows is None:
+                            at = _locus_of(cols, locus_names)
+                            if at is not None:
+                                at_rows = self._locus_rows.setdefault(at, [first_row])
+                        if at_rows is not None:
+                            at_rows.append(row)
+                    else:
+                        if self._locus_rows:
+                            waiting = self._locus_waiting
+                            self._locus_rows = {
+                                k: v
+                                for k, v in self._locus_rows.items()
+                                if v is at_rows or k in waiting
+                            }
+                        locus_key, first_row, at_rows = row_key, row, None
+                        self._locus_first = index
+                if len(cols) >= 8 and (
+                    _position_out_of_range(cols[1]) or _malformed_block_bound(cols)
+                ):
                     # A position no base or cache can have (below 1, above
                     # 2^63 - 1): a malformed row, skipped before any use of
                     # it, as a position that is not a number is (2.7.1). It
                     # still ends a pending split site, as any other record
                     # does: only its own call is dropped.
+                    # A reference block whose POS or END ``int`` refuses (2.8) is
+                    # refused here too, before any state is taken from it.
                     logger.warning("Invalid VCF position %r (malformed row)", cols[1][:40])
                     stats.malformed_rows += 1
                     # A record held by the position-first pass is a site of
@@ -968,17 +1112,7 @@ class VcfParser(GenotypeParser):
                         and cols[9 + sample_idx].startswith(_REFERENCE_GT_PREFIXES)
                         and cols[8].startswith("GT")
                         and _reference_block_alts(cols[4])
-                        and (
-                            # INFO ``END=<n>`` alone, as gVCF blocks write it.
-                            (
-                                (info := cols[7]).startswith("END=")
-                                and ";" not in info
-                                and info[4:].isdigit()
-                                and cols[1].isdigit()
-                                and int(info[4:]) >= int(cols[1])
-                            )
-                            or _block_end_covers(cols)
-                        )
+                        and _block_passed_over(cols)
                     )
                 ):
                     chrom = chrom_names.get(cols[0])
@@ -1050,8 +1184,9 @@ class VcfParser(GenotypeParser):
                         # A record the mitochondrial exclusion drops is never a
                         # component; it is dropped and counted below, as before.
                         and not excluded
-                        and _single_base_record(cols)
+                        and _plain_record(cols)
                         and _carries_an_alt(cols, sample_idx)
+                        and _readable_position(cols[1])
                     ):
                         # A component, even one the gate rejects (no call):
                         # it still says this site has that ALT (``None``).
@@ -1065,6 +1200,15 @@ class VcfParser(GenotypeParser):
                     self.ucsc_mito_dropped += 1
                     continue
                 variant.record_index = index
+                if (
+                    combine
+                    and len(cols) >= 8
+                    and not _plain_record(cols)
+                    and _merged_in_bases(cols, sample_idx)
+                ):
+                    # A merged call beside an uncalled symbolic or '*' ALT is
+                    # named per ALT, as the position-first pass names it.
+                    decide_split_site([(variant, index, cols)], sample_idx, self.split_sites)
                 yield variant
             if held is not None:
                 yield from self._release(*held, drop_mito, keep_mito)
@@ -1080,11 +1224,16 @@ class VcfParser(GenotypeParser):
     ) -> bool:
         """Whether a record of a one-position run is a split-site component (ADR-0062).
 
-        Single-base, carrying an ALT, and not dropped by the mitochondrial
-        exclusion: as the per-record pass decides.
+        Single-base, carrying an ALT, at a readable POS, and not dropped by
+        the mitochondrial exclusion: as the per-record pass decides.
         """
         excluded = drop_mito and is_ucsc_mito_name(cols[0]) and cols[0] not in keep_mito
-        return not excluded and _single_base_record(cols) and _carries_an_alt(cols, sample_idx)
+        return (
+            not excluded
+            and _plain_record(cols)
+            and _carries_an_alt(cols, sample_idx)
+            and _readable_position(cols[1])
+        )
 
     def _release(
         self,
@@ -1094,153 +1243,63 @@ class VcfParser(GenotypeParser):
         drop_mito: bool,
         keep_mito: frozenset[str],
     ) -> Iterator[Variant]:
-        """A held record that is a site of its own: its call, as the per-record pass gives it."""
+        """A held record that is a site of its own: its call, as the per-record pass gives it.
+
+        A merged ``1/2`` record of two single-base ALTs is decided as one
+        split site, so each ALT is named on its own.
+        """
         if variant is None:
             return
         if drop_mito and is_ucsc_mito_name(cols[0]) and cols[0] not in keep_mito:
             self.ucsc_mito_dropped += 1
             return
         variant.record_index = index
+        if self.combine_split_sites and _merged_in_bases(cols, self._sample_idx):
+            decide_split_site([(variant, index, cols)], self._sample_idx, self.split_sites)
         yield variant
+
+    @property
+    def split_site_calls(self) -> int:
+        """The records of split sites that were not one exact pair (the last parse)."""
+        return self.split_sites.records
+
+    @property
+    def compound_haplotype_sites(self) -> int:
+        """Sites whose records describe one haplotype, each read on its own (the last parse)."""
+        return self.split_sites.compound_sites
+
+    @property
+    def split_site_withheld(self) -> list[SplitSiteWithheld]:
+        """The sites whose records contradict each other, so no call was given there."""
+        return self.split_sites.withheld()
+
+    @property
+    def split_pair_records(self) -> set[int]:
+        """The records of pairs whose ID columns do not both name the call's rsID (2.7.1)."""
+        return self.split_sites.stamp_records()
 
     def _split_site_calls(
         self, site: list[tuple[Variant | None, int, list[str]]], sample_idx: int
     ) -> Iterator[Variant]:
         """The calls of one site's single-base records, read as one person's (ADR-0062).
 
-        The components are the site's single-base records whose genotype
-        carries an ALT, with their call, or None where the quality gate
-        rejected the record. Components that all have one ALT field (one
-        record, repeats, or calls that disagree, which ADR-0062 keeps and
-        counts), or that disagree on REF, give their calls as before.
-
-        Where components of one REF name different ALTs (owner decision D1,
-        2.7.1):
-
-        - The exact pair gives one two-ALT call, as the merged record would:
-          two components, both called, one different single-base ALT each,
-          on different haplotypes: ``1/0`` and ``0/1``, or ``1/.`` and
-          ``./1`` (as vt writes ``1/2``), unphased, or the same phased in
-          one phase set. Their IDs block it only when they are two
-          different rsIDs; a missing, positional or other ID never does.
-          The call takes the one rsID, or none, to be resolved by position.
-          Each allele keeps its own record (``Variant.allele_records``).
-        - Components that contradict each other (more than two ALT copies
-          across the passing ones, a haploid with a diploid call or two
-          haploid calls, or an ALT on the same haplotype of one phase set
-          twice) give no call to any source; the site is kept in
-          ``split_site_withheld`` for naming.
-        - Any other mix agrees but is not one genotype: each passing
-          component gives each ALT it carries as a half call ``ALT/.``,
-          for the sources that read an allele (ClinVar, the GWAS Catalog);
-          a rejected component gives nothing and cancels nothing.
-
-        Every record of a site that is not the exact pair is counted in
-        ``split_site_calls``. Half calls are counted after the decision:
-        the site's are taken out of ``half_calls``, and those given here
-        are counted in ``split_site_half_calls``.
+        The site is decided once, by ``parsers.split_site.decide``, and kept
+        in ``split_sites``; records that are no split site give their calls
+        as before.
         """
-        if len({cols[3].upper() for _v, _i, cols in site}) > 1 or (
-            len({cols[4].upper() for _v, _i, cols in site}) == 1
-        ):
-            # One record, records of one ALT (repeats, or calls that disagree,
-            # which ADR-0062 keeps and counts), or records that disagree on REF:
-            # each gives its call, as before.
-            yield from (variant for variant, _i, _cols in site if variant is not None)
-            return
-        stats = self.quality_stats
-        # Decided here, so the parse-time count of the site's half calls is undone.
-        stats.half_calls -= sum(1 for v, _i, _c in site if v is not None and v.is_half_call)
-        pair = self._exact_pair(site, sample_idx)
-        if pair is not None:
-            yield pair
-            return
-        self.split_site_calls += len(site)
-        passing = [
-            (v, cols)
-            for v, _i, cols in site
-            if v is not None and (not v.is_no_call or v.is_half_call)
-        ]
-        if not passing:
-            return
-        ref = site[0][2][3].upper()
-        if _contradicts([_sample_fields(cols, sample_idx) for _v, cols in passing]):
-            first = site[0][2]
-            self.split_site_withheld.append(
-                SplitSiteWithheld(
-                    chromosome=normalize_chromosome(first[0]),
-                    position=int(first[1]),
-                    rsids=tuple(
-                        dict.fromkeys(r for _v, _i, cols in site if (r := _rs_id(cols[2])))
-                    ),
-                    call=" + ".join(
-                        f"{cols[3]}>{cols[4]} {_sample_fields(cols, sample_idx).get('GT', '')}"
-                        for _v, _i, cols in site
-                    ),
-                    ref=ref,
-                    alts=frozenset(
-                        a
-                        for v, _cols in passing
-                        for a in (v.allele1, v.allele2)
-                        if a not in (NO_CALL_MARKER, ref)
-                    ),
-                )
-            )
-            return
-        for variant, _cols in passing:
-            carried = [
-                a
-                for a in dict.fromkeys((variant.allele1, variant.allele2))
-                if a not in (NO_CALL_MARKER, ref)
-            ]
-            for allele in carried:
-                stats.split_site_half_calls += 1
-                yield replace(variant, allele1=allele, allele2=NO_CALL_MARKER, haploid=False)
-
-    def _exact_pair(
-        self, site: list[tuple[Variant | None, int, list[str]]], sample_idx: int
-    ) -> Variant | None:
-        """The one two-ALT call of an exact complementary pair, or None (ADR-0062)."""
-        if len(site) != 2:
-            return None
-        (v1, i1, c1), (v2, i2, c2) = site
-        if v1 is None or v2 is None:
-            return None
-        if not all(not v.is_no_call or v.is_half_call for v in (v1, v2)):
-            return None
-        if not (len(c1[4]) == len(c2[4]) == 1 and c1[4].upper() != c2[4].upper()):
-            return None
-        f1, f2 = _sample_fields(c1, sample_idx), _sample_fields(c2, sample_idx)
-        g1, g2 = f1.get("GT", ""), f2.get("GT", "")
-        shapes = sorted((g1, g2))
-        complementary = shapes in (["0/1", "1/0"], ["./1", "1/."]) or (
-            shapes in (["0|1", "1|0"], [".|1", "1|."]) and _phase_set(f1) == _phase_set(f2)
-        )
-        if not complementary:
-            return None
-        r1, r2 = _rs_id(c1[2]), _rs_id(c2[2])
-        if r1 and r2 and r1 != r2:
-            # The pair's genotype, but two rsIDs: no pair, counted apart.
-            self.split_site_two_rsid_calls += 2
-            return None
-        # The first haplotype's ALT first, as the merged record has it.
-        ordered = ((c1, i1), (c2, i2)) if g1[0] == "1" else ((c2, i2), (c1, i1))
-        (first, at1), (second, at2) = ordered
-        a1, a2 = first[4].upper(), second[4].upper()
-        ids = (_rs_id(first[2]), _rs_id(second[2]))
-        if not (r1 and c1[2] == c2[2] == r1):
-            self.split_pair_records.update((i1, i2))
-        return replace(
-            v1,
-            rsid=r1 or r2,
-            allele1=a1,
-            allele2=a2,
-            haploid=False,
-            input_alt=f"{a1},{a2}",
-            record_index=min(i1, i2),
-            allele_records=((a1, at1), (a2, at2)),
-            allele_ids=ids,
-        )
+        for part, decided in decide_split_site_groups(site, sample_idx, self.split_sites):
+            if decided is None:
+                decide_merged_alone(part, sample_idx, self.split_sites)
+                yield from (variant for variant, _i, _cols in part if variant is not None)
+                continue
+            if self.decided_sites is not None:
+                # kept before its calls are given, so a reader sees it with them
+                self.decided_sites.append(decided)
+            yield from decided.calls
+            if self.decided_sites is not None:
+                for variant, _i, _cols in part:
+                    if variant is not None:
+                        yield replace(variant, split_site=None)
 
     def _note_record(
         self,
@@ -1569,6 +1628,7 @@ class _VcfHeader:
         "has_non_ref_alt",
         "imputation_fields",
         "samples",
+        "source_id_v1",
     )
 
     def __init__(self) -> None:
@@ -1583,6 +1643,9 @@ class _VcfHeader:
         self.genes_for_good: bool = False
         # The imputation fields the header declares (``IMPUTATION_INFO_IDS``).
         self.imputation_fields: set[str] = set()
+        # ``ALLELIX_SOURCE_ID``: None undeclared, True declared in v1 only,
+        # False declared otherwise (no value of it is then read).
+        self.source_id_v1: bool | None = None
 
 
 def _read_header(handle: TextIO) -> _VcfHeader:
@@ -1688,6 +1751,9 @@ def _absorb_meta_line(line: str, header: _VcfHeader) -> None:
     if line.startswith(GENES_FOR_GOOD_LINE):
         header.genes_for_good = True
         return
+    if line.startswith(f"##INFO=<ID={source_id.FIELD},"):
+        header.source_id_v1 = source_id.is_v1(line) and header.source_id_v1 is not False
+        return
     for prefix, ids in (("##INFO=", IMPUTATION_INFO_IDS), ("##FORMAT=", IMPUTATION_FORMAT_IDS)):
         if line.startswith(prefix):
             field_id = _CONTIG_ID_RE.search(line)
@@ -1698,7 +1764,10 @@ def _absorb_meta_line(line: str, header: _VcfHeader) -> None:
         contig_id = _CONTIG_ID_RE.search(line)
         length = _CONTIG_LENGTH_RE.search(line)
         if contig_id and length:
-            header.contig_lengths[contig_id.group(1).strip()] = int(length.group(1))
+            value = readable_int(length.group(1))
+            if value is not None:
+                # A length ``int`` refuses is no length (2.8).
+                header.contig_lengths[contig_id.group(1).strip()] = value
         if "assembly=" in line and header.build is None:
             # First explicit assembly wins.
             header.build = _extract_assembly(line)
@@ -1747,18 +1816,46 @@ _REFERENCE_GT_PREFIXES = ("0/0:", "0|0:", "0:")
 _UNCLASSIFIED: LocusState = (NO_CALL, "unclassified")
 
 
-def _block_end_covers(cols: list[str]) -> bool:
-    """Whether a reference block's INFO ``END`` is at or after its POS."""
+def _malformed_block_bound(cols: list[str]) -> bool:
+    """Whether a reference block's POS or INFO ``END`` is a number ``int`` refuses (2.8).
+
+    Such a block is a malformed row, counted once and skipped before any
+    watcher, locus or named-rsID state is taken from it, whatever its GT
+    field, and whether or not positions are watched.
+    """
+    if not _reference_block_alts(cols[4]):
+        return False
+    if cols[1].isdigit() and readable_int(cols[1]) is None:
+        return True
+    info = cols[7]
+    # ``END=<n>`` alone, as gVCF blocks write it, without searching INFO.
+    end_text = info[4:] if info.startswith("END=") and ";" not in info else _info_end_text(cols)
+    return end_text is not None and end_text.isdigit() and readable_int(end_text) is None
+
+
+def _block_passed_over(cols: list[str]) -> bool:
+    """Whether a reference block's INFO ``END`` is at or after its POS, so it is passed over.
+
+    ``END=<n>`` alone, as gVCF blocks write it, is read without searching
+    INFO. Bounds ``int`` refuses were handled by `_malformed_block_bound`.
+    """
+    info = cols[7]
+    pos = readable_int(cols[1])
+    if pos is None:
+        return False
+    if info.startswith("END=") and ";" not in info:
+        end = readable_int(info[4:])
+        if end is not None:
+            return end >= pos
     end = _info_end(cols)
-    return end is not None and cols[1].isdigit() and end >= int(cols[1])
+    return end is not None and end >= pos
 
 
 def _sorted_has(numbers: Sequence[int], rsid: str) -> bool:
     """Whether ``rsid``'s number is in the sorted ``numbers``."""
-    digits = rsid[2:]
-    if not digits.isdigit():
+    number = readable_int(rsid[2:])
+    if number is None:
         return False
-    number = int(digits)
     at = bisect_left(numbers, number)
     return at < len(numbers) and numbers[at] == number
 
@@ -1780,23 +1877,28 @@ def _add_changed(changed: dict[str, array[int] | list[int]], chrom: str, sites: 
 def _deletion_span_for(
     cols: list[str], pos: int, sample_idx: int, gate: VcfQualityStats
 ) -> tuple[int, int] | None:
-    """POS + 1 through INFO ``END``, where the selected sample may lack those bases.
+    """POS + 1 through the deletion's last base, where the selected sample may lack those bases.
 
-    For a record with a symbolic deletion ALT (``<DEL>``, ``<DEL:...>``) and
-    a valid ``END`` after POS, when the selected sample's genotype carries
-    the deletion, or may carry it: an allele is unknown (``.``), or the
+    For a record with a symbolic deletion ALT (``<DEL>``, ``<DEL:...>``,
+    ``<CN0>``, or ``<CNV>`` at copy number 0) whose span ends after POS
+    (``_deletion_end``), when the selected sample's genotype carries the
+    deletion, or may carry it: an allele is unknown (``.``), or the
     quality gate rejects the call (FILTER or FT unless ``--keep-filtered``,
     GQ below ``--min-gq``, DP 0; ``gate`` holds those settings), so any of
     its ALTs is possible (ADR-0064). Otherwise None: a deletion the
     genotype confidently does not carry, beside a symbolic or ``*`` allele
-    it does carry, says nothing about these bases. POS is the padding base,
-    which ``_changed_positions`` already counts.
+    it does carry, says nothing about these bases. A ``<CNV>``'s copy
+    number is the selected sample's FORMAT ``CN``, else INFO ``CN``. POS is
+    the padding base, which ``_changed_positions`` already counts.
     """
-    alts = cols[4].upper().split(",")
-    if not any(a == "<DEL>" or a.startswith("<DEL:") for a in alts):
+    if "<" not in cols[4]:
+        # No angle-bracket ALT, so no symbolic deletion: most records.
         return None
-    end = _info_end(cols)
-    if end is None or end <= pos:
+    alts = cols[4].upper().split(",")
+    deleting = [i for i, alt in enumerate(alts, 1) if _deletion_symbol(alt)]
+    if _deletion_end(cols, pos, deleting) is None:
+        # No deletion ALT spans past POS (no usable END or SVLEN): nothing the
+        # genotype could add, so it is not read.
         return None
     fields = _sample_fields(cols, sample_idx)
     gt = fields.get("GT")
@@ -1806,12 +1908,19 @@ def _deletion_span_for(
     filtered = cols[6].strip() not in _UNFILTERED or bool(_sample_filter_labels(fields))
     rejected = (filtered and not gate.kept_filtered) or _low_confidence(fields, gate.min_gq)
     if rejected or "." in alleles:
-        carried = alts
+        carried = list(range(1, len(alts) + 1))
     else:
-        carried = [alts[int(a) - 1] for a in alleles if a.isdigit() and 0 < int(a) <= len(alts)]
-    if not any(a == "<DEL>" or a.startswith("<DEL:") for a in carried):
-        return None
-    return pos + 1, end
+        named: set[int] = set()
+        for allele in alleles:
+            # An index ``int`` refuses (``²``, or past the digit limit) is
+            # skipped as ``x`` is; the readable ones keep their meaning.
+            index = readable_int(allele)
+            if index is not None and 0 < index <= len(alts):
+                named.add(index)
+        carried = sorted(named)
+    copy_number = fields.get("CN", _info_value(cols, "CN"))
+    end = _deletion_end(cols, pos, [i for i in carried if _deletes(alts[i - 1], copy_number)])
+    return None if end is None else (pos + 1, end)
 
 
 def _within_spans(positions: set[int], spans: list[tuple[int, int]]) -> list[int]:
@@ -1841,28 +1950,30 @@ def _carries_an_alt(cols: list[str], sample_idx: int) -> bool:
     return bool(gt) and any(allele != "0" for allele in alleles)
 
 
-@dataclass(frozen=True)
-class SplitSiteWithheld:
-    """A split site whose records contradict each other, so no source read it (ADR-0062).
-
-    ``rsids`` are the canonical rsIDs its records name, in file order (none
-    for an unnamed site); ``ref`` and ``alts`` the site's REF and the ALTs
-    its passing records carry; ``call`` is the records as written
-    (``G>A 1/1 + G>T 0/1``).
-    """
-
-    chromosome: str
-    position: int
-    rsids: tuple[str, ...]
-    call: str
-    ref: str = ""
-    alts: frozenset[str] = frozenset()
-
-
 def _rs_id(raw: str) -> str:
     """The record's canonical rsID, or ``""`` for a missing, positional or other ID."""
     rsid = _canonical_rsid(raw)
     return rsid if rsid.startswith("rs") else ""
+
+
+def _listed_rsids(raw: str, alt_field: str) -> tuple[str, ...]:
+    """The rsIDs an ID column lists with ``;``, where the list cannot say which ALT each names.
+
+    That is a record of several real ALTs (``rs1;rs2`` or ``rs1;.`` on
+    ``A,T``), or any record listing two different rsIDs. In order and once
+    each; empty otherwise, so a single-ALT record's one rsID among other IDs
+    (``COSV1;rs1``) still names it. A symbolic ALT (``<NON_REF>``, ``<*>``)
+    or ``*`` is not an ALT here: a gVCF variant record ``A,<NON_REF>`` is the
+    single-ALT record ``A``.
+    """
+    if ";" not in raw:
+        return ()
+    names = (_canonical_rsid(part) for part in raw.split(";"))
+    listed = tuple(dict.fromkeys(n for n in names if n.startswith("rs")))
+    real = [a for a in alt_field.split(",") if a and not _is_symbolic(a) and a != "*"]
+    if not listed or (len(listed) == 1 and len(real) <= 1):
+        return ()
+    return listed
 
 
 def _phase_set(fields: dict[str, str]) -> str:
@@ -1870,36 +1981,139 @@ def _phase_set(fields: dict[str, str]) -> str:
     return fields.get("PS") or "."
 
 
-def _contradicts(calls: list[dict[str, str]]) -> bool:
-    """Whether the passing calls of one split site cannot be one person's genotype.
-
-    More than two ALT copies across them, a haploid call beside any other
-    call, or an ALT on the same haplotype of one phase set in two calls
-    (owner decision D1, 2.7.1).
-    """
-    indices = [f.get("GT", "").replace("|", "/").split("/") for f in calls]
-    if sum(1 for gt in indices for i in gt if i not in ("0", ".")) > 2:
-        return True
-    if any(len(gt) == 1 for gt in indices) and len(calls) > 1:
-        return True
-    phased: dict[str, set[int]] = {}
-    for f in calls:
-        gt = f.get("GT", "")
-        if "|" not in gt:
-            continue
-        held = phased.setdefault(_phase_set(f), set())
-        for haplotype, i in enumerate(gt.split("|")):
-            if i in ("0", "."):
-                continue
-            if haplotype in held:
-                return True
-            held.add(haplotype)
-    return False
+def _locus_of(cols: list[str], names: dict[str, str]) -> tuple[str, int] | None:
+    """A record's (normalized chromosome, POS), as its calls carry them; None: unreadable POS."""
+    try:
+        pos = parse_position(cols[1])
+    except ValueError:
+        return None
+    chrom = names.get(cols[0])
+    if chrom is None:
+        chrom = names[cols[0]] = normalize_chromosome(cols[0])
+    return chrom, pos
 
 
 def split_site_component(cols: list[str], sample_idx: int) -> bool:
-    """Whether a record is a split-site component (ADR-0062): single-base, carrying an ALT."""
-    return len(cols) >= 8 and _single_base_record(cols) and _carries_an_alt(cols, sample_idx)
+    """Whether a record is a split-site component (ADR-0062): plain alleles, carrying an ALT."""
+    return (
+        len(cols) >= 8
+        and _plain_record(cols)
+        and _carries_an_alt(cols, sample_idx)
+        and _readable_position(cols[1])
+    )
+
+
+def _readable_position(text: str) -> bool:
+    """Whether POS parses (``parse_position``).
+
+    A record whose POS does not is a malformed row, counted by
+    ``_parse_record``, and never part of a split site.
+    """
+    try:
+        parse_position(text)
+    except ValueError:
+        return False
+    return True
+
+
+def decide_split_site_groups(
+    site: list[tuple[Variant | None, int, list[str]]],
+    sample_idx: int,
+    ledger: SplitSiteLedger,
+) -> list[tuple[list[tuple[Variant | None, int, list[str]]], SplitSite | None]]:
+    """The decision for each group of a position's records that change overlapping bases.
+
+    Each group (``split_site.group_records``) is decided on its own; a group decided as no
+    split site gives its records' own calls, a record the rest leave out included (a no-call
+    beside a disjoint call answers as a record of its own). A position whose groups give two
+    or more passing ALT-carrying calls is one compound haplotype (``compound_sites``), counted
+    once, whatever the encoding.
+    """
+    records = _site_records(site, sample_idx)
+    ref = frame([r.ref for r in records]) if records is not None and len(records) > 1 else None
+    if records is None or ref is None:
+        return [(site, decide_split_site(site, sample_idx, ledger))]
+    groups = group_records(records, ref)
+    if len(groups) == 1 or (len(records) == 2 and _complementary(records[0], records[1], ref)):
+        # one group, or the exact pair, which is decided first whatever bases its records
+        # change (ADR-0062): one decision for the position
+        return [(site, decide_split_site(site, sample_idx, ledger))]
+    by_index = {index: (variant, index, cols) for variant, index, cols in site}
+    if sum(1 for g in groups if any(r.passing and _carries_alt(r) for r in g)) > 1:
+        ledger.compound_sites += 1
+    out = []
+    for g in groups:
+        part = [by_index[r.index] for r in g]
+        out.append((part, decide_split_site(part, sample_idx, ledger)))
+    return out
+
+
+def _site_records(
+    site: list[tuple[Variant | None, int, list[str]]], sample_idx: int
+) -> list[SiteRecord] | None:
+    """The site's records as ``decide`` reads them, or None where they are no split site."""
+    if len(site) == 1:
+        if "," not in site[0][2][4]:
+            return None
+    elif frame([cols[3] for _v, _i, cols in site]) is None or (
+        len({(cols[3].upper(), cols[4].upper()) for _v, _i, cols in site}) == 1
+    ):
+        return None
+    records = []
+    for variant, index, cols in site:
+        fields = _sample_fields(cols, sample_idx)
+        records.append(
+            SiteRecord(
+                index=index,
+                ref=cols[3],
+                alt=cols[4],
+                gt=fields.get("GT", ""),
+                phase_set=_phase_set(fields),
+                raw_id=cols[2],
+                written_id="" if _listed_rsids(cols[2], cols[4]) else _rs_id(cols[2]),
+                variant=variant,
+            )
+        )
+    return records
+
+
+def decide_split_site(
+    site: list[tuple[Variant | None, int, list[str]]],
+    sample_idx: int,
+    ledger: SplitSiteLedger,
+) -> SplitSite | None:
+    """The one decision for a group of a site's records (``parsers.split_site``).
+
+    ``site`` holds each record's call (None where the quality gate rejected
+    it), its record number and its columns. None when the records are no
+    split site, so each gives its own call.
+    """
+    # Most sites are one record of one ALT, or records of one ALT field or
+    # of REFs that share no frame: no split site, decided from the columns.
+    records = _site_records(site, sample_idx)
+    if records is None:
+        return None
+    first = site[0][2]
+    return decide(records, normalize_chromosome(first[0]), int(first[1]), ledger)
+
+
+def decide_merged_alone(
+    site: list[tuple[Variant | None, int, list[str]]],
+    sample_idx: int,
+    ledger: SplitSiteLedger,
+) -> None:
+    """Decide each merged ``1/2`` record of records read one by one, as it would be alone.
+
+    Records at one position that are no split site together (repeats of one
+    ALT field, or different REFs) each give their own call; a merged record
+    of two ALTs among them still gets its own per-ALT decision.
+    """
+    if len(site) < 2:
+        return
+    for record in site:
+        cols = record[2]
+        if record[0] is not None and _merged_in_bases(cols, sample_idx):
+            decide_split_site([record], sample_idx, ledger)
 
 
 def split_site_calls(
@@ -1911,16 +2125,21 @@ def split_site_calls(
     """The calls of one site's components, as the analysis reads them (2.7.1).
 
     For a reader that fetches records itself (``extract``'s indexed path):
-    the decision ``VcfParser`` makes with ``combine_split_sites`` set, counted
-    on ``stats``. A site withheld because its records contradict each other
-    is appended to ``withheld`` when given.
+    the same decision ``VcfParser`` makes with ``combine_split_sites`` set,
+    counted on ``stats``. A site withheld because its records contradict
+    each other is appended to ``withheld`` when given.
     """
-    parser = VcfParser()
-    parser.quality_stats = stats
-    calls = list(parser._split_site_calls(site, sample_idx))
-    if withheld is not None:
-        withheld.extend(parser.split_site_withheld)
-    return calls
+    ledger = SplitSiteLedger(stats)
+    out: list[Variant] = []
+    for part, decided in decide_split_site_groups(site, sample_idx, ledger):
+        if decided is None:
+            decide_merged_alone(part, sample_idx, ledger)
+            out.extend(variant for variant, _i, _cols in part if variant is not None)
+            continue
+        if withheld is not None and decided.withheld is not None:
+            withheld.append(decided.withheld)
+        out.extend(decided.calls)
+    return out
 
 
 def _position_out_of_range(text: str) -> bool:
@@ -1932,11 +2151,45 @@ def _position_out_of_range(text: str) -> bool:
     return not 1 <= position <= MAX_POSITION
 
 
-def _single_base_record(cols: list[str]) -> bool:
-    """A record of one REF base and only single-base ALTs (no symbolic, ``*`` or indel)."""
-    if len(cols[3]) != 1 or cols[3].upper() not in _SINGLE_BASES:
+def _merged_in_bases(cols: list[str], sample_idx: int) -> bool:
+    """A record of several ALTs whose GT names two ALTs, both written in bases.
+
+    Such a call is named per ALT (``split_site.decide``), whatever other
+    ALTs the record lists: an uncalled ``<NON_REF>`` (every multi-allelic
+    call of a GATK gVCF) or ``*`` takes no part. REF must be in bases too.
+    """
+    if "," not in cols[4]:
         return False
-    return all(len(alt) == 1 and alt.upper() in _SINGLE_BASES for alt in cols[4].split(","))
+    ref = cols[3].upper()
+    if not ref or not set(ref) <= _SINGLE_BASES:
+        return False
+    alts = cols[4].split(",")
+    gt = _sample_fields(cols, sample_idx).get("GT", "")
+    named = []
+    for index in gt.replace("|", "/").split("/"):
+        # A GT index is read as everywhere else (``readable_int``): digits
+        # ``int`` reads keep their value, and an index it refuses names no ALT.
+        number = readable_int(index)
+        if number is None or not 1 <= number <= len(alts):
+            return False
+        named.append(alts[number - 1].upper())
+    return (
+        len(named) == 2
+        and named[0] != named[1]
+        and all(alt and set(alt) <= _SINGLE_BASES for alt in named)
+    )
+
+
+def _plain_record(cols: list[str]) -> bool:
+    """A record whose REF and ALTs are all written in bases: no symbolic, ``*`` or ``.`` ALT.
+
+    Single-base records and indels alike: records at one position
+    whose REFs share one frame are one split site (``split_site.frame``).
+    """
+    ref = cols[3].upper()
+    if not ref or not set(ref) <= _SINGLE_BASES:
+        return False
+    return all(alt and set(alt.upper()) <= _SINGLE_BASES for alt in cols[4].split(","))
 
 
 def _ploidy_site(pos: int, ref: str, alt_field: str) -> int:
@@ -1976,8 +2229,9 @@ def _changed_positions(pos: int, ref: str, alt_field: str, alleles: list[str]) -
     else:
         carried = []
         for allele in alleles:
-            if allele.isdigit() and 0 < int(allele) <= len(alts):
-                carried.append(alts[int(allele) - 1])
+            index = readable_int(allele)
+            if index is not None and 0 < index <= len(alts):
+                carried.append(alts[index - 1])
     out: list[int] = []
     for alt in carried:
         if len(alt) == 1 == len(ref):
@@ -2048,11 +2302,18 @@ def _parse_record(
     fields = _sample_fields(cols, sample_idx)
     gt = _gt_indices(fields)
     alts = [] if alt in (".", "") else alt.split(",")
-    if gt is not None and all(i == "." or (i.isdigit() and 0 <= int(i) <= len(alts)) for i in gt):
+    shape = _gt_shape(fields["GT"], gt, len(alts)) if gt is not None else None
+    if gt is not None and (
+        shape.valid
+        if shape is not None
+        else all(
+            i == "." or ((n := readable_int(i)) is not None and 0 <= n <= len(alts)) for i in gt
+        )
+    ):
         stats.genotype_records += 1
-        if all(i == "0" for i in gt) and kind is None:
+        if (shape.hom_ref if shape is not None else all(i == "0" for i in gt)) and kind is None:
             stats.hom_ref_calls += 1
-        elif any(i not in ("0", ".") for i in gt):
+        elif shape.names_alt if shape is not None else any(i not in ("0", ".") for i in gt):
             stats.non_reference_calls += 1
 
     site_labels = [label for label in filt.split(";") if label] if filt not in _UNFILTERED else []
@@ -2078,7 +2339,7 @@ def _parse_record(
         # one is asking what it says. A reference-only row (ALT '.')
         # whose GT names an ALT is counted (ADR-0047).
         if alt in (".", ""):
-            _count_alt_less_call(_gt_indices(_sample_fields(cols, sample_idx)), stats)
+            _count_alt_less_call(gt, stats)
         return None, None
     if kind is not None:
         return None, (NO_CALL, REASON_SYMBOLIC)
@@ -2092,20 +2353,37 @@ def _parse_record(
         return None, None
     low = _low_confidence(fields, stats.min_gq)
 
-    if all(i == "0" for i in gt):
+    if shape.hom_ref if shape is not None else all(i == "0" for i in gt):
         # Homozygous reference: a reference block (gVCF), a reference-only
         # record, or a hom-ref call at a variant site. Nothing to annotate.
         return None, ((NO_CALL, REASON_LOW_GQ_BLOCK) if low else (REFERENCE, ""))
 
-    stars = sum(1 for i in gt if _points_at(i, alts, _SPANNING_DELETION))
+    symbolic = _alt_symbolic(alt)
+    star_half = False
+    if shape is not None:
+        named = [alts[n - 1] for n in shape.alt_numbers]
+        stars = named.count(_SPANNING_DELETION)
+        points_symbolic = any(symbolic[n - 1] for n in shape.alt_numbers)
+    else:
+        stars = sum(1 for i in gt if _points_at(i, alts, _SPANNING_DELETION))
+        points_symbolic = any(_points_at(i, alts) for i in gt)
     if stars:
-        # a haplotype is the deletion allele '*'. No Variant shape says
-        # "this allele, other haplotype deleted", so it is not assessed;
-        # counted and listed so the report can say so (ADR-0047).
+        # a haplotype is the deletion allele '*': counted and listed so the
+        # report can say so (ADR-0047). The star allele itself is not
+        # assessed.
         stats.spanning_deletion_calls += 1
         stats.spanning_deletion_sites.append(f"{chrom}:{position} {ref}>{alt} {fields['GT']}")
-    if any(_points_at(i, alts) for i in gt):
-        if not stars and not all(_is_symbolic(a) for a in alts):
+        if stars == 1 and any(_names_real_alt(i, alts) for i in gt):
+            # A real ALT beside '*' (1/2 on A,*): the real ALT is kept as a
+            # half call, as the split form ``1/.`` plus ``./1`` gives it.
+            # The deleted haplotype is unknown, never REF.
+            fields = {**fields, "GT": _star_as_no_call(fields["GT"], alts)}
+            gt = ["." if _points_at(i, alts, _SPANNING_DELETION) else i for i in gt]
+            stars = 0
+            points_symbolic = False
+            star_half = True
+    if points_symbolic:
+        if not stars and not all(symbolic):
             # ADR-0047: a call on a symbolic ALT (0/2 on A,<NON_REF>) of a
             # record that also has a real ALT. Structural-variant records
             # are counted as symbolic rows above; a reference block
@@ -2113,7 +2391,7 @@ def _parse_record(
             stats.symbolic_allele_calls += 1
         reason = REASON_SPANNING_DELETION if stars else REASON_SYMBOLIC
         return None, (NO_CALL, reason)
-    if not alts or all(_is_symbolic(a) for a in alts):
+    if not alts or all(symbolic):
         # Reference-only or symbolic-only record (gVCF block, SV) with a
         # genotype that is not hom-ref. Nothing to annotate.
         if all(i == "." for i in gt):
@@ -2142,9 +2420,10 @@ def _parse_record(
         state = (NO_CALL, REASON_LOW_GQ_CALL)
     elif half:
         # ADR-0047: one allele called, the other missing (./1). Yielded
-        # with the called allele; the position stays a no-call.
+        # with the called allele; the position stays a no-call. Where the
+        # missing copy is a spanning deletion's '*', that is its reason.
         stats.half_calls += 1
-        state = (NO_CALL, REASON_CALLER_NO_CALL)
+        state = (NO_CALL, REASON_SPANNING_DELETION if star_half else REASON_CALLER_NO_CALL)
 
     # A one-index GT (``1`` on a male X, Y or MT): the file declares one
     # copy. ``_resolve_genotype`` doubles it for matching (ADR-0050).
@@ -2164,6 +2443,8 @@ def _parse_record(
         chromosome_as_read=numeric_chromosome_code(chrom),
         input_alt=alt,
     )
+    variant.star_half = star_half
+    variant.listed_rsids = _listed_rsids(rsid, alt)
     return variant, state
 
 
@@ -2194,16 +2475,88 @@ def _gt_indices(fields: dict[str, str]) -> list[str] | None:
     return parts if len(parts) == 2 else None
 
 
+class _GtShape(NamedTuple):
+    """What a call's GT indices say, for one GT string and ALT count."""
+
+    valid: bool  # every index is "." or names REF or an ALT
+    hom_ref: bool  # every index is "0"
+    names_alt: bool  # an index other than "0" and "."
+    alt_numbers: tuple[int, ...]  # the indices that name an ALT (1 to the ALT count), in order
+
+
+# A file has a few dozen distinct GT strings; the bound keeps one that writes a new GT on every
+# line from growing the cache.
+_GT_SHAPES: dict[tuple[str, int], _GtShape] = {}
+_GT_SHAPES_MAX = 4096
+
+
+def _gt_shape(gt_field: str, gt: list[str], n_alts: int) -> _GtShape | None:
+    """The GT checks of ``_parse_record``, kept per (GT string, ALT count).
+
+    None when ``int`` refuses an index: a non-ASCII digit (``²``, which
+    ``str.isdigit`` accepts) or one longer than Python's digit limit. Such
+    a record keeps the per-record checks, which convert only the indices
+    they reach, so its early returns and its errors stay where they were.
+    """
+    key = (gt_field, n_alts)
+    shape = _GT_SHAPES.get(key)
+    if shape is None:
+        if not gt_field.isascii():
+            return None
+        try:
+            shape = _GtShape(
+                all(i == "." or (i.isdigit() and int(i) <= n_alts) for i in gt),
+                all(i == "0" for i in gt),
+                any(i not in ("0", ".") for i in gt),
+                tuple(int(i) for i in gt if i.isdigit() and 1 <= int(i) <= n_alts),
+            )
+        except ValueError:
+            return None
+        if len(_GT_SHAPES) < _GT_SHAPES_MAX:
+            _GT_SHAPES[key] = shape
+    return shape
+
+
 def _points_at(gt_index: str, alts: list[str], allele: str | None = None) -> bool:
     """True when a GT index names ``allele`` among the ALTs, or any symbolic ALT."""
-    if not gt_index.isdigit() or not 1 <= int(gt_index) <= len(alts):
+    index = readable_int(gt_index)
+    if index is None or not 1 <= index <= len(alts):
         return False
-    named = alts[int(gt_index) - 1]
+    named = alts[index - 1]
     return named == allele if allele is not None else _is_symbolic(named)
 
 
+def _names_real_alt(gt_index: str, alts: list[str]) -> bool:
+    """True when a GT index names an ALT with a sequence (not symbolic, not ``*``)."""
+    return (
+        gt_index.isascii()
+        and (index := readable_int(gt_index)) is not None
+        and 1 <= index <= len(alts)
+        and not _is_symbolic(alts[index - 1])
+    )
+
+
+def _star_as_no_call(gt_field: str, alts: list[str]) -> str:
+    """The GT with its ``*`` index written as a missing allele, phasing kept."""
+    sep = "|" if "|" in gt_field else "/"
+    return sep.join(
+        "." if _points_at(i, alts, _SPANNING_DELETION) else i for i in gt_field.split(sep)
+    )
+
+
 def _info_end(cols: list[str]) -> int | None:
-    """The INFO ``END`` of a record (gVCF reference blocks), or None.
+    """The INFO ``END`` of a record (gVCF reference blocks), or None."""
+    text = _info_end_text(cols)
+    if text is None:
+        return None
+    try:
+        return int(text)
+    except ValueError:
+        return None
+
+
+def _info_end_text(cols: list[str]) -> str | None:
+    """The INFO ``END`` value as written, or None when INFO has no ``END``.
 
     Located with ``str.find`` rather than splitting INFO: it runs on every
     reference block of a gVCF while high-value positions are watched.
@@ -2218,10 +2571,7 @@ def _info_end(cols: list[str]) -> int | None:
     if at < 0:
         return None
     stop = info.find(";", at)
-    try:
-        return int(info[at + 4 : stop if stop >= 0 else len(info)])
-    except ValueError:
-        return None
+    return info[at + 4 : stop if stop >= 0 else len(info)]
 
 
 def _row_stop(cols: list[str], start: int) -> int:
@@ -2234,17 +2584,83 @@ def _row_stop(cols: list[str], start: int) -> int:
     if _reference_block_alts(cols[4]):
         end = _info_end(cols)
     elif _has_deletion_symbol(cols[4]):
-        end = _info_end(cols)
-        if end is not None and end < start:
-            end = None
+        alts = cols[4].upper().split(",")
+        end = _deletion_end(
+            cols, start, [i for i, alt in enumerate(alts, 1) if _deletion_symbol(alt)]
+        )
     else:
         end = None
     return end if end is not None else start + max(len(cols[3]), 1) - 1
 
 
+def _deletion_symbol(alt: str) -> bool:
+    """Whether an upper-cased ALT may delete bases: ``<DEL>``, ``<DEL:...>``, ``<CN0>``, ``<CNV>``.
+
+    A ``<CNV>`` deletes them only at copy number 0 (``_deletes``).
+    """
+    return alt in ("<DEL>", "<CN0>", "<CNV>") or alt.startswith("<DEL:")
+
+
+def _deletes(alt: str, copy_number: str | None) -> bool:
+    """Whether an upper-cased ALT deletes the bases it spans, given the copy number."""
+    if alt == "<CNV>":
+        return copy_number is not None and copy_number.strip() == "0"
+    return _deletion_symbol(alt)
+
+
+@lru_cache(maxsize=1024)
 def _has_deletion_symbol(alt_field: str) -> bool:
-    """Whether a record's ALTs include a symbolic deletion (``<DEL>``, ``<DEL:...>``)."""
-    return any(a == "<DEL>" or a.startswith("<DEL:") for a in alt_field.upper().split(","))
+    """Whether a record's ALTs include a symbolic deletion (``_deletion_symbol``)."""
+    return any(_deletion_symbol(a) for a in alt_field.upper().split(","))
+
+
+def _deletion_end(cols: list[str], pos: int, alleles: Sequence[int]) -> int | None:
+    """The last base the deletion ALTs ``alleles`` (1-based) span, if after POS.
+
+    INFO ``END`` when the record has one; otherwise POS plus the longest
+    absolute ``SVLEN`` among those ALTs (``SVLEN`` holds one value per ALT).
+    None without either, or for no ALT.
+    """
+    if not alleles:
+        return None
+    end = _info_end(cols)
+    if end is None:
+        lengths = (_info_value(cols, "SVLEN") or "").split(",")
+        spans = []
+        for i in alleles:
+            text = lengths[i - 1].strip() if i <= len(lengths) else ""
+            length = _plain_int(text)
+            if length is not None:
+                spans.append(abs(length))
+        end = pos + max(spans) if spans else None
+    return end if end is not None and end > pos else None
+
+
+def _plain_int(text: str) -> int | None:
+    """``text`` as an integer when it is ASCII digits after one optional sign, else None.
+
+    ``str.isdigit`` alone accepts digits ``int`` refuses (``²``) or reads
+    (``٣``), and a value past Python's digit limit raises: neither is a
+    length a VCF writes.
+    """
+    digits = text[1:] if text[:1] in ("+", "-") else text
+    if not (digits.isascii() and digits.isdigit()):
+        return None
+    try:
+        return int(text)
+    except ValueError:
+        return None
+
+
+def _info_value(cols: list[str], key: str) -> str | None:
+    """The value of INFO ``key`` (``KEY=value``), or None."""
+    if len(cols) < 8:
+        return None
+    prefix = key + "="
+    for item in cols[7].split(";"):
+        if item.startswith(prefix):
+            return item[len(prefix) :]
+    return None
 
 
 def _is_reference_block(cols: list[str], sample_idx: int) -> bool:
@@ -2327,8 +2743,8 @@ class _LocusWatcher:
             and start > self._last_start
             and (self._idx >= len(positions) or positions[self._idx] >= start)
         ):
-            # The common row: nothing watched lies behind it. Hold it.
-            self._hold_new_start(cols, start)
+            # The common row: nothing watched lies behind it.
+            self._new_start(cols, start)
             return out
         out = list(out)
         if self._sorted and start < self._last_start:
@@ -2342,7 +2758,7 @@ class _LocusWatcher:
             return out
         if start > self._last_start:
             out += self._advance(start)
-            self._hold_new_start(cols, start)
+            self._new_start(cols, start)
         else:
             self._held.append((cols, start))
             self._numbers[id(cols)] = self._fed[1]
@@ -2354,24 +2770,32 @@ class _LocusWatcher:
             return _NOTHING
         return self._advance(None)
 
-    def _hold_new_start(self, cols: list[str], start: int) -> None:
-        """Let go of held rows that cannot reach ``start``; hold ``cols``."""
-        held = self._held
-        if held:
-            # Keep every row whose REF or reference-block END still covers
-            # the new start, releasing expired rows on the sorted path.
-            kept = [h for h in held if _row_stop(h[0], h[1]) >= start]
-            if len(kept) != len(held):
-                live = {id(h[0]) for h in kept}
-                numbers, self._numbers = self._numbers, {}
-                for k, v in numbers.items():
-                    # A row ``_advance`` just returned is read after this feed.
-                    (self._numbers if k in live else self._released)[k] = v
-            held = kept
-        held.append((cols, start))
-        self._numbers[id(cols)] = self._fed[1]
-        self._held = held
+    def _new_start(self, cols: list[str], start: int) -> None:
+        """Let go of held rows that cannot reach ``start``; hold ``cols`` if it can matter.
+
+        Every watched position before ``start`` is already matched, so a row
+        that ends before the next watched position can never cover one, and
+        is not held. Most rows of a file are such rows, with nothing held.
+        """
+        if self._held:
+            self._release_before(start)
+        positions = self._positions
+        if self._idx < len(positions) and _row_stop(cols, start) >= positions[self._idx]:
+            self._held.append((cols, start))
+            self._numbers[id(cols)] = self._fed[1]
         self._last_start = start
+
+    def _release_before(self, start: int) -> None:
+        """Let go of held rows whose REF or reference-block END ends before ``start``."""
+        held = self._held
+        kept = [h for h in held if _row_stop(h[0], h[1]) >= start]
+        if len(kept) != len(held):
+            live = {id(h[0]) for h in kept}
+            numbers, self._numbers = self._numbers, {}
+            for k, v in numbers.items():
+                # A row ``_advance`` just returned is read after this feed.
+                (self._numbers if k in live else self._released)[k] = v
+            self._held = kept
 
     def _enter(self, raw_chrom: str) -> None:
         chrom = self._names.get(raw_chrom)
@@ -2446,9 +2870,18 @@ def _sample_fields(cols: list[str], sample_idx: int) -> dict[str, str]:
     """
     if sample_idx < 0 or len(cols) < 10 or sample_idx + 9 >= len(cols):
         return {}
-    keys = cols[8].split(":")
-    values = cols[9 + sample_idx].split(":")
-    return dict(zip(keys, values, strict=False))
+    keys = _FORMAT_KEYS.get(cols[8])
+    if keys is None:
+        keys = tuple(cols[8].split(":"))
+        if len(_FORMAT_KEYS) < _FORMAT_KEYS_MAX:
+            _FORMAT_KEYS[cols[8]] = keys
+    return dict(zip(keys, cols[9 + sample_idx].split(":"), strict=False))
+
+
+# A FORMAT column's keys by its string: a file has a handful of distinct FORMAT strings, and
+# the bound keeps one that writes a new FORMAT on every line from growing the cache.
+_FORMAT_KEYS: dict[str, tuple[str, ...]] = {}
+_FORMAT_KEYS_MAX = 1024
 
 
 def _sample_filter_labels(fields: dict[str, str]) -> list[str]:

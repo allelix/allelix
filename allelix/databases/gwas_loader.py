@@ -34,7 +34,7 @@ GWAS_DB_FILENAME = "gwas.sqlite"
 
 INSERT_BATCH_SIZE = 5_000
 
-_CATEGORIZER_VERSION = 4
+_CATEGORIZER_VERSION = 6
 
 # Source rows skipped because their risk allele is not the row's own SNP's:
 # the risk field names another rsID, or something that is not an rsID.
@@ -44,6 +44,33 @@ RISK_UNATTRIBUTED = "unattributed"
 RISK_SKIP_REASONS: tuple[str, ...] = (RISK_OTHER_SNP, RISK_UNATTRIBUTED)
 
 _RSID_RE = re.compile(r"^rs\d+$")
+
+# Source rows left out because other rows for the same variant and trait name
+# a different allele as the one raising the odds, and more of them do; on a
+# tie at the top, every odds-raising row of the group (`_gwas_records`). An
+# allele and its complement are one candidate (`_vote_candidate`, cv:6).
+DIRECTION_CONFLICT = "direction_conflict"
+SOURCE_SKIP_REASONS: tuple[str, ...] = (*RISK_SKIP_REASONS, DIRECTION_CONFLICT)
+
+_POSITIVE_CI_NUMBER = r"(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?"
+_ODDS_RATIO_CI_RE = re.compile(
+    rf"^\[\s*{_POSITIVE_CI_NUMBER}\s*(?:-|\u2013)\s*{_POSITIVE_CI_NUMBER}\s*\]$"
+)
+
+
+def _ci_identifies_odds_ratio(ci_text: str | None) -> bool:
+    """True only for GWAS Catalog's bare positive ratio-interval shape.
+
+    ``OR or BETA`` combines two incompatible measures. The adjacent
+    ``95% CI (TEXT)`` column is the only discriminator the Catalog export
+    provides: odds ratios use a bare positive interval such as
+    ``[0.95-1.05]``; beta rows carry units or direction text such as
+    ``[0.01-0.03] unit increase``. Missing, descriptive, negative, and
+    otherwise ambiguous intervals abstain so beta values never receive
+    odds-ratio thresholds.
+    """
+    return ci_text is not None and _ODDS_RATIO_CI_RE.fullmatch(ci_text.strip()) is not None
+
 
 _REQUIRED_GWAS_COLUMNS = frozenset(
     {
@@ -462,19 +489,26 @@ def _gwas_records(tsv_path: Path, skipped: Counter[str]) -> Iterator[dict[str, o
     Skips multi-SNP haplotypes, rows without traits, and rows where the
     p-value is unparseable. Skips, before the selection below, rows whose
     risk allele belongs to another SNP or to no SNP (`_risk_allele_for`),
-    counting each source row by reason in ``skipped``. Deduplicates by
-    (rsid, trait), keeping the row with the lowest p-value.
+    counting each source row by reason in ``skipped``. Then leaves out the
+    odds-raising rows (`_raises_odds`) that disagree on the allele
+    (`_direction_winners`), counted as ``direction_conflict``; rows that
+    do not raise the odds are kept. Deduplicates the rest by (rsid, trait),
+    keeping the row with the lowest p-value.
+
+    Two passes over the table: the first counts the votes, the second
+    selects. Holding every candidate row until the votes settle added
+    about 450 MB at peak on the full catalog; two passes keep the peak of
+    one, for about 25 s more load time.
 
     Not strictly streaming: the (rsid, trait) dedup-on-min-p-value pass
     has to see every row before any (rsid, trait) is final, so the
     intermediate ``best`` dict holds the post-filter row set in memory
     until the input is exhausted. That is acceptable: the
-    GWAS Catalog has ~600k post-filter rows, peak memory stays well
-    under a normal-machine budget, and a true streaming pass would
-    require either a pre-sort on disk or a two-pass design with
-    materially worse wall-clock. Worth revisiting only if the catalog
+    GWAS Catalog has ~600k post-filter rows, and peak memory stays well
+    under a normal-machine budget. Worth revisiting only if the catalog
     grows an order of magnitude.
     """
+    winners = _direction_winners(tsv_path, skipped)
     best: dict[tuple[str, str], dict[str, object]] = {}
 
     with tsv_path.open("r", encoding="utf-8", newline="") as fh:
@@ -495,14 +529,18 @@ def _gwas_records(tsv_path: Path, skipped: Counter[str]) -> Iterator[dict[str, o
                 skipped[skip] += 1
                 continue
             or_beta = _safe_float(row.get("OR or BETA", ""))
+            ci_text = (row.get("95% CI (TEXT)") or "").strip() or None
+            mapped_trait_uri = (row.get("MAPPED_TRAIT_URI") or "").strip()
+            if _raises_odds(risk_allele, or_beta, ci_text) and winners[
+                _vote_group(snp_field, mapped_trait_uri, trait)
+            ] != _vote_candidate(cast("str", risk_allele)):
+                continue
             raf = _safe_float(row.get("RISK ALLELE FREQUENCY", ""))
             gene = (row.get("MAPPED_GENE") or "").strip() or None
             study = (row.get("STUDY ACCESSION") or "").strip() or None
             pubmed = (row.get("PUBMEDID") or "").strip() or None
-            ci_text = (row.get("95% CI (TEXT)") or "").strip() or None
             context = (row.get("CONTEXT") or "").strip() or None
             mapped_trait = (row.get("MAPPED_TRAIT") or "").strip()
-            mapped_trait_uri = (row.get("MAPPED_TRAIT_URI") or "").strip()
             trait_category = classify_gwas_trait(
                 mapped_trait,
                 mapped_trait_uri,
@@ -537,6 +575,91 @@ def _gwas_records(tsv_path: Path, skipped: Counter[str]) -> Iterator[dict[str, o
     yield from best.values()
 
 
+def _direction_winners(
+    tsv_path: Path, skipped: Counter[str]
+) -> dict[tuple[str, str, str], tuple[str, str] | None]:
+    """The allele that keeps its odds-raising rows in each vote group; None on a tie.
+
+    A vote group is the rsID with the exact mapped-trait URI string, or the
+    exact trait text when the row has no URI (`_vote_group`). Each
+    odds-raising source row (`_raises_odds`) that survives the skips of
+    `_gwas_records` votes once for its risk allele's candidate
+    (`_vote_candidate`): an allele and its complement are one. Only the
+    candidate with the most votes keeps its rows; on a tie at the top none
+    does. The rows left out are counted in ``skipped`` as
+    ``direction_conflict``.
+    """
+    votes: dict[tuple[str, str, str], Counter[tuple[str, str]]] = {}
+    with tsv_path.open("r", encoding="utf-8", newline="") as fh:
+        for row in csv.DictReader(fh, delimiter="\t"):
+            snp_field = (row.get("SNPS") or "").strip()
+            if not _RSID_RE.match(snp_field):
+                continue
+            trait = (row.get("DISEASE/TRAIT") or "").strip()
+            if not trait:
+                continue
+            risk_allele, skip = _risk_allele_for(
+                snp_field, row.get("STRONGEST SNP-RISK ALLELE") or ""
+            )
+            if skip is not None or not _raises_odds(
+                risk_allele,
+                _safe_float(row.get("OR or BETA", "")),
+                (row.get("95% CI (TEXT)") or "").strip() or None,
+            ):
+                continue
+            group = _vote_group(snp_field, (row.get("MAPPED_TRAIT_URI") or "").strip(), trait)
+            votes.setdefault(group, Counter())[_vote_candidate(cast("str", risk_allele))] += 1
+
+    winners: dict[tuple[str, str, str], tuple[str, str] | None] = {}
+    for group, counts in votes.items():
+        ranked = counts.most_common(2)
+        top = ranked[0][1]
+        winner = ranked[0][0] if len(ranked) == 1 or ranked[1][1] < top else None
+        winners[group] = winner
+        skipped[DIRECTION_CONFLICT] += sum(counts.values()) - (top if winner else 0)
+    return winners
+
+
+# A single base and its complement: one allele, written on either strand.
+_STRAND_CLASS = {"A": "AT", "T": "AT", "C": "CG", "G": "CG"}
+
+
+def _vote_candidate(risk_allele: str) -> tuple[str, str]:
+    """What a risk allele votes for: its strand class, ``AT`` or ``CG`` (cv:6).
+
+    At a biallelic site that is not A/T or C/G, an allele and its complement
+    are the same forward allele written on the two strands, and the site's
+    two forward alleles are in different classes: the vote between classes
+    is the vote between forward alleles, with no identity table at build
+    time. A/T and C/G sites put both alleles in one class, so their rows
+    never count against each other; the annotator abstains there
+    (ADR-0066). Any other text votes as itself, in its own namespace, so
+    ``AT`` written as a risk allele never stands for the class of ``A``.
+    """
+    strand_class = _STRAND_CLASS.get(risk_allele)
+    return ("class", strand_class) if strand_class else ("exact", risk_allele)
+
+
+def _vote_group(rsid: str, mapped_trait_uri: str, trait: str) -> tuple[str, str, str]:
+    """A row's vote group: the rsID with its exact mapped-trait URI, else its exact trait."""
+    return (rsid, "uri", mapped_trait_uri) if mapped_trait_uri else (rsid, "trait", trait)
+
+
+def _raises_odds(risk_allele: str | None, or_beta: float | None, ci_text: str | None) -> bool:
+    """True for a row whose named risk allele has an odds ratio above 1.
+
+    An odds ratio is the value the CI shape identifies as one
+    (`_ci_identifies_odds_ratio`); betas, odds ratios at or below 1, and
+    rows without a single-base risk allele do not vote.
+    """
+    return (
+        risk_allele is not None
+        and or_beta is not None
+        and or_beta > 1
+        and _ci_identifies_odds_ratio(ci_text)
+    )
+
+
 # Truncation sanity floor for production loads. This guards the count
 # returned by iter_gwas_records — i.e. rows AFTER haplotype/no-trait
 # filtering and (rsid, trait) dedup, not the raw catalog. EBI curates
@@ -551,6 +674,8 @@ GWAS_MIN_ROWS = 100_000
 def source_skip_counts(conn: sqlite3.Connection) -> dict[str, int] | None:
     """The source rows the cache's release skipped, by reason; None before 2.7.0.
 
+    ``direction_conflict`` is present only for a cache built with cv:5 or later.
+
     Read from ``gwas_source_skips``, which ``load_gwas_tsv`` writes with
     every load, so the counts are the cached release's, without its table.
     """
@@ -559,7 +684,11 @@ def source_skip_counts(conn: sqlite3.Connection) -> dict[str, int] | None:
     except sqlite3.DatabaseError:
         return None
     counts = {reason: int(n) for reason, n in rows}
-    return {reason: counts.get(reason, 0) for reason in RISK_SKIP_REASONS}
+    result = {reason: counts.get(reason, 0) for reason in RISK_SKIP_REASONS}
+    # Counted since cv:5; a cache built before has no row for it.
+    if DIRECTION_CONFLICT in counts:
+        result[DIRECTION_CONFLICT] = counts[DIRECTION_CONFLICT]
+    return result
 
 
 def gwas_source_hash(tsv_path: Path) -> str:
@@ -684,7 +813,7 @@ def load_gwas_tsv(
             skipped: Counter[str] = (
                 records.skipped if isinstance(records, GwasRecords) else Counter()
             )
-            for reason in RISK_SKIP_REASONS:
+            for reason in SOURCE_SKIP_REASONS:
                 conn.execute(
                     "INSERT INTO gwas_source_skips (reason, source_rows) VALUES (?, ?)",
                     (reason, skipped[reason]),

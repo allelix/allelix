@@ -234,7 +234,7 @@ under `input.vcf_quality`. Reference blocks count as records, not as one
 record for every base they span. Non-reference counts include symbolic
 ALT genotypes; they do not imply those structural calls were assessed.
 Schema 10 also adds a nullable `reason` to panel coverage entries.
-Reports in schemas 1–15 can be used as `--diff` baselines; versions 16
+Reports in schemas 1–16 can be used as `--diff` baselines; versions 17
 and later are rejected. `--diff` identifies a finding by its source, variant
 (rsID, or locus without one), condition, allele and site (the chromosome
 and position the report gives it), whatever the order of either report.
@@ -270,51 +270,279 @@ says so with a warning.
 
 A two-ALT call can be written as one record (`G` `A,T` `1/2`) or split
 over two (`G` `A` `1/0` and `G` `T` `0/1`, as `bcftools norm -m-` writes
-it). `analyze`, `methylation` and `pharmacogenomics` read the
-single-base records at one position together, as one person's genotype:
+it). `analyze`, `methylation` and `pharmacogenomics` read the records
+at one position together, as one person's genotype: single-base records,
+and since 2.8 insertions, deletions and padded records too. Records split
+from one merged record write the REF their own ALT needs, so their ALTs
+are compared in the frame of the longest REF, as the merged record writes
+them: `G` `GA` and `GA` `GAT` are the merged `GA` `GAA,GAT`, and the pair
+gives the call `GAA/GAT`.
 
 - Records that all name one ALT (one record, repeats, or calls of one
   allele that disagree, such as `0/1` and `1/1`, which `contradictory_calls`
   counts when their ploidy differs) give their calls as before, and so do
-  records that disagree on REF.
+  records whose REFs share no frame (neither REF a prefix of the other).
 - An exact complementary pair gives the call the merged record gives
-  (`A/T`), for every source: two records of one REF and one different
+  (`A/T`), for every source: two records of one frame and one different
   ALT each, both called, the two ALTs on different haplotypes. That is
   `1/0` and `0/1`, or `1/.` and `./1` (as `vt decompose` writes `1/2`),
   unphased, or the same phased in one phase set: the same `PS`, or no
   `PS` on either (a phased call without `PS` is in the file's one
-  default phase set). Only two different rsIDs keep two records from
-  being the pair; a missing ID, or a positional or other ID such as the
-  1000 Genomes `22:11924846:G:C`, never does. The pair's rsID is then
-  decided per ALT: each record keeps the rsID it names, and a record
-  naming none has its ALT looked up alone by position. If that gives two
-  different rsIDs (both found by position, or one written and one
-  found), the records are no pair, as if they named those rsIDs: each
-  gives its ALT as a half call under its own rsID (below). If it gives
-  exactly one, the full call takes it, even where the other ALT belongs
-  to no known rsID; if none, the call has no rsID. In `--vcf-out` each
-  allele's findings are stamped on that allele's own record. For a pair
-  that stays a pair, both records carry the call's rsID; for two rsIDs,
-  each record carries its own ALT's rsID, and the two half calls count
-  as two calls in `input.total_variants`.
+  default phase set). No ID keeps two such records from being the pair:
+  a missing ID, a positional or other ID such as the 1000 Genomes
+  `22:11924846:G:C`, or two different rsIDs (2.8). Each ALT is then named
+  on its own: each record keeps the rsID it names, and a record naming
+  none has its ALT looked up alone by position, in its trimmed form
+  (`GAC` `GC` is looked up as `GA` `G`), and then as its own record
+  writes it. A merged `1/2` record of two ALTs is named the same way, one
+  ALT at a time, whatever uncalled `<NON_REF>` or `*` ALTs it also lists
+  (every multi-allelic call of a GATK gVCF): only the two called ALTs,
+  written in bases, take part.
+  - An ID column listing rsIDs where the list cannot say which ALT each
+    names (`rs1;rs2`, or `rs1;.`) names no ALT of a record of several real
+    ALTs on its own: each ALT is looked up by position, so each listed rsID
+    names the ALT it belongs to, whatever the order, and several listed
+    rsIDs placed on one ALT name it by the first of them. A listed rsID that
+    binds to no ALT of its record is counted in the `listed_rsid_unbound`
+    report warning and is never guessed onto an ALT. A record of one real
+    ALT (read on its own, or one record of a split site) is named by its
+    first listed rsID that the identity table does not place elsewhere on
+    the build (or there is no identity table) and, on a split site, that no
+    other ALT's identity placement or ClinVar own row carries, even where a
+    later listed rsID is placed on its ALT. Where the first listed rsID is
+    placed elsewhere, the next one names the record; 2.7.1 read the record
+    under the first and withheld the call as the identity conflict. That
+    listed name is still counted as unbound unless the identity table places
+    it on the record's ALT, or ClinVar's own exact row or gnomAD's exact row
+    for that ALT carries the same unrejected rsID. A
+    multi-ALT record whose listed rsIDs nothing places is left unnamed:
+    nothing says which rsID belongs to which ALT.
+    Each called input record left with no rsID is counted once in
+    `listed_rsid_unnamed`, unbound occurrences are counted per input
+    record. In `--vcf-out` a name that is one of a record's own listed rsIDs
+    is never written over its list: the record keeps the list as written. A
+    no-call record keeps the list's first rsID, as before. One rsID among other IDs on a single-ALT
+    record (`COSV1;rs1`) still names it. A symbolic ALT (`<NON_REF>`,
+    `<*>`) or `*` is not an ALT in these rules: a gVCF's `A,<NON_REF>` is
+    named as the single-ALT record `A`, at every genotype.
+  - Exactly one rsID: the full call takes it, even where the other ALT
+    belongs to no known rsID, for every source. None: the call has no
+    rsID, and only the sources that read by position read it.
+  - Two different rsIDs (written, found by position, or one of each):
+    the call stays the person's genotype (`A/T`). ClinVar reads it once
+    and names each ALT's rows by that ALT's own name (below); the GWAS Catalog
+    reads it under each rsID, so each risk allele is counted against the
+    whole genotype; ClinPGx and SNPedia, which need one rsID to explain
+    the genotype, do not read it. It is one call in
+    `input.total_variants` and is not counted in `split_site_calls` or
+    `split_site_half_calls`. `extract` shows the genotype under each
+    rsID.
+
+  In `--vcf-out` each allele's findings are stamped on that allele's own
+  record. A recovered rsID is written only into the ID column of the record
+  whose ALT it names: at a pair where one rsID names one ALT, the other
+  record keeps its own ID (`.`, a positional ID or another label), and each
+  record of a two-rsID pair carries its own ALT's rsID. The call's rsID is
+  written into the ID column of a record with exactly one called real ALT,
+  its other ALTs uncalled, symbolic (`<NON_REF>`, `<*>`) or `*`, as a gVCF
+  writes a variant (`T,<NON_REF>`), as 2.7.1 did. A record calling several
+  real ALTs keeps its ID as written, its per-ALT names in CSQ's
+  `Existing_variation` and in `ALLELIX_CLINVAR`. Where the ID column is
+  rewritten, and only there, the record gets `ALLELIX_ORIGINAL_ID` (the ID
+  as written, informational) and `ALLELIX_SOURCE_ID`; a record whose ID
+  already is its rsID gets neither. Read back, the annotated file names its
+  ALTs again by position, with the same caches, and from the IDs
+  `ALLELIX_SOURCE_ID` holds.
+- **`ALLELIX_SOURCE_ID`** (v1) holds the record's ID column exactly as its
+  input wrote it, percent-encoded: `%`, `;`, `=`, `,`, space and every
+  non-ASCII character (as UTF-8 bytes); `.` stays `.`. The header declares
+  it with its version (`Allelix source ID v1:`). On a later pass the decoded
+  text is the record's written and listed IDs, on every consumer, and the
+  names are found again from the current sources, so the rewritten ID
+  column is not read as a written name: that pass writes the ID column from
+  its own result, the current name, else the decoded text, where its own
+  naming of the record finds no name (a rejected name or a conflict
+  included). A record of unknown current naming, one the pass does not name,
+  such as a record it now filters, keeps the ID column the earlier pass
+  wrote. `listed_rsid_unbound` and
+  `listed_rsid_unnamed` count what the first pass counted. Where it writes
+  the decoded text back over another ID column, that column is rewritten
+  too: the record gets `ALLELIX_ORIGINAL_ID`, the ID column it replaces
+  (the earlier pass's name), and its `ALLELIX_SOURCE_ID` stays as it was. A value that
+  does not decode, or a header that declares the key otherwise, is not
+  read: the ID column is read instead and the record is counted in
+  `source_id_unreadable`. `ALLELIX_ORIGINAL_ID` writes `;`, `,`, `=` and
+  whitespace as `_`, so two different ID columns can give one value; it is
+  never read.
+- **One name per ALT.** A record that carries one real ALT, read on its own
+  or one record of a split site, is named in 2.7.1's order: by the rsID its
+  record writes that the identity check does not reject (beside other
+  records, also one that no other ALT's identity placement or ClinVar own
+  rsID carries); else by its first listed rsID that the check does not
+  reject and, beside other records, that no other ALT's identity placement
+  or ClinVar own rsID carries; else by ClinVar's own rsID for the ALT where
+  exactly one is on it (two leave the call to the next source, as 2.7.1 left
+  it); else by the identity table's placement where it places exactly one;
+  else by gnomAD's row (below); else by none. The rejection
+  check still reads every record at the position. The ALT has that one name
+  everywhere: the ID column, CSQ's `Existing_variation`, the GWAS Catalog,
+  `extract` and `export plink`. The single exception is the ClinVar finding,
+  in the report and in `ALLELIX_CLINVAR`, labelled by 2.7.1's row rule:
+  under the row's own rsID where the ALT's name is among ClinVar's rsIDs at
+  the locus, else under the ALT's name. Two ALTs at one site can carry the
+  same rsID when that rsID covers both; for example, one record writes it
+  and gnomAD's exact row names the other.
+  The ALTs of a multi-ALT record, called or not, are named by the chain:
+  by ClinVar's own rsID for the ALT where a row has one; else by the rsID the identity table
+  places on it; else, only where the table places none on it, by gnomAD's
+  row for its exact REF and ALT, which names that ALT and no other; else by
+  the one rsID its own record writes (not a list), unless the identity table
+  or a ClinVar row's own rsID gives that name to a different ALT; else by
+  none. gnomAD's rows bind no written name away from an ALT: a row for one
+  ALT is no evidence that its rsID excludes another, as one dbSNP rsID often
+  covers every allele at a site. A gnomAD row whose value joins several
+  rsIDs (`rs1;rs2`, left by dbSNP merges) gives each of them, and one names
+  the ALT: an rsID the identity table places elsewhere is dropped, then the
+  record's written rsID among the rest, else its first listed one, else the
+  lowest-numbered; the joined text is never a name. An identity row names an indel ALT of a
+  multi-ALT record only when it is written as the record writes the ALT
+  (ADR-0061); a row spelling the same change another way names nothing
+  there. A record of one real ALT is looked up in its trimmed form, as 2.7.1
+  looked it up: `GAT>GT` is named by a row for `GA>G`. Each ClinVar row there is named by its own
+  rsID, else by its ALT's name, and never by an rsID that belongs to another
+  ALT. The report, `ALLELIX_CLINVAR` and CSQ give each ALT that one name,
+  keyed by the ALT as its record writes it.
+- **Several rsIDs placed on one ALT** are resolved in one order, whatever
+  order the identity table holds them in: the record's own written rsID
+  where it is one of them, else the first of the record's listed rsIDs that
+  is, else, on an ALT of a multi-ALT record, the lowest-numbered. An ALT
+  whose record carries one real ALT, with no usable written or listed rsID,
+  takes a placement only where there is exactly one: two leave it unnamed,
+  as 2.7.1 left it. The report, `ALLELIX_CLINVAR`, CSQ, the GWAS Catalog and
+  the ID column all give that name.
+- **A rejected name names nothing.** A name the record writes or lists that
+  the identity check rejects names no ALT anywhere: no finding, no
+  `ALLELIX_CLINVAR` field and no CSQ `Existing_variation`, and it is never
+  written into an ID column as a recovered name. The record's written or
+  listed rsIDs name the call by the first that the identity check does not
+  reject; where none is left and one of them is placed only at other loci, the
+  call is the whole-call conflict, as in 2.7.1, even where the identity table
+  places another rsID on its ALT. ClinVar's own rsID that the identity table
+  places at another locus names nothing, judged by that placement whichever
+  source carried it first: the call it is on is the whole-call conflict, as in
+  2.7.1, at any site; in a record of several ALTs only that ALT is the
+  conflict, as in the record's split form, unless the first written or listed
+  rsID the identity check does not reject names the call. Where ClinVar's own
+  rsID is itself one of the record's rejected written or listed rsIDs, the
+  call is the conflict all the same, and the identity table's placement of
+  another rsID on the ALT does not save it. A name recovered by position
+  (gnomAD's exact row) that the table places at another locus names nothing
+  either, and makes the call the whole-call conflict only where no other name
+  names it: a written or listed rsID the check does not reject, the table's
+  placement on the ALT, or ClinVar's own rsID it does not reject. The same
+  rule reads a recovered row that joins several rsIDs (gnomAD's `rs1;rs2`):
+  its first rsID not rejected names the call, the dropped one counted once in
+  `position_found_rsid_dropped`, and only where none survives is the call the
+  whole-call conflict. A whole-call conflict is counted once in
+  `identity_locus_conflict`, names nothing on any surface, CSQ included, and
+  counts no dropped or listed name. At a split site the conflict belongs to
+  its record: in an exact pair the other record keeps its own call and
+  findings, and the site is still a two-name site, so ClinPGx and SNPedia do
+  not read it. A merged record of several ALTs is decided per ALT, as its
+  split form: an ALT whose name fails is the conflict on its own, counted once
+  in `identity_locus_conflict`, and the record's other ALT keeps its name and
+  findings; the call is still a two-name call, so ClinPGx and SNPedia do not
+  read it. A written or listed rsID that names another ALT the call carries
+  names that ALT only: it is no rejection of the call, and it never saves a
+  different ALT whose own name fails, which is then the conflict, as in the
+  bcftools and vt split forms, which copy the ID column to each record. The
+  record's identity decision is its split form's: each ALT judged as its own
+  one-ALT record with the same ID column, by the names that form gives it, its
+  dropped names counted as that form counts them; the record's ALTs keep the
+  names of a record of several ALTs, which can differ from the split form's. A
+  call that carries no ALT beside a missing allele (`0/.`, `.|0`) is named,
+  and decided by the identity guard, as the same record called `0/0`: by the
+  rsID its ID column gives, the first for a list, never by the chain, so
+  whether it is the conflict, the counters and what extract answers under an
+  rsID are the 0/0 record's. Its genotype stays a half call (`G/-`) for every
+  reading of the genotype: the GWAS Catalog, ClinPGx, SNPedia, the reports and
+  `export plink`. An rsID is foreign to a call only where none of its
+  placements is at the call's locus: one the table places here on another
+  allele, and at another locus too, is dropped for this ALT and the call is
+  kept, the drop counted once. A merged record repeated at one position gets
+  the same decision as one alone. Each copy is counted as its own record in
+  `identity_locus_conflict`, as a repeated record of one ALT is; a conflict
+  ALT's names are never counted in `position_found_rsid_dropped`, through any
+  copy. A written rsID rejected only because the table places it on a sibling
+  record's ALT at the same position drops the name and keeps the call: its
+  findings are reported without an rsID, and the rejection is counted once.
+  ClinVar's own rsID placed only on another ALT at the same position still
+  names its ALT, on every surface and in the ID column; only its
+  position-found binding is dropped, counted once in
+  `position_found_rsid_dropped`, alone as beside a record of that ALT
+  (ADR-0063). Its `export plink` row codes the record's own alleles, never the
+  pair gnomAD or the table gives that rsID for the other ALT. Where a written
+  rsID names the call of a record of one real ALT and ClinVar's own rsID for
+  its ALT is placed at another locus, the finding takes the call's name, as
+  2.7.1 labels it, and ClinVar's binding is counted as dropped. In a record of
+  several ALTs a finding takes its own ALT's name, never an rsID that belongs
+  to another ALT. In a record of several ALTs, a row's own rsID that the
+  identity table places at another locus never labels its finding. An rsID the
+  identity table places only as indels leaves every call unchecked: an indel's
+  identity is unavailable (ADR-0061, ADR-0063).
+- Records that change different reference bases (2.8) describe one
+  haplotype together, as a variant caller can write a compound haplotype,
+  and none contradicts another: an SNV at the padding base beside a
+  deletion after it (`A>G` and `AT>A`), or an insertion before a deleted
+  base. Each record is read on its own, as 2.7.1 read every indel record,
+  and gives its own call to every source. The changed bases are found in
+  the frame of the longest REF by trimming the bases each ALT shares with
+  it, the leading ones first, then the trailing ones; two insertions at
+  one point overlap. Records are decided in groups that change overlapping
+  bases: each group by the rules below, and a group that overlaps no other
+  is read on its own, so a split `1/2` SNV site beside a deletion of the
+  next base reads as its merged form. A record that does not pass, or calls
+  no ALT, and overlaps a passing ALT-carrying record keeps that group under
+  the rules below: a heterozygote beside a filtered or missing record of
+  another ALT stays a half call, whatever a disjoint record beside them
+  holds. The exact pair is decided first within its group. The rule holds
+  for phased, unphased and homozygous records alike. Such a site is not
+  counted in `split_site_calls` or `split_site_half_calls`; a record that
+  is a half call on its own (`./1`) is counted in `half_calls`, as it would
+  be alone. `report_warnings` (`compound_haplotype_records`, JSON schema
+  16) counts the sites: "N sites have records that together describe one haplotype;
+  each record was read on its own." `--vcf-out` writes each record with
+  its own findings.
+
+  Disjoint changed bases do not mean that each record, read alone, states
+  the haplotype correctly. In a repeat the trimming places a change at one
+  copy of the repeat, and records that describe one haplotype only together
+  can each misstate it alone: an insertion of `TT` beside a deletion of `T`
+  in a run of `T` can be one net insertion of `T`. Such records keep
+  2.7.1's reading, one call per record. Repeats are not realigned in this
+  release.
 - Records that contradict each other give no call to any source: more
   than two ALT copies across the records that pass the quality gate (a
   homozygote with a heterozygote, a third ALT), a haploid call beside
   another call, or an ALT on the same haplotype of one phase set twice
   (`0|1` and `0|1`). The report names the site in `high_value_unchecked`
   (`split_site`) under each high-value rsID it stands for: one its records
-  name, or one the identity table places at its position with its REF,
-  whatever IDs or ALTs the records carry, as for a single record. It also
+  name, or one the identity table places at its position with the REF of
+  any of its records (a shorter record's own REF counts, not only the
+  site's longest), whatever IDs or ALTs the records carry, as for a single
+  record; `extract` gives it as that rsID's no-call on both paths. It also
   names the site when ClinVar holds a Pathogenic or Likely pathogenic row
-  at its position for an ALT the records carry, whatever rsIDs they name;
-  a P/LP row for another ALT does not count.
+  for an ALT the records carry, whatever rsIDs they name: keyed by that
+  ALT against its own record's REF, as written or trimmed (`GA>TA` is
+  ClinVar's `G>T`; `GACT>GAT` its `AC>A` one base on). A P/LP row for
+  another ALT does not count.
 - Any other mix agrees but does not make one genotype: the same
   unphased GT twice (`0/1` and `0/1`), phase sets that differ, a phased
-  call with an unphased one, a half call beside a heterozygote, two
-  different rsIDs (an exact pair's genotype is known then, but its
-  alleles are assessed apart), or a record beside one the quality gate rejects
+  call with an unphased one, a half call beside a heterozygote, or a
+  record beside one the quality gate rejects
   (FILTER or FT unless `--keep-filtered`, low GQ, DP 0) or that is not
-  called (`./.`). Each record that passes the gate gives its ALT as a
+  called (`./.`), apart from the exceptions below. Each record that passes
+  the gate gives its ALT as a
   half call (`A/.`): it goes only to the sources that read one allele
   (ClinVar and the GWAS Catalog, where they run); ClinPGx and SNPedia,
   which need the genotype, do not get it. A rejected sibling does not
@@ -322,26 +550,80 @@ single-base records at one position together, as one person's genotype:
   so the passing record's full genotype is not kept. These alleles are counted in
   `input.vcf_quality.split_site_half_calls` (JSON schema 15), apart from
   `half_calls`, which counts half calls written as such elsewhere.
+- Two exceptions to the half-call rule (2.8), where one record carries the
+  site's ALT and its siblings cannot change its genotype. Its own call then
+  goes to every source, as the record alone would, and the site is not
+  counted in `split_site_calls`:
+  - a record homozygous for its ALT (`1/1`, `1|1`) or a haploid `1`, or a
+    record of several ALTs homozygous or haploid for one of them, whatever
+    its index (`2/2` on `G A,T` reads as `1/1` on `G T,A`), beside siblings
+    the gate rejects or that are not called (`./.`): neither can change
+    either copy;
+  - a heterozygote (`0/1`, `0|1`) beside siblings whose GT names only REF
+    and missing (`0/.`, `./0`, `0|.`, `.|0`), each passing the quality gate
+    itself, as `vt decompose` writes a `0/1` on `G A,T`: one copy is REF and
+    the other is not their ALT. Where both records are phased in one phase
+    set, the sibling's REF must sit on the heterozygote's REF copy (`0|1`
+    with `0|.`, `1|0` with `.|0`); `0|1` beside `.|0` there contradicts
+    itself and is a half call. Unphased records, or different phase sets,
+    say nothing about which copy is which.
+
+  A heterozygote beside a fully missing `./.` sibling, or beside a rejected
+  one, is still a half call: nothing there says the other copy is REF, and
+  it could hold the other ALT. Rejected siblings are counted as the gate
+  counts them.
+
+At a high-value rsID's placement, a site that gives only half calls makes
+the rsID a high-value no-call, reason `split_site_half_call` in
+`high_value_no_calls` (JSON schema 16), as a standalone `./1` there does:
+each allele was assessed alone, so the genotype is not known. A full call
+of the rsID elsewhere at its placement still counts, a full call from the
+site itself (the exact pair, or the one passing homozygote) is a call, and
+a site whose records contradict each other is named in
+`high_value_unchecked` only.
 
 The report counts every record of a site that is not the exact pair in
-`report_warnings` (`split_site_calls`). Its message gives the records of
-an exact pair split only because its ALTs belong to two different rsIDs,
-written or found by position, their own sentence and count: the
-person's genotype there is known, and the alleles are assessed apart.
-The sentence that the genotype cannot be told from the records is for
-the other sites.
+`report_warnings` (`split_site_calls`): the genotype there cannot be
+told from the records. The one exception is a site whose one passing
+record is a homozygote or haploid call beside rejected ones (above): its
+genotype is that record's, and the site is not counted. A site whose
+records change different reference bases (above) is not counted there
+either.
 
-Only single-base records (one REF base, single-base ALTs) whose genotype
-names an ALT are read this way. An insertion, deletion, padded or
-symbolic record at the same position keeps its own call, and a reference
-`0/0` record is read as in the section above. The records must follow
+Only records written in bases (no symbolic ALT such as `<DEL>`, no `*`
+or `.` ALT) whose genotype names an ALT are read this way. A symbolic
+record at the same position keeps its own call, and a reference `0/0`
+record is read as in the section above. A half call at an indel site is
+its own record's allele, in that record's REF (`GA/.`). The records must follow
 one another in the file: any record at another position between them, a
 reference record included, ends the site, so records of one position
 apart in an unsorted file are each read on their own. Since 2.7.1
 `extract` reads an exact pair this way too, on its indexed path as well:
-one full call; at a site whose records only agree it shows one of their
-half calls, and contradicting records give no genotype;
+one full call; at a site whose records only agree it shows all of their
+half calls for the rsID in one row, in record order (`A/- + C/-`), with a
+note that each allele is assessed alone (2.8), and contradicting records
+give no genotype. A split site's half call shows its known allele first
+(`A/-`, from `0|1` beside another ALT's `.|0`); a standalone phased half
+call keeps its phase's order (`.|1` is `-/T`, `1|.` is `T/-`), as in 2.7.1;
 `compare`, `stats` and `export plink` read every record on its own.
+
+### A real ALT beside a spanning deletion
+
+A spanning deletion `*` says a haplotype is deleted by a deletion written
+at an earlier position. A record of a real ALT and `*` called `1/2` (`G`
+`A,*`, either ALT order, phased or not) is read as its split form `1/.`
+plus `./1` is: since 2.8 the real ALT is a half call (`A/.`), and the
+deleted haplotype is unknown, not REF. As for any half call:
+- ClinVar and the GWAS Catalog assess the called allele;
+- ClinPGx and SNPedia, which need both alleles, do not;
+- the quality gate decides it as for any call.
+
+The call is counted in `half_calls` and in `spanning_deletion_calls`, and
+listed in `spanning_deletion_sites`. The star allele itself is not
+assessed, and the notice says so. `--vcf-out` stamps only the real ALT's
+slot, and `extract` shows `A/-`. A call naming no real ALT gives no call:
+`*` on both haplotypes, REF beside `*` (`0/2`), or an unknown allele
+beside it (`./2`). Before 2.8 the merged record gave no call at all.
 
 ## Annotated VCF: reference findings and re-annotation
 
@@ -378,27 +660,526 @@ ClinPGx, SNPedia and GWAS Catalog findings from an explicit reference call
 JSON, HTML and terminal reports only (ADR-0064).
 
 Every Allelix field, ALT findings, enrichment and recovered rsIDs included,
-goes only on the record the analysis read a call from that carries its
-allele. The selected sample (`--sample`), the quality rules (`--min-gq`, DP
-0, FILTER and the sample's FT) and the mitochondrial exclusions apply as in the report. A
-second record at the same CHROM, POS, REF and ALT that gave no such call (a
+goes only on the record the analysis read a call from that carries its allele.
+The selected sample (`--sample`), the quality rules (`--min-gq`, DP 0, FILTER
+and the sample's FT) and the mitochondrial exclusions apply as in the report.
+A second record at the same CHROM, POS, REF and ALT that gave no such call (a
 low-quality, no-call or hom-ref duplicate) borrows nothing. Carrying the
 allele is not enough either: a record gets only the findings its own call
 produced, so a `1/1` duplicate of a `0/1` record does not take a finding for
 the `0/1` genotype, in any source, enrichment or `ALLELIX_CLINVAR_REF` field,
-and a record with another REF at the same position (`GA>A` beside `G>A`)
-keeps its own finding. The one exception is a reference call rebuilt from
-explicit hom-ref records: identical such records it was rebuilt from all get
-its `ALLELIX_CLINVAR_REF`, since each is the call it was read from.
-A record whose call was rejected for contradicting its rsID's identity
-placement (the `identity_locus_conflict` warning) gets none.
+and a record with another REF at the same position (`GA>A` beside `G>A`) keeps
+its own finding. The one exception is a reference call rebuilt from explicit
+hom-ref records: identical such records it was rebuilt from all get its
+`ALLELIX_CLINVAR_REF`, since each is the call it was read from. A record whose
+call was rejected for contradicting its rsID's identity placement (counted in
+the `identity_locus_conflict` warning) gets none. The warning also counts the
+written names dropped because the identity table places them on another ALT or
+allele at the same position, whose calls are still read, without the name:
+each input record's dropped name once in a run, and none for a record whose
+call was rejected, which counts as that call. Its text gives the two numbers
+apart. A name the call found by position and dropped because the identity
+table places it elsewhere is counted apart, in `position_found_rsid_dropped`:
+those calls are still read, without it.
 
 When the input is itself an Allelix-annotated VCF, the old `ALLELIX_*` INFO
 values, their `##INFO` declarations and the `##ALLELIX_` header lines are
 removed first, on every row (filtered rows and reference blocks included),
-and only the current result is written. Other INFO values keep their exact
+and only the current result is written. `ALLELIX_SOURCE_ID` is the one
+exception: an existing value is copied unchanged, last in INFO, and never
+refreshed, so it keeps the first input's ID column. Where the input's
+header declares the key in another form, that declaration is kept and no
+value is written. Other INFO values keep their exact
 text and order. Lookups match REF/ALT case-insensitively; the file keeps
 its own case.
+
+## Annotated VCF: gene effects (CSQ)
+
+When the transcript caches for the build are installed, `analyze --vcf-out`
+adds each ALT's gene effects in VEP's `CSQ` form (VCF schema 0.8.0), which
+`bcftools +split-vep` and vcf2maf read from the header's `Format:` list. The
+header names the gene map in two lines,
+`##ALLELIX_CSQ_Transcripts=<Name=MANE,Version=1.5,Build=GRCh38,...>` (on
+GRCh37 `Name=MANE_lift37,...,Source=GENCODE_50lift37`) and
+`##ALLELIX_CSQ_Transcripts=<Name=Ensembl_MT,Version=116,Build=rCRS>`.
+
+- **Transcripts.** One entry per ALT and transcript within 5,000 bases:
+  each gene's MANE v1.5 Select transcript, its MANE Plus Clinical transcript
+  as a second entry, and Ensembl 116's 37 mitochondrial genes. Feature is the
+  Ensembl transcript ID with its version; `MANE_SELECT` or
+  `MANE_PLUS_CLINICAL` holds the RefSeq accession. The 64 MANE Select
+  transcripts that sit only on alt or patch scaffolds are left out: a VCF on
+  the primary assembly has no such contig. On GRCh37 a transcript is kept
+  only where GENCODE 50's lift37 places the same transcript version whole,
+  with the same sequence on hg19; the others are left out. VEP 116's own
+  GRCh37 cache has older versions of most of these transcripts, so a VEP run
+  on GRCh37 names other versions. On GRCh37, VEP 116 can use a different
+  biotype, CDS or protein model for the same transcript version. Allelix
+  retains GENCODE 50 lift37's model; reference validation reports confirmed
+  model differences as not comparable, with their counts. No `CSQ` entry
+  is written for a transcript left out, never a wrong one. Other kept
+  transcripts can still describe the same ALT in `CSQ` (another transcript
+  of the same gene, or of an overlapping gene), and a finding's
+  `consequence` can still come from its gene's other kept transcript (see
+  below). About a
+  thousand MANE transcripts are left out this way (NCF1's among them, for
+  example). RPS17's MANE transcript is left out too: lift37 placed it on the
+  paralogous RPS17L locus of GRCh37, not RPS17's own; it is the only one
+  found by comparing each lifted transcript with GENCODE v19, GRCh37's own
+  annotation. `allelix db status` gives the number for the installed cache,
+  in a note under its table; the table's MANE transcripts row names each
+  installed build's transcript set and its kept-transcript count
+  (`GRCh37:18,387; GRCh38:19,410`).
+  To list them, with each one's gene and reason, query the installed cache:
+  `sqlite3 "$(allelix db path)/transcripts.GRCh37.sqlite" "SELECT * FROM dropped_transcripts"`.
+  The same list is `transcripts.GRCh37.dropped.tsv` in the
+  `allelix/allelix-transcripts` dataset.
+- **Which records.** Every record with an ALT, whatever its genotype or
+  FILTER, as VEP writes it, and unlike the `ALLELIX_*` fields, which follow
+  the call (see above). A `*` or symbolic ALT gets no entry, nor does an ALT
+  equal to REF, and a record whose REF is not the cached reference gets no
+  `CSQ`. Entries are sorted by ALT number, then transcript.
+- **Alleles.** Each ALT is read as VEP 116 reads a VCF line: an indel
+  record's shared first base is dropped (`AT>A` is the deletion of `T`).
+  A record with one ALT whose REF and ALT differ in length is then
+  minimised, with or without `--minimal`, as VEP does: the bases they
+  share at the start, then at the end, are dropped, and `Allele` names
+  what is left (`ACA>CA` is the deletion `A/-`, `Allele` `-`;
+  `GAA>ACCCTA` is `GA/ACCCT`). A record with several ALTs is not
+  minimised, as in VEP.
+- **Terms.** A closed list of 26 Sequence Ontology terms, with VEP 116's
+  impacts and its location, splice and coding rules, except the
+  mitochondrial codon-1 and incomplete-stop rules below and, on a nuclear
+  transcript, a change over the stop that leaves the protein unchanged
+  (under HGVS below), which differ from VEP 116 on purpose.
+  - **Codon 1.** A change that leaves codon 1 a start codon of that code
+    (ATT, ATC, ATA, ATG, GTG), a substitution or an indel, is never
+    `start_lost`: it is `start_retained_variant` where codon 1's bases
+    changed, and a change that leaves codon 1 as it was gets neither term.
+    VEP can call these `start_lost` (`m.4472T>C` in MT-ND2, ATT to ATC).
+    VEP 116 calls a change that keeps Met at codon 1 by this code
+    `synonymous_variant` and `p.Met1=` (`m.5906G>A` in MT-CO1, ATG to ATA);
+    Allelix gives `start_retained_variant`, and the same name. VEP 116
+    gives an in-frame insertion that leaves codon 1 a start
+    `inframe_insertion` alone (`p.Phe2dup` for MT-CO1 `m.5906G>ATTC`, ATG
+    to ATA); Allelix adds `start_retained_variant`, with the same name and
+    impact.
+    Otherwise codon 1 is read as on the nuclear code, with this code's
+    starts. Two classes differ from VEP 116. An insertion that leaves
+    the old start whole further along, its new codon 1 no start of the
+    code, is `start_lost` and `start_retained_variant` (HIGH), with
+    `stop_gained` where the insertion forms a stop, as a nuclear start is
+    read (`m.8527A>AAAA` in MT-ATP6); VEP 116 keeps the start where its own
+    reading does, giving `start_retained_variant` alone (LOW), or beside
+    `stop_gained` (`m.8527A>AGAA`), though not on MT-ND2, whose ATT it reads
+    as Ile once moved, so it gives `start_lost` there too. A deletion of the
+    whole codon 1 that leaves a codon that is no start first is `start_lost`
+    and `inframe_deletion` (HIGH), as the nuclear code reads `c.1_3del`
+    (`m.8526AATG>A`); VEP 116 gives `inframe_deletion` alone on that
+    spelling, but also `start_lost` on the right-shifted spelling. Where the new
+    codon 1 is a start of the code, the answer is VEP's (`m.14670TCAT>T` in
+    MT-ND6). Neither class has an HGVSp (below), on every gene and in
+    either spelling of the deletion (`m.8526AATG>A` and `m.8527ATGA>A`, both
+    `c.2_4del`). VEP 116 also gives both
+    `start_lost` and `start_retained_variant` for some insertions within
+    codon 1 (`m.10059A>AA`); Allelix keeps that answer, with
+    `frameshift_variant` or `stop_gained` where applicable.
+    Of the 327 audited indels affected by this correction, 250 change
+    codon 1's bases and are
+    `start_retained_variant`; 77 leave those bases as they were and get
+    neither start term (`m.10060T>TA` in MT-ND3, `frameshift_variant`
+    only). On nuclear transcripts a same-length change written with an
+    unchanged codon-1 base as padding keeps VEP 116's `start_lost` and
+    `start_retained_variant` and its name, the first residue it changes with
+    `?` (CFTR `GC>GA`: `p.Gln2?`; HBB `CC>AC`: `p.Val2?`); on the
+    mitochondrial code codon 1 is read after trimming, as above. An in-frame
+    deletion that loses the start is named likewise (`p.Lys3?` for AQP5
+    `TGAA>T`). A `start_lost` frameshift is named `p.Met1?` or not at all: it
+    keeps that name only when the reported protein position spans one
+    residue. A wider protein span or another first named residue gives no
+    HGVSp. This withholds VEP's range forms (`p.Met1_?2`, `p.His3_?2`)
+    and clipped frameshift names such as `p.Gly3?`. An in-frame deletion
+    or delins that loses the start over more than one residue, which VEP 116 writes
+    in a range form too (`p.MetAlaSer1_?3` for TLNRD1 `c.3_8del`), has no
+    HGVSp either.
+  - **Stops completed by polyadenylation.** In the six genes whose stop
+    codon is completed by polyadenylation (MT-ND1, MT-ND2, MT-ND3, MT-ND4,
+    MT-CO3, MT-CYB), a change that alters a base of the incomplete last
+    codon (substitutes or deletes one, or inserts between two; a delins
+    replaces its whole trimmed span, and unchanged padding never counts), or
+    whose codons reach the CDS's last three bases, is applied to the CDS; the reference and the edited CDS are each completed
+    with As at their own last incomplete codon, as polyadenylation completes
+    them. The ordinary rules apply as the nuclear path reads the same shape,
+    with table-2 stops. Where a partial-codon base changes, the completed-protein
+    reading gives `stop_lost` (HIGH) where the edited protein has lost its stop,
+    `stop_retained_variant` where it keeps one, `stop_gained` for a new
+    premature stop, each beside `incomplete_terminal_codon_variant` where a
+    partial-codon base changed, with the frame, in-frame and residue terms
+    read from the same sequences: before a kept stop, a same-length change of
+    a residue is `missense_variant`, deleting or inserting whole residues alone
+    is `inframe_deletion` or `inframe_insertion`, and a length change that
+    replaces residues is `protein_altering_variant` (each MODERATE, never only
+    `stop_retained_variant`); a premature stop is `stop_gained`, a frameshift's
+    included. Removing a whole
+    sense codon moves the kept stop earlier without `stop_gained`
+    (`m.5508TTAT>T` in MT-ND2: `inframe_deletion` and
+    `stop_retained_variant`, beside the marker). VEP reads only the partial codon,
+    and can understate a real stop loss: it calls `m.4262A>G`
+    `coding_sequence_variant` (LOW), though `TG` + A makes `TGA`, which is
+    Trp in this code, so the stop is lost. `m.4262del` leaves `T` + AA,
+    `TAA`, still a stop, so it is `stop_retained_variant`, not `stop_lost`.
+    A change that runs past the gene's end into the next gene gets no
+    completed-codon terms. An insertion between the last whole codon and
+    the partial codon, and an indel within the last whole codon, alter no
+    partial base: they take the ordinary terms on the same completed
+    sequence, with no `incomplete_terminal_codon_variant`. A pure insertion
+    just before the stop that keeps it is `inframe_insertion` +
+    `stop_retained_variant` (MODERATE); a frameshift-length delins that
+    forms a stop in its new codons is `frameshift_variant` + `stop_gained`
+    (HIGH), including where the completed stop stays in place. These differ from
+    VEP 116, which reads them on its partial peptide: 1,043 frameshift
+    indels of a 2,760-change set within the six genes' last whole codons
+    (`m.4260C>AGA` is VEP's `inframe_insertion` + `stop_retained_variant`;
+    ours is `frameshift_variant`), and the six recorded one-base insertions
+    just before a partial codon (VEP's `inframe_insertion` +
+    `incomplete_terminal_codon_variant`; ours `frameshift_variant`). VEP
+    116 can also report `stop_gained` or `stop_lost` where a stop forms in
+    place on the completed sequence, reading the incomplete one; Allelix
+    reports the completed reading. HGVSc is VEP's throughout.
+- **Mitochondrial protein names.** A mitochondrial HGVSp is written only
+  where VEP 116's own name and the name the mitochondrial code gives are
+  identical, and none otherwise; Allelix never writes a name of its own in
+  place of VEP's. Two true forms of one change are not identical: VEP's
+  insertion name where the mitochondrial code reads a duplication is
+  withheld (`m.5503T>TAAT` in MT-ND2). VEP
+  names a frameshift by reading the shifted tail with the standard code,
+  where AGA and AGG are Arg (stops here), ATA is Ile (Met here) and TGA a
+  stop (Trp here), so most mitochondrial frameshift names are withheld. In
+  an audit of 261,206 changes over the 13 genes (every one- and two-base
+  insertion and deletion in their coding sequences, with delins and
+  in-frame controls), 251,758 reached the frameshift-name check: 47,463
+  are named, 201,132 are withheld because the two readings differ, and
+  3,163 have none by the rules below or under HGVS; VEP 116's own replies
+  were compared on samples of these. Withholding a name does not change
+  the entry's terms. VEP's
+  other changes are named from their codons in the mitochondrial code, so
+  those names are kept (`p.Thr318dup`; `p.Ter514=` for `m.7443A>AG` in
+  MT-CO1, a stop kept as AGA). Also with no name:
+  - a change VEP calls `start_lost` where codon 1 stays a start of this
+    code, as its `p.Met1?` or `p.Phe2?` goes with the term Allelix replaces
+    (`m.5904A>ATG`);
+  - as an explicit exception to the identical-names rule, the two codon-1
+    classes above have no HGVSp when the mitochondrial reading gives
+    `start_lost`, even where VEP 116 writes `p.Met1?`, so that one variant
+    has one answer in every spelling (`m.4470A>AAAA` in MT-ND2;
+    `m.8526AATG>A` and `m.8527ATGA>A` in MT-ATP6);
+  - a change that alters a partial stop codon, or a name VEP builds from its
+    partial peptide X (`p.Ter319=` for `m.4261del`, `p.Ser262SerfsTer?`,
+    `p.116=`); a frameshift named from the last whole codon or earlier can
+    keep VEP's name (`p.Leu347TyrfsTer?`), where `Ter?` states that the new
+    stop's distance is unknown (none is found in the sequence translated);
+  - an in-frame indel within the last whole codon, and a name from a
+    last-codon indel that is not a frameshift's (`p.Leu347Ter`);
+  - an insertion past the last whole residue that does not repeat the
+    residues before it (`m.4260C>CTAG`, `m.4260CT>CAAAT`), where VEP writes
+    none;
+  - an in-frame insertion VEP writes as an insertion, not the duplication the
+    mitochondrial code reads: its duplication check reads the residues before
+    it by the standard code, so a repeated Met codon ATA (Ile there) is
+    `p.Met345_Ile346insMet` in VEP, not `p.Met345dup`, and at the last whole
+    residue of a partial-stop gene it stops at its own peptide's end;
+  - an insertion VEP's 3' shift moves into a partial stop codon: VEP names
+    some (`p.Glu115dup` for `m.10400C>CGAA` in MT-ND3) and not others
+    (`m.12136T>TTCA` in MT-ND4), so the reading is not made;
+  - a deletion of a stop that VEP names `p.Ter99=` beside its `stop_lost`
+    (`m.10763CT>C` in MT-ND4L);
+  - a two-base insertion in MT-ND6, on the minus strand, that VEP's 3' shift
+    moves an odd number of bases, three or more, where VEP's own inserted
+    bases, unrotated, differ from the shifted ones: VEP reads them unrotated
+    at the shifted place, so its name is of another sequence
+    (`m.14331C>CAC`: VEP's `p.Asn117Ter`; the edited protein has
+    `p.Val116TrpfsTer2`). An even shift, or bases the rotation leaves the
+    same, does not trigger this rotation rule; the other name checks still
+    apply.
+- **Translation edits.** As in Ensembl's translations, a transcript whose
+  codon 1 is not ATG (MYC's CTG, for example) reads Met there; that applies to
+  the reference side only, as in VEP. A TGA that the protein reads as
+  selenocysteine (Sec) is read as VEP 116 reads it, in the terms and the name.
+  VEP retranslates the codons a change spans (after its 3' shift for an
+  insertion) and reads every TGA there as a stop, a Sec codon the edit leaves
+  unchanged included; a Sec codon outside those codons moves with the protein
+  and stays Sec (`p.Cys427_Sec428insGly`), except after a frameshift, where
+  every TGA of the new frame is a stop. So a change beside a Sec can be
+  `stop_gained`, or named with `Ter`, where the protein keeps its Sec
+  (`p.Sec428delinsPheTer` for SELENON `c.1282_1283insTTT`, one Phe inserted
+  before Sec428). VEP 116 does not minimise a same-length allele, so a padded
+  spelling and its minimal form can be answered differently with one HGVSc:
+  SELENON `CTGAG>CTGAA` is `stop_gained` and `p.Sec428_Gly429delinsTer`, and
+  `G>A` is `missense_variant` and `p.Gly429Ser`, both `c.1285G>A`. This is a
+  known limitation in the 25 selenoprotein genes, to be revisited in 2.9. MANE
+  v1.5's one coding sequence with no stop (TMEM247) is flagged `cds_end_NF` in
+  `FLAGS`.
+- **HGVS and the windows.** The cache holds each exon's reference with 50
+  bases either side. Where an indel's 3′ shift (or the check for a
+  duplication) reaches the edge of that sequence, the entry has
+  `FLAGS=hgvs_window` and empty HGVSc and HGVSp: an HGVS the windows cannot
+  support is never written.
+- **HGVS where VEP 116 departs from plain HGVS.** Allelix writes VEP 116's
+  text, including where it is not what HGVS alone would give:
+  - Departure from VEP 116: an intronic base next to the stop-codon exon gets
+    no HGVSc (`c.*3G>A`, `c.*-2A>G`). VEP 116 numbers an intronic base beside
+    the stop's last base from the CDS end: after it with a positive offset,
+    whose c.* number is also a 3' UTR base's name (`c.*3A>C` in the UTR is
+    named as usual), and before an exon starting with it with a negative
+    offset (RPAP2's splice acceptor). Neither is an HGVS position; the terms
+    are VEP's. The rule reads the positions the name writes: a deletion's or a
+    duplication's two ends, an insertion's two flanks. A duplication whose end
+    is such a base gets no HGVSc (LPL `A>AGA`, where VEP 116 writes
+    `c.*-1_1428dup`); a deletion from the CDS across that intron into the 3'
+    UTR exon, or into the intron's far half, keeps VEP's name (`c.876_*3del`
+    and `c.876_*1-3del` for DECR2), and so does a duplication of the stop's
+    last bases inserted after it, whose two ends are CDS bases (`c.877_879dup`
+    for DECR2 `G>GTAG`). Such an insertion after the stop's last base, where
+    the stop ends an exon, leaves the protein unchanged: its terms are VEP's
+    `3_prime_UTR_variant` and `splice_region_variant`, impact LOW; so does one
+    before the CDS's first base where the CDS starts an exon
+    (`5_prime_UTR_variant` and `splice_region_variant`, below).
+  - VEP 116's terms are computed on the allele as given, not 3'-shifted,
+    while HGVSc names the 3'-shifted form. So a term can disagree with the
+    HGVSc beside it: an indel in a repeat that reaches an exon's edge can
+    have exonic terms and an intronic name, or the other way round. Allelix
+    writes both as VEP computes them.
+  - An indel's HGVSp comes from its 3'-shifted form: none where that form
+    leaves the CDS (an insertion with a UTR flank or two intronic flanks, a
+    deletion with a base outside the CDS), and the shifted protein change
+    where it stays coding.
+  - An in-frame deletion that removes the stop is named from its first
+    changed residue to the old stop: `delext` to the next stop where no new
+    residue remains (`p.Leu1480_Ter1481delextTer2`), else `delins` of the
+    new residues (`p.Leu1480_Ter1481delinsGln`).
+  - A same-length change is named without the residues it leaves alone, as
+    VEP 116 names it (HBB TCA>ACG changes Pro6 Glu7 to Pro Val:
+    `p.Glu7Val`). One that leaves the protein unchanged is named over every
+    residue of VEP's own allele, an unchanged base included
+    (`p.AlaSer2=` for `GCTA>GCAA` over codons 2 and 3).
+  - A same-length change over the last codon and the stop is named as VEP
+    116 names it: an extension from the stop where only the stop changes
+    (`p.Ter1481LysextTer4`), else a `delins` of the changed residues
+    (`p.His147_Ter148delinsGlnGln`, whose `stop_lost` term says the stop is
+    lost even though the name does not give the extension).
+  - A delins from the CDS into the 3' UTR that removes the stop
+    (`c.444_*1delinsT`, `stop_lost` and `3_prime_UTR_variant`) has no HGVSp,
+    as VEP 116 writes it: VEP gives no protein name for a change that
+    leaves the CDS.
+  - New residues are named up to the first new stop and none after it, in an
+    insertion and a delins alike (`p.Ile507_Phe508insTer`;
+    `p.Tyr194_Ter195delinsTer`, not `p.Tyr194_Ter195delinsTerArg`).
+  - A deleted residue just before the protein's last residue is not
+    shifted onto it (`p.Ser197del`, where plain HGVS would shift it to
+    `p.Ser198del`): VEP shifts a deleted peptide only along the residues
+    its translation has after it.
+  - A substitution or delins whose first or last base is outside every exon
+    has no HGVSp (VEP maps CDS positions from the variant's ends); one over
+    a whole intron, coding at both ends, keeps it.
+  - An insertion beside an exon's edge, in a UTR or a non-coding exon as on
+    the CDS, takes the next transcript position for its intronic flank
+    (cDNA `139-140` for `c.-1+1dup`).
+  - On nuclear transcripts, Allelix writes no HGVSp where VEP 116's name
+    would state something false about the protein, and a name that is true
+    but incomplete is kept. A mitochondrial name is kept only where it is
+    identical to the mitochondrial-code name (above).
+  - Departure from VEP 116: an in-frame deletion that removes the stop,
+    where the 3' UTR's frame meets a stop at or before the old one, gets no
+    HGVSp. VEP writes `delextTer?`, an extension that does not exist: the
+    protein ends at or before the old stop (ATP7B `c.4393_4398del`).
+  - Departure from VEP 116: a change over the stop that VEP does not call a
+    frameshift, whose new codons end in a partial codon, gets no HGVSp where
+    the stop is lost to a change reaching the 3' UTR, whether the protein runs
+    on to a new stop or off the end of the transcript. VEP reads that partial
+    codon as a stop and writes the stop as kept (`p.Ter612=` for PLEKHN1
+    `c.1835_1836delinsT`, TGA to TT, where the protein continues into the 3'
+    UTR; `p.Ter597=` for CEACAM20 `c.1790_1791delinsT`, TAA|TG to TTT|G, where
+    the old stop becomes Phe597 and the protein runs off the transcript's end).
+  - Departure from VEP 116: such a change that keeps a residue and the stop
+    gets no HGVSp. VEP writes a `delins` that ends the protein early
+    (`p.Cys1210_Ter1211delinsTer` for PER3 `c.3628_3633delinsGC`, TGT TGA to
+    GCG TGA: Cys1210Ala, the stop kept at 1211).
+  - Departure from VEP 116: such a change that leaves the protein unchanged
+    gets the terms `synonymous_variant` and `stop_retained_variant`, impact
+    LOW, and no HGVSp where VEP's name deletes a residue. VEP writes a
+    `delins` that deletes a residue (`p.Ala333_Ter334delinsTer` for DHDDS
+    `c.999_1002del`, GCC TGA to GCA TGA) and calls it `inframe_deletion`,
+    MODERATE; the translated edited protein equals the reference one. VEP's
+    protein-altering terms go; a non-coding term it gives, such as
+    `splice_region_variant`, stays. It is the one departure from VEP 116's
+    terms on a nuclear transcript. A stop rebuilt in place gets these terms
+    and `p.TerN=`, whether VEP 116 calls the change a frameshift or not:
+    `p.Ter219=` for GSTM2 `c.653_656dup`, where VEP writes
+    `frameshift_variant` (HIGH), and `p.Ter65=` for TMA7 `c.194_195insGTCA`,
+    TAA to TAGTCAA, where VEP writes `inframe_insertion` (MODERATE) and
+    `p.Ter65delinsTer`. The rule holds in a merged record too, where VEP's
+    allele covers the stop and the ALT, trimmed, is an insertion past a
+    transcript end without a 3' UTR (`T>CGGGT` beside `T>C`, codons
+    `tgA/tgACCCG`): that ALT has no HGVSc or HGVSp.
+  - An insertion inside a stop codon split across an intron changes the stop,
+    and the protein runs on: its terms are VEP 116's `stop_lost` and
+    `splice_region_variant` (HIGH), with no `frameshift_variant` (ADAM7
+    `c.2264+1dup`). Departure from VEP 116: it has no HGVSp where VEP's name
+    ends the protein at its old stop (NUDT10 `c.494_494+1insC`, where VEP
+    writes `p.Ter165delinsTyrTer` and the protein runs on to a stop at 194).
+  - Departure from VEP 116: an in-frame deletion over the stop whose named
+    range begins at a residue the edited protein keeps gets no HGVSp
+    (`p.Ser249_Ter250delextTer?` for DIO1 `CAGTTAA>C`, where Ser249 stays and
+    only the stop is lost). The name says a residue is deleted that is not,
+    as DHDDS's does; the terms are VEP's (`stop_lost`, `inframe_deletion`).
+    The rule holds only for a range that reaches the stop: an in-frame
+    deletion ending before it keeps VEP's name, true though not shifted onto
+    the last residue (`p.Asp391_Ser392del` for TP53 `TGAGTCA>T`).
+  - VEP 116 names a frameshift whose first changed residue is the stop as an
+    extension from the stop (`p.Ter135ProextTer20` for RBP7 `c.402_405del`);
+    one that deletes the stop of a transcript with no 3' UTR, running off its
+    end, as a deletion through the stop with an extension of unknown length
+    (`p.Ser312_Ter313delextTer?`, OR4F29); and on a selenoprotein transcript
+    it writes the new stop of an extension, or of a frameshift whose first
+    changed residue is after the first Sec, as `Ter?`; a frameshift whose
+    first changed residue is the first Sec or before it gets its counted stop,
+    the first stop of the new frame with every TGA there read as a stop
+    (`p.Phe12SerfsTer56` for MSRB1 `c.35del`, `p.Sec96GlufsTer36` for SELENOF
+    `c.285del`, `p.Val67TrpfsTer7` for GPX3 `c.199_205del`, whose new frame
+    has a TGA at the codon number of Sec73). On a transcript whose codon 1 is
+    read as Met though it is not ATG (`initial_met`), deleting codon 1 deletes
+    that Met (`p.Met1del` for POLGARF `c.1_3del`). On a nuclear CDS with no
+    stop (`cds_end_NF`, TMEM247), a change reaching its partial last codon is
+    named from its whole codons (`p.Ser219Ala`; `p.Ser219delextTer?` for a
+    deletion through the open end). Allelix writes the same.
+  - Departure from VEP 116's GRCh37 service: a frameshift whose first changed
+    residue is the stop is named as an extension from the stop on both builds
+    (`p.Ter199AlaextTer18` for SDC4 `c.594_597del`), the form HGVS puts
+    first. VEP 116's GRCh37 service writes the frameshift form there, its new
+    stop counted one further (`p.Ter199AlafsTer19`); its GRCh38 service writes
+    the extension. The terms and impact are VEP's.
+  - Departure from VEP 116: an insertion at the CDS start that VEP writes
+    against a residue 0 (`p.Thr0_Thr1insArg`) gets no HGVSp. There is no
+    residue 0, so that name would misstate the protein.
+  - Departure from VEP 116: an insertion between `c.-1` and `c.1` that VEP
+    names as a frameshift or duplication of Met1 (`p.Met1AsnfsTer…`,
+    `p.Met1dup`) gets no HGVSp. The inserted bases are before the ATG, which
+    stays intact, so the protein is unchanged; the entry's term is VEP's
+    `5_prime_UTR_variant`, which is why its HGVSp is empty. Where the CDS
+    starts an exon, the insertion's other flank is intronic and VEP 116 adds
+    `splice_region_variant` (LOW): `c.1dup` for SGCG `G>GA`, where VEP writes
+    `p.Met1AsnfsTer?`. It is the mirror of an insertion after the stop's last
+    base where the stop ends an exon.
+  - Departure from VEP 116: a deletion or delins whose changed bases cross a
+    transcript's 5' or 3' end gets no HGVSc and no HGVSp; its terms and impact
+    are VEP's. VEP names such a change by its part inside the transcript
+    (`c.-49C>A` for HBB `TGTAAG>TTT`, `c.-42_253+5128delinsG` for HEXA,
+    `c.820+50_*586delinsGAATAGACCCCA` for GALT), a truncated name that does
+    not describe the change. A pure deletion crosses where VEP's own allele
+    does; a substitution or delins where its changed bases do, once the bases
+    REF and ALT share are trimmed. A substitution or delins whose changed
+    bases lie inside the transcript, though its unchanged padding crosses an
+    end, is named by its trimmed change, the name VEP 116 gives the minimal
+    record: `c.*1557A>C` for CFTR `AC>CC`, where VEP writes `c.*1557delinsCC`;
+    `c.1A>T` for OR4F29 `TT>AT` on a transcript with no 5' UTR, beside VEP's
+    terms for the padded allele (`5_prime_UTR_variant` and
+    `coding_sequence_variant`, MODIFIER). A trimmed change that is an
+    inversion is written `inv`, as its minimal record is (`c.-299_-298inv` for
+    MYOCD `CAAT>CTTT`, where VEP writes `c.-299_-298delinsCTT`). Away from an
+    end, a padded inversion keeps VEP's `delins` (`c.19_21delinsCTC` for HBB
+    `CCTCA>CGAGA`; its minimal `CTC>GAG` is `c.19_21inv`). One whose changed
+    bases lie outside the transcript gets no HGVSc or HGVSp (VEP writes
+    `c.-26-1_-26insC` for FNDC7 `TGC>CGC`). Any other record whose changed
+    bases lie inside the transcript is named as usual; one that trimming
+    leaves an insertion at an end is named between its flanks, a flank below
+    the transcript's lowest exon numbered from that exon (`c.-124-1_-124insG`,
+    `c.*508+1_*508insT`), none above its highest. Equal-length alleles that
+    are each other's reverse complement are `inv`.
+  - VEP shifts an indel 3' on the genome, not only within the transcript:
+    one whose shift would carry it past the transcript's 3' end has no
+    HGVSc or HGVSp. Within 1,000 bases of the end of the mitochondrial
+    sequence VEP 116 reads that shift against the sequence's last 1,000
+    bases instead of those after the indel. Allelix writes no HGVS wherever
+    that gives another shift than the true one; VEP writes none where its
+    shift leaves the transcript (MT-CYB `m.15887del`), and otherwise names
+    bases the change does not touch.
+- **HGVS of a record with several ALTs.** Each ALT's HGVS is the one it has
+  written alone, the same in every encoding (merged, bcftools-style or
+  vt-style), as a split site is one decision. VEP 116 can shift an indel ALT
+  of a merged multi-allelic record differently from the same ALT written
+  alone; Allelix keeps the single-ALT form, which is VEP's own answer once
+  the record is split.
+- **Existing_variation and CLIN_SIG** describe the ALT, not the call: a
+  `0/0` record names and classifies its ALTs as a called one does.
+  `Existing_variation` is the ALT's one name (above), on every record and
+  at every genotype. Only the ClinVar finding, in the report and
+  `ALLELIX_CLINVAR`, keeps its row label (2.7.1's row rule), so the two can
+  differ: `rs334` written on `T>C`, where ClinVar's `T>C` row carries
+  another rsID, has `rs334` in CSQ and its finding under the row's rsID.
+  CLIN_SIG is
+  ClinVar's aggregate classification of the ALT in VEP's lower-case terms
+  (`pathogenic&likely_pathogenic`), else each row's own. ClinVar's rows are
+  matched as the analysis matches them, the ALT as written or trimmed
+  (ADR-0047), so a record with a ClinVar finding in the report carries the
+  same CLIN_SIG in its `CSQ`.
+- **gnomAD, CADD and AlphaMissense** are looked up by the GRCh38 key the
+  analysis uses (ADR-0040): a GRCh38 record's own position, a GRCh37 record's
+  through the cross-build identity table. On GRCh37 only the records that
+  table translates (the rsIDs the annotators hold) get values; the others
+  have these fields empty. A source switched off (CADD, by default) leaves
+  its fields empty. `gnomADe_AF` and the seven group frequencies are gnomAD
+  v4.1 exomes'; `MAX_AF` and `MAX_AF_POPS` are its highest group. gnomAD's
+  MID, AMI and REMAINING groups are not in the cache, so they are not
+  declared. The AlphaMissense fields are written only on the entry whose
+  transcript is the score's (versions aside).
+- **Mitochondria.** MT entries need the rCRS: a file whose chrM is hg19's
+  16,571 bases gets no MT entry, and its MT records are counted in the
+  `MtNotRcrs` field of `##ALLELIX_CSQ_STATS` and on the console.
+- **Counts.** One header line,
+  `##ALLELIX_CSQ_STATS=<RecordsWithCSQ=...,RefMismatches=...,HgvsWindow=...,MtNotRcrs=...>`,
+  counts the records with a `CSQ`, those whose REF is not the cached
+  reference, those with an `hgvs_window` entry, and the MT records left out;
+  each count is written with 12 digits, zero-padded, as the line is filled
+  in once every record is read. The console prints the same counts.
+- **Re-annotation.** An earlier Allelix `CSQ` (declared as "Consequence
+  annotations from Allelix") is replaced; only a `CSQ` the header declares
+  so is Allelix's. Any other `CSQ` in the input is another tool's, whether
+  the header declares it or a data line only carries it: it is kept
+  exactly, and Allelix's is then written as `ALLELIX_CSQ`, with the same
+  Format.
+
+The JSON report gives each finding the gene effect of its own ALT in
+`consequence`: the entry on its gene's main transcript (MANE Select, or the
+MT transcript), with the gene's other entries in `other_entries`. It comes
+from the finding's own gene only (each gene its `gene` field names, split on
+`,`, `;` or `|`, trimmed, in order, each once; the GWAS Catalog lists mapped
+genes with commas, such as `APOE, TOMM40`, and an intergenic label such as
+`A - B`, with spaces around the dash, names no gene, while a symbol with a
+dash of its own, such as `HLA-DRB1`, is kept), so it is `null` when that
+gene has no kept transcript holding the ALT, even where another gene's
+transcript does; that transcript is in `CSQ`, under its own gene. Up- and
+downstream entries are in `CSQ` only.
+`input.consequence` names the gene map and counts the findings' ALTs:
+those looked up, those with at least one finding that got an effect from
+its own gene (`with_consequence`), those inside a gene the cache spans with
+at least one finding that got none, though another gene's kept transcript
+may hold the ALT (`no_mane_transcript`; one ALT can be in both; an ALT
+outside every gene span is intergenic and not counted, even where the
+finding names a gene), those with an
+`hgvs_window` entry, those whose REF is not the reference, and the MT ones
+not on the rCRS (`mt_not_rcrs`). These are counts of unique finding ALTs, not
+records: the JSON report is written before the annotated VCF, whose record
+counts are in its `##ALLELIX_CSQ_STATS` line. A file whose chrM is not the
+rCRS gives no MT findings, since its MT records are not analyzed, so
+`mt_not_rcrs` stays 0 for it; those records are counted in the annotated
+VCF's `MtNotRcrs` and on the console. `input.consequence` is `null` when the
+caches for the build are not installed, and the sources list says so.
+
+`--diff` compares a finding's gene effect (its terms and HGVSp) only where
+both reports have one, and a difference makes it a changed finding. Where
+one report has none (an earlier report, or one run without the transcript
+caches), the effect is not compared, and the diff says so once: "Gene
+effects not compared for N findings: one report has none."
 
 ## Imputed VCFs
 
@@ -753,15 +1534,31 @@ rsIDs, a no-call (`./.`, haploid `.`) or a half call carrying only REF
 (`0/.`) at the rsID's position is shown too, as is a padded record whose
 ALT trims to that position (ADR-0061).
 
+A record answers a requested rsID where its ID column holds it (a listed
+rsID counts as much as the first), or where it stands at one of the rsID's
+placements and carries no other rsID (ADR-0054). A call carrying an ALT
+answers only under the name the analysis gives that ALT: a written rsID
+the identity table places elsewhere names nothing, so the call shows
+nothing under it. A no-call or filtered record answers its own IDs with
+`-/-`, even a name the identity table places elsewhere; a reference or
+called record answers only names that survive the rejection rules. At a
+site written over several records, a record that gives no call of its own
+answers the IDs it carries, and a placement only where no call of the site
+answers the rsID.
+
 When a file holds several records for one requested rsID, extract shows one,
 by the same order with or without an index (ADR-0054):
-1. a record at one of the rsID's placements (on GRCh38 gnomAD's, or the
-   rsID identity table's when gnomAD does not place the rsID; on GRCh37 the
-   identity table's) beats one elsewhere, even as a no-call; a padded
-   record is at a placement its ALT trims to, and ties there with the same
-   call written trimmed;
-2. among those, a usable call beats a no-call or a rejected record; a half
-   call is usable, since it keeps its known allele;
+1. a record at one of the rsID's placements beats one elsewhere, even as a
+   no-call; a padded record is at a placement its ALT trims to, and ties
+   there with the same call written trimmed. Where the rsID identity table
+   places an rsID as a single-base change on the build, the table decides:
+   each locus it places the rsID at answers (an indel placement included),
+   and a gnomAD placement it does not hold answers nothing. An rsID the
+   table places only as indels keeps gnomAD's placements. gnomAD's are read
+   on GRCh38 only, so on GRCh37 the identity table's are the placements;
+2. among those, or among records at one position where the rsID has no
+   placement, a full call beats a half call, and a half call, which keeps
+   its known allele, beats a no-call or a rejected record;
 3. then the header's contig order, POS and line order.
 
 Indexed `allelix extract` preserves its normal build, sample, quality and
@@ -865,6 +1662,70 @@ Only `analyze`, `methylation` and `pharmacogenomics` read these files.
 Two other layouts without positions (`SNP,Chr,Allele1,Allele2`, and
 `SNP_ID`, `Allele1`, `Allele2` columns) are not read.
 
+## GWAS rows that disagree on the odds-raising allele
+
+The GWAS Catalog can hold, for one rsID and trait, odds-raising rows (an
+odds ratio above 1) that name different risk alleles. When the cache is
+built, each such source row votes once in its group: the rsID with the
+exact mapped-trait URI, or the exact trait text when the row has none. An
+allele and its complement are one candidate, since the catalog writes one
+allele on either strand (`A` with `T`, `C` with `G`). At a biallelic site
+that is not A/T or C/G, that is the vote between the site's two alleles.
+Only the candidate with the most rows keeps its odds-raising rows; on a tie
+none does. Rows that do not raise the odds never vote and are kept. A risk
+field that is not one base loads with no risk allele and does not vote.
+
+Two counts, kept apart:
+
+- `direction_conflict`: source rows of the cached release that the vote
+  left out. It belongs to the release: `db update` and `db status` show it,
+  and the terminal and HTML reports say how many rows were left out.
+- `strand_abstentions.gwas.forward_conflict` (JSON schema 16): cached rows
+  one run left out. At annotation, before any carrier check, the kept
+  odds-raising rows of each group are read on the forward strand
+  (ADR-0066). If they read as two different forward alleles, none of that
+  group's odds-raising rows is assessed for the call, whatever its
+  genotype, and each counts once. Rows whose reading abstains stand for no
+  allele, and rows that do not raise the odds are never left out this way.
+  The terminal and HTML reports say "N GWAS Catalog rows were not assessed:
+  rows for the same variant and trait name different alleles on the
+  forward strand." A cache built by the vote above should never give one.
+
+A/T and C/G sites put both letters in one candidate, so their rows never
+count against each other; the strand reading abstains there
+(`palindromic`), so neither allele is reported.
+
+## GWAS risk alleles at a site with a rare third allele
+
+A GWAS Catalog risk allele is read on the forward strand against the site's
+REF and every ALT in the rsID identity table (ADR-0066).  At a site with three
+or more alleles, an ALT almost nobody carries can be all that makes both
+readings fit: at a G/T/A site a T risk allele fits as written and, through the
+complement of A, reversed, so the row abstains as `both_fit`. For this reading
+only, GWAS sets such an ALT aside when gnomAD measures it below 1 in 1,000
+(0.001 itself is not rare):
+
+- The ALT's frequency is the highest of gnomAD's `af_popmax` and its seven
+  group frequencies (afr, amr, asj, eas, fin, nfe, sas). The global `af` is
+  used only when all eight are missing. A stored value that is not a
+  frequency (negative, above 1, not finite, not a number) makes the
+  frequency unknown, as does an ALT or site gnomAD does not list, or gnomAD
+  being switched off or not downloaded. One invalid group value makes the
+  ALT unknown even when every other stored value is valid and rare: bad
+  data never sets an allele aside. An ALT of unknown frequency is never
+  set aside.
+- Only an ALT the call does not carry is set aside, never the identity
+  table's REF or the call's own REF (a `1/1` call does not carry its REF,
+  and its REF can differ from the table's), and
+  never when that would leave fewer than two alleles or an A/T or C/G pair:
+  an A/T or C/G reading abstains as before.
+- gnomAD is keyed on GRCh38. A GRCh37 site is looked up at the identity
+  table's GRCh38 placement of the same rsID, only when there is exactly one
+  and every row there has the same REF and ALT on both builds; otherwise
+  the site's frequencies are unknown.
+- ClinPGx and SNPedia do not read these frequencies; their strand rules are
+  unchanged.
+
 ## PLINK export
 
 `allelix export plink` writes `<prefix>.bed`, `<prefix>.bim` and
@@ -919,8 +1780,11 @@ A variant without an rsID gets the ID `chr:pos:ref:alt` from the input (the
 chromosome named as 2.6.2 named it for that format; see
 [Chromosome names](#chromosome-names)), with `.` for an unknown part and
 `:2`, `:3` and so on when that ID is already taken by an ID the input
-supplies or an earlier generated one; the console says how many. IDs the
-input supplies are not changed.
+supplies or an earlier generated one; the console says how many. An ID the
+input supplies is kept, except a written rsID the identity table places
+elsewhere: that record's row takes its ALT's name, or the generated ID where
+it has none. A merged `1/2` row whose two called ALTs have different names
+also gets the generated ID, even when the input supplies an rsID.
 
 ## Output file safety
 

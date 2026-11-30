@@ -270,3 +270,37 @@ class AlphaMissenseAnnotator(Annotator):
                 if score is not None:
                     result[(chrom, pos, ref, alt)] = (score, cls)
         return result
+
+    def bulk_rows_by_position(
+        self, keys: set[tuple[str, int, str, str]]
+    ) -> dict[tuple[str, int, str, str], dict[str, float | str | None]]:
+        """Each key's score with the transcript, UniProt ID and protein change it is for.
+
+        For the CSQ field (2.8): ``class``, ``pathogenicity``,
+        ``transcript_id``, ``uniprot_id`` and ``protein_variant``. A key with
+        no score is absent.
+        """
+        result: dict[tuple[str, int, str, str], dict[str, float | str | None]] = {}
+        if not keys:
+            return result
+        conn = self._connection()
+        key_list = sorted(keys)
+        batch_size = _BULK_BATCH_SIZE // 4
+        for i in range(0, len(key_list), batch_size):
+            batch = key_list[i : i + batch_size]
+            clauses = " OR ".join(["(chrom = ? AND pos = ? AND ref = ? AND alt = ?)"] * len(batch))
+            params = [v for k in batch for v in k]
+            for chrom, pos, ref, alt, score, cls, tid, uniprot, change in conn.execute(
+                "SELECT chrom, pos, ref, alt, am_pathogenicity, am_class, transcript_id,"
+                f" uniprot_id, protein_variant FROM alphamissense_scores WHERE {clauses}",
+                params,
+            ):
+                if score is not None:
+                    result[(chrom, pos, ref, alt)] = {
+                        "class": cls,
+                        "pathogenicity": score,
+                        "transcript_id": tid,
+                        "uniprot_id": uniprot,
+                        "protein_variant": change,
+                    }
+        return result

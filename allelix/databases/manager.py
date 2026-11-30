@@ -876,6 +876,8 @@ def _group_records(
             "gene": gene,
             # The per-SCV review status is more specific than the aggregate's.
             "review_status": s.review_status or review_status_agg,
+            # ClinVar's review status of the variant as a whole: its stars.
+            "aggregate_review_status": review_status_agg,
             "allele_id": variation_id,
             "aggregate": aggregate,
             "submitters_same": same,
@@ -1145,9 +1147,9 @@ def load_clinvar_tsv(
 _CLINVAR_INSERT = (
     "INSERT INTO clinvar_variants "
     "(rsid, chromosome, position, ref, alt, clinical_significance, condition, gene, "
-    "review_status, allele_id, aggregate, submitters_same, submitters_total, "
-    "outside_aggregate, normal_allele) "
-    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    "review_status, aggregate_review_status, allele_id, aggregate, submitters_same, "
+    "submitters_total, outside_aggregate, normal_allele) "
+    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 )
 
 
@@ -1255,6 +1257,7 @@ def _write_clinvar_cache(
                     record["condition"],
                     record["gene"],
                     record["review_status"],
+                    record["aggregate_review_status"],
                     record["allele_id"],
                     record["aggregate"],
                     record["submitters_same"],

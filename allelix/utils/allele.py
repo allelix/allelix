@@ -175,6 +175,8 @@ def resolve_rsid_at_locus(
     allele1: str,
     allele2: str,
     rows: Iterable[tuple[str, str, str]],
+    *,
+    lowest_on_tie: bool = False,
 ) -> tuple[str, tuple[str, str] | None] | None:
     """Pick the rsID for an rsID-less call from the ``(ref, alt, rsid)`` rows at its locus.
 
@@ -195,6 +197,9 @@ def resolve_rsid_at_locus(
 
     Returns ``(rsid, (ref, alt))`` when the user carries exactly one alt,
     ``(rsid, None)`` when they carry two, or ``None`` to abstain.
+    ``lowest_on_tie`` (the identity table's placements): several rsIDs on one
+    and the same carried ALT give the lowest-numbered of them, not an
+    abstention; rsIDs on two different ALTs still abstain.
     """
     user = {allele1, allele2}
     by_ref: dict[str, set[tuple[str, str]]] = {}
@@ -210,11 +215,19 @@ def resolve_rsid_at_locus(
         return None
     ref, entries = explaining[0]
     rsids = {rsid for _alt, rsid in entries}
-    if len(rsids) != 1:
-        return None
     alts = {alt for alt, _rsid in entries}
+    if len(rsids) != 1:
+        if not lowest_on_tie or len(alts) != 1:
+            return None
+        rsids = {min(rsids, key=_rsid_order)}
     pair = (ref, next(iter(alts))) if len(alts) == 1 else None
     return rsids.pop(), pair
+
+
+def _rsid_order(rsid: str) -> tuple[int, str]:
+    """An rsID's number, for a deterministic lowest-numbered pick."""
+    digits = rsid[2:] if rsid.startswith("rs") else ""
+    return (int(digits), rsid) if digits.isascii() and digits.isdigit() else (2**63, rsid)
 
 
 def strand_aware_genotype_match(
@@ -360,6 +373,10 @@ STRAND_ABSTAIN_REASONS: tuple[str, ...] = (
     STRAND_BOTH_FIT,
     STRAND_NO_FIT,
 )
+# GWAS only (2.8): odds-raising rows of one variant and trait whose kept rows
+# read as two different forward alleles, so none is assessed. Counts cache
+# rows in this run, apart from the release's source-row ``direction_conflict``.
+STRAND_FORWARD_CONFLICT = "forward_conflict"
 _BASES = frozenset("ACGT")
 
 

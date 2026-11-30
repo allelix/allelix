@@ -11,7 +11,7 @@ code says that some deletion or insertion was called. It does not say
 which one. Allelix has no per-probe map that would tell it. ADR-0051
 counts these calls. Its 2.5.2 amendment names them at high-value and P/LP
 rsIDs as not checked, "neither a finding nor a normal result". The
-owner's decision is that a chip D/I call is not interpreted.
+decision is that a chip D/I call is not interpreted.
 
 ClinPGx already kept to that: it reads only a genotype of two of A, C, G
 and T. Three sources still read the call's letters:
@@ -66,7 +66,7 @@ sequences, as before.
 
 ## Amendment 2.6.1 (2026-11-05): 23andMe's own i-probe pages
 
-Owner's decision: SNPedia reads its page for a 23andMe `i` ID
+The decision: SNPedia reads its page for a 23andMe `i` ID
 again, for a D/I call in a file the 23andMe parser read. The `i` ID names
 23andMe's own probe, and SNPedia's page for it is written for that probe,
 so the page says which indel the `D` or `I` names: the question this ADR

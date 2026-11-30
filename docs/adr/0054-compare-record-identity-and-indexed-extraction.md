@@ -66,7 +66,7 @@ Two gaps in `extract`:
   extract stream and printed "not in file", while panel coverage showed the
   same record as typed.
 
-Both paths now share one stream rule and one order (supervisor rulings):
+Both paths now share one stream rule and one order:
 
 - **The stream** includes, besides the calls `analyze` reads:
   - explicit reference records (`0/0`, `0|0`, haploid `0`, ALT `.`), as
@@ -138,7 +138,7 @@ stop uses the same rule. The call shown keeps its record's own columns.
 
 ## Amendment 2026-10-30 (2.6.0): comparison records keep their alleles; chip calls take an explaining record
 
-Supervisor ruling, 2026-10-30.
+Decided 2026-10-30.
 
 **Named records.** A named record with a literal REF and ALT is keyed by:
 - its rsID;

@@ -145,7 +145,7 @@ cap does not know.
 
 ## Amendment 2.6.0 (2026-10-30): outranked P/LP under "Likely risk allele" or "other"
 
-Supervisor ruling, 2026-10-30.
+Decided 2026-10-30.
 
 **The gap.** An outranked P/LP submission, from a lower review tier whose own submissions all agree, was stored as agreed and scored in full (9.0 Pathogenic, 7.0 Likely pathogenic) when ClinVar's aggregate was "Likely risk allele" or "other". Neither term is in the cap table. The top tier did not call the variant P/LP, so a lower tier's P/LP is a conflict with ClinVar's view, as under Conflicting.
 
@@ -156,11 +156,11 @@ Supervisor ruling, 2026-10-30.
 
 **No rebuild.** The rule is applied when the cache is read. The stored cache does not change, so the interpreter version and existing caches stay as they are.
 
-**Not decided here.** A display tier for lopsided Conflicting splits was left to the owner; the next amendment records the decision (no tier).
+**Not decided here.** A display tier for lopsided Conflicting splits was left open; the next amendment records the decision (no tier).
 
 ## Amendment 2.6.0 (2026-10-30): no tier by submitter count
 
-Owner decision.
+Decided 2026-10-30.
 
 **The question.** Some Conflicting variants have a lopsided split, where nearly every submitter says Pathogenic or Likely pathogenic. The question was whether Allelix should score those above the Conflicting cap, or show them in a tier of their own, by counting the submitters.
 
@@ -180,3 +180,17 @@ Owner decision.
 These are capped like every other Conflicting variant. The report names each one with its split (`clinvar.scored_down_variants`, 2.5.2 amendment above), so a reader can see how lopsided it is and look it up in ClinVar.
 
 **Revisit when** ClinVar or ClinGen publishes a weighting standard for submissions, or an expert panel resolves a given variant. A resolved variant needs no change in Allelix: ClinVar's aggregate then follows the panel, and the next `db update` picks it up.
+
+## Amendment 2.8 (2026-11-20): the review stars are ClinVar's stars for the variant
+
+**The problem.** The HTML panel took its stars from the row's own review status, the status of the one submission the row shows. ClinVar's stars belong to its aggregate classification, from variant_summary's ReviewStatus. A variant whose two or more submitters agree, each "criteria provided, single submitter", has two stars in ClinVar and showed one in Allelix; an expert-panel variant shown through a single submitter's outranked P/LP row showed the submitter's one star.
+
+**Decision.**
+- The cache stores variant_summary's ReviewStatus as `aggregate_review_status` on every row, beside `review_status`, which stays the submission's own (its tier, used by the collapse of agreeing rows and by ADR-0052's zero-star rule).
+- The annotation and JSON (schema 16) carry both.
+- The HTML panel's Review Status stars and label come from the aggregate status. Where the submission's status differs from it, it is shown after them as "Submission Review"; where the two match, the row would repeat the stars and is left out. JSON carries both always.
+- No stars are guessed. An aggregate status ClinVar does not define is shown as its text with no stars; an empty one shows none, and neither falls back to the submission's status or to a count of submitters.
+
+**Rebuild.** The stored cache changes, so the ClinVar interpreter version goes from 10 to 11 and an existing cache reports itself stale until `db update` rebuilds it.
+
+**Unchanged.** Scoring, capping, the outranked rule, the submitter split and the zero-star rule are as before.

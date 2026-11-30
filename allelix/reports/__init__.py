@@ -374,8 +374,9 @@ def vcf_quality_lines(stats: VcfQualityStats | None) -> list[str]:
         )
     if stats.spanning_deletion_calls:
         lines.append(
-            f"{stats.spanning_deletion_calls:,} call(s) with a spanning deletion (*) were "
-            "not assessed; the JSON report lists their positions."
+            f"{stats.spanning_deletion_calls:,} call(s) with a spanning deletion (*): the star "
+            "allele is not assessed; a passing real ALT paired with it is assessed as a half "
+            "call. The JSON report lists their positions."
         )
     if stats.half_calls:
         lines.append(

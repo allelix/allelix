@@ -2,14 +2,14 @@
 # Copyright (C) 2026 Allelix
 """The long P/LP indels for D/I-call naming are read in one scan per build.
 
-RC3 read them with one query per chromosome, each through the position
+They were read with one query per chromosome, each through the position
 index and a sort: about 18 s of CPU on a full GRCh37 cache for a chip with
 D/I calls on every chromosome, against about 1 s for one scan of the
 table. The calls named, and their genes, are the same.
 """
 
 import pytest
-from test_outside_review_rc1_b import BUILDS, _clinvar, _config, _identity
+from test_chip_identity_and_di_probe_naming import BUILDS, _clinvar, _config, _identity
 
 from allelix.annotators.clinvar import ClinVarAnnotator
 from allelix.models import Variant

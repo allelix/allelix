@@ -23,6 +23,8 @@ if TYPE_CHECKING:
     # ``(rsids, build) -> {rsid: (chrom, pos, forward alleles)}``; wired to
     # ``RsidIdentityAnnotator.forward_sites``.
     ForwardSiteProvider = Callable[[set[str], str], dict[str, tuple[str, int, frozenset[str]]]]
+    # ``(rsids, build) -> {rsid: rare ALTs}`` (``RareThirdAlleles``).
+    RareAlleleProvider = Callable[[set[str], str], dict[str, frozenset[str]]]
     # ``(rsid, build, locus) -> normal allele | None``; ``locus`` is None without a position.
     NormalAlleleProvider = Callable[[str, str, tuple[str, int] | None], str | None]
 
@@ -289,6 +291,15 @@ class Annotator(ABC):
         """
         db_path: Path | None = getattr(self, "_db_path", None)
         return (db_path,) if db_path is not None else ()
+
+    def published(self) -> bool:
+        """Whether this build of allelix pins a published cache to download (2.8).
+
+        True for every source but one whose pins are still empty (the
+        transcript caches before their upload): `db update` skips such a
+        source instead of failing. Gate 6 keeps an empty pin out of a release.
+        """
+        return True
 
     def update_supplies_backend(self) -> bool:
         """Whether ``setup()`` installs what this source reads (2.6.1).

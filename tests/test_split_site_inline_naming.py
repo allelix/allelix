@@ -1,6 +1,6 @@
 """A withheld split site with P/LP evidence for a carried ALT is named inline (2.7.1).
 
-Reviewer A's A-10 and review's extra case: the site is named on the console,
+The site is named on the console,
 not only counted, whether its records name the P/LP row's rsID, no rsID, or
 another rsID. When they name another rsID, the text gives the P/LP row at
 the position as evidence and does not say ClinVar classifies the records'

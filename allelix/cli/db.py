@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from typing import TYPE_CHECKING
 
 import click
@@ -46,22 +47,28 @@ def _print_refreshed(annotator: Annotator) -> None:
 
 def _print_source_skips(annotator: Annotator) -> None:
     """The saved skip counts under a source's line, where it keeps them."""
-    skip_line = _source_skip_line(annotator)
-    if skip_line:
-        console.print(f"    {skip_line}")
+    for line in _source_skip_lines(annotator):
+        console.print(f"    {line}")
 
 
-def _source_skip_line(annotator: Annotator) -> str | None:
+def _source_skip_lines(annotator: Annotator) -> list[str]:
     """The release's skipped source rows, for a source that counts them (GWAS)."""
     counts_fn = getattr(annotator, "source_skip_counts", None)
     counts = counts_fn() if callable(counts_fn) else None
     if counts is None:
-        return None
-    return (
+        return []
+    lines = [
         f"{annotator.display_name}: source rows skipped because the risk allele "
         f"is not the row's own SNP's: other_snp {counts['other_snp']:,}, "
         f"unattributed {counts['unattributed']:,} (not in the record count)"
-    )
+    ]
+    # Counted since cv:5; a cache built before has none.
+    if "direction_conflict" in counts:
+        lines.append(
+            f"direction_conflict: {counts['direction_conflict']:,} rows (odds-raising rows "
+            "naming a different allele from most rows for the same variant and trait)"
+        )
+    return lines
 
 
 def _confirm_cadd_license(*, license_held: bool = False) -> bool:
@@ -259,6 +266,15 @@ def db_update(
                     failed.append(annotator.name)
                 continue
 
+            # getattr: a source without the hook (an older plug-in or test double) is published.
+            if not getattr(annotator, "published", lambda: True)() and not annotator.is_ready():
+                # No cache is pinned in this build of allelix yet: nothing to fetch.
+                console.print(
+                    f"  [dim]{annotator.name}: skipped (no published cache is pinned "
+                    "in this build of allelix)[/dim]"
+                )
+                continue
+
             if not annotator.is_ready():
                 console.print(f"  [bold]{annotator.name}[/bold]: downloading…")
                 _check_setup_destinations(annotator, resolved)
@@ -345,6 +361,24 @@ def db_update(
             else:
                 failed.append(annotator.name)
 
+    # ADR-0071: after every cache step, the sidecar of each cache whose
+    # sidecar is missing or stale. The analysis commands never write one.
+    for annotator in annotators:
+        write_sidecars = getattr(annotator, "write_sidecars", None)
+        if write_sidecars is None or (only_source is not None and annotator.name != only_source):
+            continue
+        with annotator:
+            try:
+                written = write_sidecars()
+            except (OSError, sqlite3.Error) as exc:
+                console.print(
+                    f"  [yellow]{annotator.name}: sidecar not written ({literal(str(exc))}); "
+                    "analysis reads the cache itself[/yellow]"
+                )
+                continue
+        for name in written:
+            console.print(f"  [dim]{literal(name)}: sidecar written[/dim]")
+
     if failed:
         import sys
 
@@ -394,6 +428,7 @@ def _owned_final_names() -> frozenset[str]:
     from allelix.databases.gnomad_loader import GNOMAD_DB_FILENAME
     from allelix.databases.manager import CLINVAR_BUILD_LOG
     from allelix.databases.rsid_identity_loader import RSID_IDENTITY_DB_FILENAME
+    from allelix.databases.sidecar import SUFFIX as SIDECAR_SUFFIX
 
     prebuilt = (
         GNOMAD_DB_FILENAME,
@@ -409,7 +444,11 @@ def _owned_final_names() -> frozenset[str]:
         "clinvar.vcf.gz",
         "clinvar.vcf",
     )
-    return frozenset((*_owned_cache_names(), GWAS_TSV_FILENAME, CLINVAR_BUILD_LOG, *downloads))
+    # ADR-0071: a cache's derived sidecar.
+    sidecars = (f"{name}{SIDECAR_SUFFIX}" for name in _owned_cache_names())
+    return frozenset(
+        (*_owned_cache_names(), *sidecars, GWAS_TSV_FILENAME, CLINVAR_BUILD_LOG, *downloads)
+    )
 
 
 # Prefixes of the staging directories (``owned_directory``) allelix makes.
@@ -832,10 +871,16 @@ def db_status(data_dir: Path | None) -> None:
                 count = count_fn()
                 if count is not None:
                     records = f"{count:,}"
+            cells_fn = getattr(annotator, "status_cells", None)
+            if callable(cells_fn):
+                # a cache kept per build (the transcripts) names each build's set and count
+                per_version, per_records = cells_fn()
+                version, records = per_version or version, per_records or records
             table.add_row(annotator.display_name, ready_marker, literal(version), records)
-            skip_line = _source_skip_line(annotator)
-            if skip_line:
-                skip_lines.append(skip_line)
+            skip_lines.extend(_source_skip_lines(annotator))
+            notes_fn = getattr(annotator, "status_notes", None)
+            if callable(notes_fn):
+                skip_lines.extend(notes_fn())
     console.print(table)
     for line in skip_lines:
         console.print(line)

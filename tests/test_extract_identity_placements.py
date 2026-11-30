@@ -326,11 +326,20 @@ def test_missing_cache_and_named_call_controls(
 
 
 @pytest.mark.parametrize("indexed", [False, True])
-def test_existing_gnomad_placement_keeps_precedence(tmp_path, monkeypatch, indexed):
+def test_the_identity_tables_locus_decides_over_another_gnomad_placement(
+    tmp_path, monkeypatch, indexed
+):
+    # gnomAD places the rsID at 900, the identity table at 1000 as a single-base change: the
+    # table decides (ADR-0063), so the record at 1000 answers and the one at 900 answers nothing.
     data = _data(tmp_path, target_mapped=True)
     path = _vcf(tmp_path, [_row(900), _row(1000)], indexed=indexed)
     found, output = _extract(monkeypatch, path, data)
-    assert TARGET in found and found[TARGET].position == 900, output
+    assert TARGET in found and found[TARGET].position == 1000, output
+    alone = tmp_path / "alone"
+    alone.mkdir()
+    path = _vcf(alone, [_row(900)], indexed=indexed)
+    found, output = _extract(monkeypatch, path, data)
+    assert TARGET not in found, output
 
 
 @pytest.mark.parametrize("build,pos", [("GRCh37", 200), ("GRCh38", 1000)])

@@ -4,9 +4,9 @@
 
 A reply cut inside a chunked body (``http.client.IncompleteRead``) or with a
 malformed status line (``BadStatusLine``) is an ``http.client.HTTPException``,
-not an ``OSError``: it crashed `analyze` and `db update`. The two
-``test_r04_*`` tests and their fixtures are reviewer C's (outside review of
-2.6.0 RC4, finding R4-04), unchanged but for line wrapping. Every reply is
+not an ``OSError``: it crashed `analyze` and `db update`. The two tests of
+that and their fixtures are kept as first written, but for line wrapping.
+Every reply is
 served by a 127.0.0.1 server; nothing else reaches the network.
 """
 
@@ -105,7 +105,7 @@ _BAD_STATUS = b"HTP/1.1 200 OK\r\n\r\n"
 @pytest.mark.parametrize(
     "reply", [_CUT_CHUNKED, _BAD_STATUS], ids=["cut-chunked-body", "bad-status-line"]
 )
-def test_r04_freshness_helpers_never_raise(local_server, reply):
+def test_freshness_helpers_never_raise(local_server, reply):
     """ADR-0012: every fetch helper returns None on failure and never raises."""
     base, replies = local_server
     replies.append(reply)
@@ -116,7 +116,7 @@ def test_r04_freshness_helpers_never_raise(local_server, reply):
     )
 
 
-def test_r04_cut_freshness_reply_does_not_abort_analysis(tmp_path, local_server, monkeypatch):
+def test_cut_freshness_reply_does_not_abort_analysis(tmp_path, local_server, monkeypatch):
     """ADR-0012: "A flaky network can't crash db update" and, before analysis,
     "if the network is unreachable, a warning is printed and analysis proceeds".
     A ClinVar checksum reply cut inside a chunked body aborts `analyze` with an

@@ -61,6 +61,8 @@ def _result() -> AnalysisResult:
             gene="SYNGENE",
             condition="synthetic condition",
             review_status=status,
+            # 2.8: the stars come from the aggregate review status.
+            aggregate_review_status=status,
         )
         for i, status in enumerate(STATUSES)
     ]

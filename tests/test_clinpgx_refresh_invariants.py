@@ -15,14 +15,13 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-import allelix
 from allelix.annotators import pharmgkb
 from allelix.annotators.pharmgkb import PharmGKBAnnotator
 from allelix.cli import main
 from allelix.config import load_config
 from allelix.databases.pharmgkb_loader import load_pharmgkb_tsv
 
-_FIXTURES = Path(allelix.__file__).resolve().parent.parent / "tests" / "fixtures" / "mock_pharmgkb"
+_FIXTURES = Path(__file__).resolve().parent / "fixtures" / "mock_pharmgkb"
 _OLD_DATE = "lastchange:2020-01-01"
 _NEW_DATE = "lastchange:2020-02-01"
 _OLD_LM = "Wed, 01 Jan 2020 00:00:00 GMT"

@@ -5,7 +5,7 @@
 Output schema (versioned via `schema_version`):
 
     {
-      "schema_version": "15",
+      "schema_version": "16",
       "allelix_version": "1.1.0",
       "generated_at": "2026-05-11T12:34:56+00:00",
       "regulatory_notice": "...",
@@ -66,7 +66,7 @@ from allelix.models import annotation_to_public_dict
 from allelix.reports import REGULATORY_NOTICE, atomic_write_text
 from allelix.reports._pipeline import rollup_gwas_duplicates
 from allelix.reports.clinvar_text import scored_down_variant_dict
-from allelix.utils.allele import STRAND_ABSTAIN_REASONS
+from allelix.utils.allele import STRAND_ABSTAIN_REASONS, STRAND_FORWARD_CONFLICT
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -77,9 +77,34 @@ if TYPE_CHECKING:
     from allelix.reports.diff import DiffResult
 
 
-SCHEMA_VERSION = "15"
-# v14 -> v15 (2.7.1, one bump for every 2.7.1 report field; owner decision
-# D5): ``input.vcf_quality.split_site_half_calls`` (the alleles given as
+SCHEMA_VERSION = "16"
+# v15 -> v16 (2.8, one bump for every 2.8 report field): the
+# ``high_value_no_calls`` reason ``split_site_half_call`` (a high-value rsID
+# whose only calls at its placement are a split site's half calls, each
+# allele assessed alone; ADR-0062), and the ``report_warnings`` code
+# ``compound_haplotype_records`` (sites whose records change different
+# reference bases, each record read on its own; ADR-0062) and
+# ``listed_rsid_unbound`` (listed rsID occurrences in ID columns such as
+# ``rs1;rs2`` that bind to no ALT of their record), ``listed_rsid_unnamed``
+# (listed-ID records left with no rsID) and ``position_found_rsid_dropped``
+# (names found by position and dropped as placed elsewhere). Each annotation
+# carries ``consequence``, its own ALT's gene effect on its own gene's main
+# transcript (MANE Select or the MT transcript, else the gene's MANE Plus
+# Clinical) with that gene's ``other_entries``, or null. ``input.consequence``
+# names the gene map, gives the cache's count of transcripts left out
+# (``dropped_transcripts``) and counts unique finding ALTs (``alleles``,
+# ``with_consequence``, ``no_mane_transcript``, ``hgvs_window``,
+# ``ref_mismatches``, ``mt_not_rcrs``); it is null without the transcript
+# caches (allelix/consequence/report.py). Every annotation
+# also carries ``aggregate_review_status``, ClinVar's review status of the
+# variant's aggregate classification (variant_summary ReviewStatus), from
+# which the HTML panel's stars come; ``review_status`` stays the submission's
+# own review status. Empty on non-ClinVar rows. ``strand_abstentions.gwas``
+# gains ``forward_conflict``: this run's cached odds-raising GWAS rows left
+# out because the kept rows for one variant and trait read as two different
+# forward-strand alleles (apart from the release's ``direction_conflict``).
+# v14 -> v15 (2.7.1, one bump for every 2.7.1 report field):
+# ``input.vcf_quality.split_site_half_calls`` (the alleles given as
 # ``ALT/.`` from split sites whose records agree but are not one exact pair;
 # ``half_calls`` keeps counting standalone half calls only, so the two never
 # overlap) and the ``high_value_unchecked`` reason ``split_site`` (a split
@@ -293,6 +318,15 @@ def _license_attributions(
     return result
 
 
+def _abstain_reasons(source: str) -> tuple[str, ...]:
+    """A source's ``strand_abstentions`` keys; GWAS also counts ``forward_conflict`` (2.8)."""
+    return (
+        (*STRAND_ABSTAIN_REASONS, STRAND_FORWARD_CONFLICT)
+        if source == "gwas"
+        else STRAND_ABSTAIN_REASONS
+    )
+
+
 def render_json(
     result: AnalysisResult,
     *,
@@ -338,6 +372,9 @@ def render_json(
             "probe_classes": dict(result.probe_classes)
             if result.probe_classes is not None
             else None,
+            "consequence": result.consequence_summary.to_dict()
+            if result.consequence_summary is not None
+            else None,
         },
         "annotators": [
             {"name": name, "version": version} for name, version in result.annotators_used
@@ -359,7 +396,7 @@ def render_json(
             ],
         },
         "strand_abstentions": {
-            source: {reason: counts.get(reason, 0) for reason in STRAND_ABSTAIN_REASONS}
+            source: {reason: counts.get(reason, 0) for reason in _abstain_reasons(source)}
             for source, counts in sorted(result.strand_abstentions.items())
         },
         "annotations": [_annotation_dict(a) for a in filtered],
@@ -391,6 +428,8 @@ def render_json(
             "changed": [diff_annotation_to_dict(c) for c in diff.changed],
             "removed": diff.removed,
         }
+        if diff.notes:
+            payload["diff"]["notes"] = diff.notes
 
     atomic_write_text(
         output_path,

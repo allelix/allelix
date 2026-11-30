@@ -32,6 +32,7 @@ _DEFAULT_SOURCES: dict[str, bool] = {
     "snpedia": True,
     "cadd": False,
     "rsid_identity": True,
+    "transcripts": True,
 }
 
 

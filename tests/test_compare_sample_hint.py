@@ -4,8 +4,7 @@
 
 `compare` has no --sample; it has --sample1 and --sample2. Its error for a
 multi-sample VCF named --sample, which `compare` then rejects. The first test
-and its fixtures are reviewer C's (outside review of 2.6.0 RC4, finding
-R4-08), unchanged. Synthetic data only.
+and its fixtures are kept as first written. Synthetic data only.
 """
 
 from __future__ import annotations
@@ -30,7 +29,7 @@ _VCF_TWO = (
 )
 
 
-def test_r08_compare_multisample_error_names_the_compare_option(tmp_path):
+def test_compare_multisample_error_names_the_compare_option(tmp_path):
     one, two = tmp_path / "one.vcf", tmp_path / "two.vcf"
     one.write_text(_VCF_ONE)
     two.write_text(_VCF_TWO)

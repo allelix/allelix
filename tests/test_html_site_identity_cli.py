@@ -1,4 +1,4 @@
-"""Outside reviewer A's lost-frequency case through offline analyze, both builds."""
+"""The lost-frequency case through offline analyze, both builds."""
 
 import contextlib
 import json

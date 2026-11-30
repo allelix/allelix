@@ -218,7 +218,7 @@ The 2.6.1 naming above has no cap. On a real 23andMe v5 file it named
 6,625 sites ahead of the findings, 5,757 of them base calls at vendor
 probes; a `D`/`I`-rich AncestryDNA file named 6,609, most of them `D`/`I`
 calls at rsIDs ClinVar classifies Pathogenic or Likely pathogenic.
-Owner decision: the console and the HTML report name a site only when
+The rule: the console and the HTML report name a site only when
 
 - its rsID is on the high-value list, whatever the reason, a `D`/`I` call
   included; or
@@ -276,7 +276,7 @@ the locus belongs to another variant, so its P/LP gene does not make the
 call named. The text attributes the decision to ClinVar only; it does not
 change how other sources match the call and does not say they ran.
 
-## Amendment 2.7.0 RC2 (2026-11-10): explicit reference calls keep their rsID
+## Amendment 2.7.0 (2026-11-10): explicit reference calls keep their rsID
 
 The 2.7.0 amendment above counts a call whose rsID ClinVar places only
 elsewhere and which carries the exact allele of a row at its position. An

@@ -113,7 +113,7 @@ stored cache changes.
 
 ## Amendment 2.6.0 (2026-10-30): a one-run override for the 90% floor
 
-Supervisor ruling, 2026-10-30.
+Decided 2026-10-30.
 
 **The override.** `allelix db update --allow-clinvar-shrink` lets one run publish a ClinVar build with fewer rows than 90% of the cache it replaces.
 - The fixed floor and the zero-row check still refuse.

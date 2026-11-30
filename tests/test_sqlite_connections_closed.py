@@ -102,7 +102,7 @@ def test_the_unknown_locus_fixture_closes_every_connection(tmp_path, opened, rea
 
 @pytest.mark.parametrize("suffix", ("json", "html"))
 def test_analyze_closes_every_connection(tmp_path, opened, suffix):
-    """Control on the product side: passes on RC1 and must keep passing."""
+    """Control on the product side: passes before the fix and must keep passing."""
     data, path = iyg._fixture(tmp_path)
     # The fixture's own connections are checked in the test above.
     for conn in opened:

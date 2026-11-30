@@ -6,8 +6,8 @@ ADR-0023 (amendment 2026-10-16) and ADR-0039 (2.6.0 amendment): ClinVar's REF
 suppresses a ClinPGx or SNPedia row only where ClinVar places the rsID at the
 call's own position. `reference_at` checked that a row is there, but returned
 the REF of whichever one-base row of the rsID it read first, an insertion
-anchor included. The B-01 tests and their fixtures are reviewer B's (outside
-review of 2.6.0 RC4, finding B-01), unchanged. Synthetic data only.
+anchor included. The tests of that rule and their fixtures are kept as first
+written. Synthetic data only.
 """
 
 from __future__ import annotations
@@ -190,7 +190,7 @@ def _vcf_out(vcf: Path, data: Path) -> list[list[str]]:
     return [line.split("\t") for line in out.read_text().splitlines() if not line.startswith("#")]
 
 
-# ── B-01 ─────────────────────────────────────────────────────────────────
+# ── ClinVar's REF is the row at the call's own locus ─────────────────────
 # ADR-0023 amendment 2026-10-16 / ADR-0039 amendment 2.6.0: the ClinPGx and
 # SNPedia non-finding filter uses ClinVar's REF "only where ClinVar places the
 # rsID at the call's own (chromosome, position)" (CHANGELOG 2.5: "Before, an
@@ -222,14 +222,14 @@ def b01_data(tmp_path: Path) -> Path:
     return data
 
 
-def test_b01_reference_at_gives_the_ref_at_the_calls_own_locus(b01_data):
+def test_reference_at_gives_the_ref_at_the_calls_own_locus(b01_data):
     """ClinVar's REF at 1:1000 is C; the T is the REF of the same rsID at 1:5000."""
     with ClinVarAnnotator(b01_data) as clinvar:
         assert clinvar.reference_at(B01, "GRCh38", ("1", 1000)) == "C"
         assert clinvar.reference_at(B01, "GRCh38", ("1", 5000)) == "T"
 
 
-def test_b01_homozygous_alt_call_keeps_its_clinpgx_and_snpedia_findings(b01_data, tmp_path):
+def test_homozygous_alt_call_keeps_its_clinpgx_and_snpedia_findings(b01_data, tmp_path):
     """C>T 1/1 at 1:1000 is homozygous for the ALT, not homozygous reference."""
     vcf = _vcf(
         tmp_path / "b01.vcf",
@@ -246,7 +246,7 @@ def test_b01_homozygous_alt_call_keeps_its_clinpgx_and_snpedia_findings(b01_data
 B01_INS = "rs900910002"
 
 
-def test_b01_insertion_anchor_ref_does_not_hide_the_snv_finding(tmp_path):
+def test_insertion_anchor_ref_does_not_hide_the_snv_finding(tmp_path):
     """One rsID with an insertion anchored at 1:999 (REF C, one base) and an SNV A>C at 1:1000.
 
     dbSNP rsIDs often cover an SNV and an indel at one site; ClinVar writes the
@@ -284,8 +284,9 @@ def test_b01_insertion_anchor_ref_does_not_hide_the_snv_finding(tmp_path):
     assert ("snpedia", "CC") in found
 
 
-def test_b01_control_single_locus_is_not_suppressed(tmp_path):
-    """The same call with ClinVar holding only the call's own locus is reported (passes on RC4)."""
+def test_control_single_locus_is_not_suppressed(tmp_path):
+    """The same call with ClinVar holding only the call's own locus is reported
+    (passes before the fix too)."""
     data = tmp_path / "data"
     data.mkdir()
     _write_clinvar(data, "GRCh38", [_B01_HERE])

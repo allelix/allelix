@@ -27,7 +27,7 @@ What does NOT belong in ADRs:
 
 ## Amendment 2026-10-30 (2.6.0): released ADRs are append-only, and a test enforces it
 
-Owner order.
+Decided 2026-10-30.
 
 - A released ADR's lines are not changed, moved or deleted.
 - A clarification that keeps the decision is appended at the end of the file as a dated amendment section.

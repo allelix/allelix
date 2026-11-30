@@ -1,4 +1,4 @@
-"""Phase-confirmed complementary split calls follow the owner's exact-pair rule."""
+"""Phase-confirmed complementary split calls follow the exact-pair rule."""
 
 import pytest
 from test_annotation_parity_and_named_disclosures import _vcf

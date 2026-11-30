@@ -35,7 +35,7 @@ reject stale caches without forcing a full re-download.
 # iv:9→iv:10 (2.7): every placement of a VariationID on a build is kept
 # (a pseudo-autosomal variant on X and on Y), each with its own copy of the
 # variant's submissions. An iv:9 cache holds only the first placement.
-CLINVAR_INTERPRETER_VERSION = 10
+CLINVAR_INTERPRETER_VERSION = 11
 # Also bump for a change to how CPIC allele-function data is loaded: a bump
 # makes existing ClinPGx caches not ready, and `allelix db update` rebuilds
 # them, fetching the CPIC table again, so the change reaches them.
@@ -44,3 +44,7 @@ GNOMAD_SCHEMA_VERSION = 1
 ALPHAMISSENSE_SCHEMA_VERSION = 1
 CADD_SCHEMA_VERSION = 1
 RSID_IDENTITY_SCHEMA_VERSION = 1
+
+# sv:1 (2.8): the consequence caller's transcript cache and its reference
+# windows (MANE v1.5 and Ensembl 116's MT genes). A schema change bumps it.
+TRANSCRIPT_SCHEMA_VERSION = 1

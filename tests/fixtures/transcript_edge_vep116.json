@@ -1,0 +1,111 @@
+{
+  "models": {
+    "ENST00000335295.4": {
+      "model": {
+        "transcript": "ENST00000335295.4",
+        "gene_id": "ENSG00000244734.6",
+        "symbol": "HBB",
+        "chrom": "11",
+        "strand": -1,
+        "exons": [
+          {
+            "number": 1,
+            "start": 5226930,
+            "end": 5227071
+          },
+          {
+            "number": 2,
+            "start": 5226577,
+            "end": 5226799
+          },
+          {
+            "number": 3,
+            "start": 5225464,
+            "end": 5225726
+          }
+        ],
+        "cds_start": 5225598,
+        "cds_end": 5227021,
+        "refseq": "NM_000518.5",
+        "hgnc_id": "HGNC:4827",
+        "protein": "ENSP00000333994.3",
+        "mane_status": "MANE_Select",
+        "transcript_set": "MANE v1.5",
+        "biotype": "protein_coding",
+        "codon_table": 1,
+        "flags": [],
+        "selenocysteine": []
+      },
+      "windows": [
+        [
+          5225414,
+          5225776,
+          "TCCCACATTCCCTTTTTAGTAAAATATTCAGAAATAATTTAAATACATCATTGCAATGAAAATAAATGTTTTTTATTAGGCAGAATCCAGATGCTCAAGGCCCTTCATAATATCCCCCAGTTTAGTAGTTGGACTTAGGGAACAAAGGAACCTTTAATAGAAATTGGACAGCAAGAAAGCGAGCTTAGTGATACTTGTGGGCCAGGGCATTAGCCACACCAGCCACCACTTTCTGATAGGCAGCCTGCACTGGTGGGGTGAATTCTTTGCCAAAGTGATGGGCCAGCACACAGACCAGCACGTTGCCCAGGAGCTGTGGGAGGAAGATAAGAGGTATGAACATGATTAGCAAAAGGGCCTAGC"
+        ],
+        [
+          5226527,
+          5226849,
+          "AACCATAGAAAAGAAGGGGAAAGAAAACATCAAGCGTCCCATAGACTCACCCTGAAGTTCTCAGGATCCACGTGCAGCTTGTCACAGTGCAGCTCACTCAGTGTGGCAAAGGTGCCCTTGAGGTTGTCCAGGTGAGCCAGGCCATCACTAAAGGCACCGAGCACTTTCTTGCCATGAGCCTTCACCTTAGGGTTGCCCATAACAGCATCAGGAGTGGACAGATCCCCAAAGGACTCAAAGAACCTCTGGGTCCAAGGGTAGACCACCAGCAGCCTAAGGGTGGGAAAATAGACCAATAGGCAGAGAGAGTCAGTGCCTATCAG"
+        ],
+        [
+          5226880,
+          5227121,
+          "CCCAGTTTCTATTGGTCTCCTTAAACCTGTCTTGTAACCTTGATACCAACCTGCCCAGGGCCTCACCACCAACTTCATCCACGTTCACCTTGCCCCACAGGGCAGTAACGGCAGACTTCTCCTCAGGAGTCAGATGCACCATGGTGTCTGTTTGAGGTTGCTAGTGAACACAGTTGTGTCAGAAGCAAATGTAAGCAATAGATGGCTCTGCCCTGACTTTTATGCCCAGCCCTGGCTCCTGC"
+        ]
+      ]
+    }
+  },
+  "cases": [
+    {
+      "family": "transcript_edge",
+      "label": "five-prime-delins",
+      "chrom": "11",
+      "pos": 5227069,
+      "ref": "TGTAAG",
+      "alt": "TTT",
+      "transcript": "ENST00000335295.4",
+      "expected": {
+        "consequence_terms": [
+          "5_prime_UTR_variant"
+        ],
+        "hgvsc": "",
+        "hgvsp": ""
+      },
+      "vep_hgvsc": "ENST00000335295.4:c.-49C>A"
+    },
+    {
+      "family": "transcript_edge",
+      "label": "three-prime-delins",
+      "chrom": "11",
+      "pos": 5225461,
+      "ref": "TCATTG",
+      "alt": "TGG",
+      "transcript": "ENST00000335295.4",
+      "expected": {
+        "consequence_terms": [
+          "3_prime_UTR_variant"
+        ],
+        "hgvsc": "",
+        "hgvsp": ""
+      },
+      "vep_hgvsc": "ENST00000335295.4:c.*133_*134delinsC"
+    },
+    {
+      "family": "transcript_edge",
+      "label": "five-prime-mnv",
+      "chrom": "11",
+      "pos": 5227071,
+      "ref": "TA",
+      "alt": "GC",
+      "transcript": "ENST00000335295.4",
+      "expected": {
+        "consequence_terms": [
+          "5_prime_UTR_variant"
+        ],
+        "hgvsc": "",
+        "hgvsp": ""
+      },
+      "vep_hgvsc": "ENST00000335295.4:c.-50delinsGC"
+    }
+  ]
+}

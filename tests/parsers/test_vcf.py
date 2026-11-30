@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import gzip
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 
@@ -17,10 +17,7 @@ from allelix.parsers.vcf import (
     format_sample_list,
 )
 
-if TYPE_CHECKING:
-    from pathlib import Path
-
-FIXTURES = "tests/fixtures"
+FIXTURES = str(Path(__file__).resolve().parents[1] / "fixtures")
 MOCK_VCF = f"{FIXTURES}/mock_vcf.vcf"
 MOCK_GVCF = f"{FIXTURES}/mock_gvcf.g.vcf"
 MOCK_MULTISAMPLE = f"{FIXTURES}/mock_multisample.vcf"

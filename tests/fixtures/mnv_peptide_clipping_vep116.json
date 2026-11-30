@@ -1,0 +1,310 @@
+{
+  "provenance": {
+    "release": 116,
+    "reply_sha256": "a5d99667c0fd23c902d20dddc40153a620c952672a52d96f737c97ea4e0078ef",
+    "ids": [
+      "h0",
+      "h1",
+      "h2",
+      "h3",
+      "h4",
+      "h5",
+      "h6",
+      "h7",
+      "h8"
+    ],
+    "reference_model": "stop_codon_vep116.json HBB"
+  },
+  "models": {
+    "ENST00000335295.4": {
+      "model": {
+        "transcript": "ENST00000335295.4",
+        "gene_id": "ENSG00000244734.6",
+        "symbol": "HBB",
+        "chrom": "11",
+        "strand": -1,
+        "exons": [
+          {
+            "number": 1,
+            "start": 5226930,
+            "end": 5227071
+          },
+          {
+            "number": 2,
+            "start": 5226577,
+            "end": 5226799
+          },
+          {
+            "number": 3,
+            "start": 5225464,
+            "end": 5225726
+          }
+        ],
+        "cds_start": 5225598,
+        "cds_end": 5227021,
+        "refseq": "NM_000518.5",
+        "hgnc_id": "HGNC:4827",
+        "protein": "ENSP00000333994.3",
+        "mane_status": "MANE_Select",
+        "transcript_set": "MANE v1.5",
+        "biotype": "protein_coding",
+        "codon_table": 1,
+        "flags": [],
+        "selenocysteine": []
+      },
+      "windows": [
+        [
+          5225414,
+          5225776,
+          "TCCCACATTCCCTTTTTAGTAAAATATTCAGAAATAATTTAAATACATCATTGCAATGAAAATAAATGTTTTTTATTAGGCAGAATCCAGATGCTCAAGGCCCTTCATAATATCCCCCAGTTTAGTAGTTGGACTTAGGGAACAAAGGAACCTTTAATAGAAATTGGACAGCAAGAAAGCGAGCTTAGTGATACTTGTGGGCCAGGGCATTAGCCACACCAGCCACCACTTTCTGATAGGCAGCCTGCACTGGTGGGGTGAATTCTTTGCCAAAGTGATGGGCCAGCACACAGACCAGCACGTTGCCCAGGAGCTGTGGGAGGAAGATAAGAGGTATGAACATGATTAGCAAAAGGGCCTAGC"
+        ],
+        [
+          5226527,
+          5226849,
+          "AACCATAGAAAAGAAGGGGAAAGAAAACATCAAGCGTCCCATAGACTCACCCTGAAGTTCTCAGGATCCACGTGCAGCTTGTCACAGTGCAGCTCACTCAGTGTGGCAAAGGTGCCCTTGAGGTTGTCCAGGTGAGCCAGGCCATCACTAAAGGCACCGAGCACTTTCTTGCCATGAGCCTTCACCTTAGGGTTGCCCATAACAGCATCAGGAGTGGACAGATCCCCAAAGGACTCAAAGAACCTCTGGGTCCAAGGGTAGACCACCAGCAGCCTAAGGGTGGGAAAATAGACCAATAGGCAGAGAGAGTCAGTGCCTATCAG"
+        ],
+        [
+          5226880,
+          5227121,
+          "CCCAGTTTCTATTGGTCTCCTTAAACCTGTCTTGTAACCTTGATACCAACCTGCCCAGGGCCTCACCACCAACTTCATCCACGTTCACCTTGCCCCACAGGGCAGTAACGGCAGACTTCTCCTCAGGAGTCAGATGCACCATGGTGTCTGTTTGAGGTTGCTAGTGAACACAGTTGTGTCAGAAGCAAATGTAAGCAATAGATGGCTCTGCCCTGACTTTTATGCCCAGCCCTGGCTCCTGC"
+        ]
+      ]
+    }
+  },
+  "cases": [
+    {
+      "label": "h0-TCA-ACG",
+      "transcript": "ENST00000335295.4",
+      "chrom": "11",
+      "pos": 5227002,
+      "ref": "TCA",
+      "alt": "ACG",
+      "expected": {
+        "consequence_terms": [
+          "missense_variant"
+        ],
+        "hgvsc": "ENST00000335295.4:c.18_20delinsCGT",
+        "hgvsp": "ENSP00000333994.3:p.Glu7Val"
+      },
+      "recorded": {
+        "impact": "MODERATE",
+        "amino_acids": "PE/PV",
+        "codons": "ccTGAg/ccCGTg",
+        "cdna_start": 68,
+        "cdna_end": 70,
+        "cds_start": 18,
+        "cds_end": 20,
+        "protein_start": 6,
+        "protein_end": 7
+      }
+    },
+    {
+      "label": "h1-TCC-AGG",
+      "transcript": "ENST00000335295.4",
+      "chrom": "11",
+      "pos": 5226999,
+      "ref": "TCC",
+      "alt": "AGG",
+      "expected": {
+        "consequence_terms": [
+          "missense_variant"
+        ],
+        "hgvsc": "ENST00000335295.4:c.21_23delinsCCT",
+        "hgvsp": "ENSP00000333994.3:p.Glu7_Glu8delinsAspLeu"
+      },
+      "recorded": {
+        "impact": "MODERATE",
+        "amino_acids": "EE/DL",
+        "codons": "gaGGAg/gaCCTg",
+        "cdna_start": 71,
+        "cdna_end": 73,
+        "cds_start": 21,
+        "cds_end": 23,
+        "protein_start": 7,
+        "protein_end": 8
+      }
+    },
+    {
+      "label": "h2-CCT-GGA",
+      "transcript": "ENST00000335295.4",
+      "chrom": "11",
+      "pos": 5227000,
+      "ref": "CCT",
+      "alt": "GGA",
+      "expected": {
+        "consequence_terms": [
+          "missense_variant"
+        ],
+        "hgvsc": "ENST00000335295.4:c.20_22delinsTCC",
+        "hgvsp": "ENSP00000333994.3:p.Glu7_Glu8delinsValGln"
+      },
+      "recorded": {
+        "impact": "MODERATE",
+        "amino_acids": "EE/VQ",
+        "codons": "gAGGag/gTCCag",
+        "cdna_start": 70,
+        "cdna_end": 72,
+        "cds_start": 20,
+        "cds_end": 22,
+        "protein_start": 7,
+        "protein_end": 8
+      }
+    },
+    {
+      "label": "h3-CTC-GAG",
+      "transcript": "ENST00000335295.4",
+      "chrom": "11",
+      "pos": 5227001,
+      "ref": "CTC",
+      "alt": "GAG",
+      "expected": {
+        "consequence_terms": [
+          "missense_variant"
+        ],
+        "hgvsc": "ENST00000335295.4:c.19_21inv",
+        "hgvsp": "ENSP00000333994.3:p.Glu7Leu"
+      },
+      "recorded": {
+        "impact": "MODERATE",
+        "amino_acids": "E/L",
+        "codons": "GAG/CTC",
+        "cdna_start": 69,
+        "cdna_end": 71,
+        "cds_start": 19,
+        "cds_end": 21,
+        "protein_start": 7,
+        "protein_end": 7
+      }
+    },
+    {
+      "label": "h4-CAG-GCT",
+      "transcript": "ENST00000335295.4",
+      "chrom": "11",
+      "pos": 5227003,
+      "ref": "CAG",
+      "alt": "GCT",
+      "expected": {
+        "consequence_terms": [
+          "missense_variant"
+        ],
+        "hgvsc": "ENST00000335295.4:c.17_19delinsAGC",
+        "hgvsp": "ENSP00000333994.3:p.Pro6_Glu7delinsGlnGln"
+      },
+      "recorded": {
+        "impact": "MODERATE",
+        "amino_acids": "PE/QQ",
+        "codons": "cCTGag/cAGCag",
+        "cdna_start": 67,
+        "cdna_end": 69,
+        "cds_start": 17,
+        "cds_end": 19,
+        "protein_start": 6,
+        "protein_end": 7
+      }
+    },
+    {
+      "label": "h5-AGG-CTT",
+      "transcript": "ENST00000335295.4",
+      "chrom": "11",
+      "pos": 5227004,
+      "ref": "AGG",
+      "alt": "CTT",
+      "expected": {
+        "consequence_terms": [
+          "missense_variant"
+        ],
+        "hgvsc": "ENST00000335295.4:c.16_18delinsAAG",
+        "hgvsp": "ENSP00000333994.3:p.Pro6Lys"
+      },
+      "recorded": {
+        "impact": "MODERATE",
+        "amino_acids": "P/K",
+        "codons": "CCT/AAG",
+        "cdna_start": 66,
+        "cdna_end": 68,
+        "cds_start": 16,
+        "cds_end": 18,
+        "protein_start": 6,
+        "protein_end": 6
+      }
+    },
+    {
+      "label": "h6-GGA-TTC",
+      "transcript": "ENST00000335295.4",
+      "chrom": "11",
+      "pos": 5227005,
+      "ref": "GGA",
+      "alt": "TTC",
+      "expected": {
+        "consequence_terms": [
+          "missense_variant"
+        ],
+        "hgvsc": "ENST00000335295.4:c.15_17delinsGAA",
+        "hgvsp": "ENSP00000333994.3:p.Pro6Asn"
+      },
+      "recorded": {
+        "impact": "MODERATE",
+        "amino_acids": "TP/TN",
+        "codons": "acTCCt/acGAAt",
+        "cdna_start": 65,
+        "cdna_end": 67,
+        "cds_start": 15,
+        "cds_end": 17,
+        "protein_start": 5,
+        "protein_end": 6
+      }
+    },
+    {
+      "label": "h7-CT-TC",
+      "transcript": "ENST00000335295.4",
+      "chrom": "11",
+      "pos": 5227001,
+      "ref": "CT",
+      "alt": "TC",
+      "expected": {
+        "consequence_terms": [
+          "missense_variant"
+        ],
+        "hgvsc": "ENST00000335295.4:c.20_21delinsGA",
+        "hgvsp": "ENSP00000333994.3:p.Glu7Gly"
+      },
+      "recorded": {
+        "impact": "MODERATE",
+        "amino_acids": "E/G",
+        "codons": "gAG/gGA",
+        "cdna_start": 70,
+        "cdna_end": 71,
+        "cds_start": 20,
+        "cds_end": 21,
+        "protein_start": 7,
+        "protein_end": 7
+      }
+    },
+    {
+      "label": "h8-CA-AC",
+      "transcript": "ENST00000335295.4",
+      "chrom": "11",
+      "pos": 5227003,
+      "ref": "CA",
+      "alt": "AC",
+      "expected": {
+        "consequence_terms": [
+          "stop_gained"
+        ],
+        "hgvsc": "ENST00000335295.4:c.18_19delinsGT",
+        "hgvsp": "ENSP00000333994.3:p.Glu7Ter"
+      },
+      "recorded": {
+        "impact": "HIGH",
+        "amino_acids": "PE/P*",
+        "codons": "ccTGag/ccGTag",
+        "cdna_start": 68,
+        "cdna_end": 69,
+        "cds_start": 18,
+        "cds_end": 19,
+        "protein_start": 6,
+        "protein_end": 7
+      }
+    }
+  ]
+}

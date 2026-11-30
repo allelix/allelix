@@ -37,12 +37,15 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from allelix import __version__
 from allelix.annotators import get_annotator_class
+from allelix.consequence.csq import CsqRecord, is_ours
+from allelix.consequence.csq import header_lines as csq_header_lines
 from allelix.models import report_rank_key
 from allelix.parsers._helpers import normalize_chromosome
 from allelix.parsers.vcf import (
@@ -54,18 +57,21 @@ from allelix.parsers.vcf import (
     is_data_line,
     reference_row_key,
 )
+from allelix.utils import source_id
+from allelix.utils.numbers import readable_int
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
     from pathlib import Path
 
+    from allelix.consequence.csq import RecordCsq
     from allelix.models import Annotation
     from allelix.parsers.vcf import Locus, RowKey
 
 __all__ = ["VCF_LICENSE", "VCF_SCHEMA_VERSION", "VcfWriteInputs", "render_vcf"]
 
 
-VCF_SCHEMA_VERSION = "0.7.0"
+VCF_SCHEMA_VERSION = "0.8.0"
 """Semantic version of the annotated-VCF output contract.
 
 Experimental — INFO field names and structure may change before v3.0.
@@ -93,6 +99,10 @@ and ALT that gave no such call (low GQ, no call, hom-ref) borrows nothing.
 0.7.0: ``##ALLELIX_InputMethod=<ID=...,Description="...">`` says the input's
 genotypes are imputed (``array-imputed``, ``vcf-imputed``), as the JSON
 ``input.method`` does. A measured input has no such line.
+0.8.0: adds ``CSQ`` (VEP-compatible consequences per ALT and MANE transcript,
+``Format:`` in the header) and ``##ALLELIX_CSQ_Transcripts``; per-ALT rsIDs
+are in CSQ ``Existing_variation``. Where the input carries another tool's
+``CSQ``, Allelix's is ``ALLELIX_CSQ``, with the same Format.
 """
 
 VCF_LICENSE = "AGPL-3.0-or-later"
@@ -134,6 +144,19 @@ class VcfWriteInputs:
     # reference call of its own (``reference_carried_calls``): such a record
     # carries none of the site rsID's rebuilt findings.
     reference_split: frozenset[tuple[Locus, str]] = frozenset()
+    # The gene effects of every record with an ALT (2.8): None when the
+    # transcript caches for the build are not ready.
+    csq: RecordCsq | None = None
+    # The rsID that names an ALT, by (record_index, ALT): a split site's
+    # binding ("" where nothing names it), or the rsID found for that ALT.
+    csq_names: dict[tuple[int, str], str] = field(default_factory=dict)
+    # Per (record_index, ALT), the rsIDs ("&"-joined) the identity table rejected
+    # for that record's call, and its ClinVar own rsIDs placed at another locus:
+    # none names the ALT in CSQ, ClinVar's row included.
+    csq_rejected: dict[tuple[int, str], str] = field(default_factory=dict)
+    # The sample column the analysis read (0-based among the samples; None:
+    # not known, -1: a sites-only file). Only its GT decides a record's call.
+    sample_index: int | None = None
 
 
 _logger = logging.getLogger(__name__)
@@ -251,6 +274,15 @@ def _sanitize_info_value(value: str) -> str:
     return value.translate(_INFO_SUBSTITUTIONS)
 
 
+def _pipe_fields(*fields: object) -> str:
+    """Fields joined by ``|``, each sanitized and with its own ``|`` replaced (2.8).
+
+    A ``|`` inside one field (a ClinVar gene list such as ``GENE1|GENE2``)
+    would otherwise read as one more field of the value's declared layout.
+    """
+    return "|".join(_sanitize_info_value(str(field)).replace("|", "_") for field in fields)
+
+
 def _format_number(value: float) -> str:
     """Format a float for VCF using ``%g``.
 
@@ -271,23 +303,23 @@ def _format_primary(ann: Annotation) -> tuple[str, str] | None:
     if source == "clinvar":
         return (
             "clinvar",
-            _sanitize_info_value(f"{ann.significance}|{ann.rsid or '.'}|{ann.gene or '.'}"),
+            _pipe_fields(ann.significance, ann.rsid or ".", ann.gene or "."),
         )
     if source == "gwas":
         pval = "." if ann.p_value is None else _format_number(ann.p_value)
         return (
             "gwas",
-            _sanitize_info_value(f"{ann.trait or '.'}|{pval}|{ann.attribution}"),
+            _pipe_fields(ann.trait or ".", pval, ann.attribution),
         )
     if source == "pharmgkb":
         return (
             "pharmgkb",
-            _sanitize_info_value(f"{ann.gene or '.'}|{ann.significance}"),
+            _pipe_fields(ann.gene or ".", ann.significance),
         )
     if source == "snpedia":
         return (
             "snpedia",
-            _sanitize_info_value(f"{ann.rsid}|{ann.significance}"),
+            _pipe_fields(ann.rsid, ann.significance),
         )
     return None
 
@@ -314,7 +346,7 @@ def _extract_enrichment(anns: Iterable[Annotation]) -> dict[str, str]:
     am_cls = next((a.am_class for a in anns if a.am_class), None)
     if am_score is not None or am_cls:
         score_str = "." if am_score is None else _format_number(am_score)
-        result["alphamissense"] = _sanitize_info_value(f"{am_cls or '.'}|{score_str}")
+        result["alphamissense"] = _pipe_fields(am_cls or ".", score_str)
     cadd = next((a.cadd_phred for a in anns if a.cadd_phred is not None), None)
     if cadd is not None:
         result["cadd"] = _format_number(cadd)
@@ -414,6 +446,7 @@ def _emit_info_declarations(
     include_original_id: bool,
     keep_filtered: bool = False,
     include_clinvar_ref: bool = False,
+    include_source_id: bool = False,
 ) -> list[str]:
     """Emit ``##INFO=<>`` declarations for the sources used in this run.
 
@@ -439,6 +472,8 @@ def _emit_info_declarations(
             f"##INFO=<ID={_ORIGINAL_ID_FIELD},Number=1,Type=String,"
             'Description="Original VCF ID column value before Allelix rsID recovery">'
         )
+    if include_source_id:
+        lines.append(source_id.HEADER)
     if keep_filtered:
         lines.append(
             f"##INFO=<ID={_FILTER_FIELD},Number=1,Type=String,"
@@ -457,8 +492,19 @@ def _declared_contig_id(raw_line: str) -> str | None:
     return contig_id or None
 
 
-def _missing_contig_ids(input_path: Path) -> list[str]:
-    """Return emitted contig IDs absent from the input header.
+def _with_source(info: str, token: str) -> str:
+    """``info`` with the ``ALLELIX_SOURCE_ID`` token last, where there is one."""
+    if not token:
+        return info
+    return token if info in ("", ".") else f"{info};{token}"
+
+
+def _missing_contig_ids(input_path: Path) -> tuple[list[str], str | None]:
+    """Return emitted contig IDs absent from the input header, and the file's source-ID state.
+
+    The state is ``"v1"`` where the header declares ``ALLELIX_SOURCE_ID`` in
+    version v1 only, ``"foreign"`` where it declares it otherwise or a record
+    carries the key undeclared (no value is then written or trusted), else None.
 
     IDs are compared and returned exactly as written in the VCF. The
     parser-normalized chromosome name is appropriate for annotation lookup,
@@ -470,6 +516,8 @@ def _missing_contig_ids(input_path: Path) -> list[str]:
     emitted: list[str] = []
     seen_emitted: set[str] = set()
     body_started = False
+    state: str | None = None
+    carried = False
 
     with _open_vcf(input_path) as fin:
         for raw_line in fin:
@@ -477,6 +525,9 @@ def _missing_contig_ids(input_path: Path) -> list[str]:
                 declared_id = _declared_contig_id(raw_line)
                 if declared_id is not None:
                     declared.add(declared_id)
+                if raw_line.startswith(f"##INFO=<ID={source_id.FIELD},"):
+                    v1 = source_id.is_v1(raw_line)
+                    state = "v1" if v1 and state != "foreign" else "foreign"
                 if raw_line.startswith("#CHROM"):
                     body_started = True
                 continue
@@ -486,8 +537,55 @@ def _missing_contig_ids(input_path: Path) -> list[str]:
             if contig_id and contig_id not in seen_emitted:
                 emitted.append(contig_id)
                 seen_emitted.add(contig_id)
+            if not carried and source_id.FIELD in raw_line:
+                cols = raw_line.split("\t", 8)
+                carried = len(cols) > 7 and source_id.find(cols[7]) is not None
 
-    return [contig_id for contig_id in emitted if contig_id not in declared]
+    if carried and state is None:
+        state = "foreign"
+    return [contig_id for contig_id in emitted if contig_id not in declared], state
+
+
+def _restores_a_source_id(
+    input_path: Path,
+    sample_index: int | None,
+    record_names: Mapping[tuple[int, str], str],
+    keep_filtered: bool,
+) -> bool:
+    """Whether a record's ``ALLELIX_SOURCE_ID`` gives its input ID back (``_restored_source_id``).
+
+    Read before the header is written, record by record as the writer numbers
+    them, for the ``ALLELIX_ORIGINAL_ID`` declaration.
+    """
+    record_index = -1
+    body = False
+    with _open_vcf(input_path) as fin:
+        for raw_line in fin:
+            if not body:
+                # the writer passes a data line before #CHROM through, unnumbered
+                body = raw_line.startswith("#CHROM")
+                continue
+            line = raw_line.rstrip("\n").rstrip("\r")
+            if not is_data_line(line):
+                continue
+            record_index += 1
+            if source_id.FIELD not in line:
+                continue
+            cols = line.split("\t")
+            if len(cols) < 8:
+                continue
+            found = source_id.find(cols[7])
+            if found is None:
+                continue
+            if cols[6].strip() not in _UNFILTERED and not keep_filtered:
+                continue
+            alts = [] if cols[4] in ("", ".") else cols[4].split(",")
+            restored = _restored_source_id(
+                found, cols[2], alts, cols[8:], sample_index, record_index, record_names
+            )
+            if restored is not None:
+                return True
+    return False
 
 
 def _sources_used(
@@ -556,6 +654,10 @@ def render_vcf(
     reference_records: frozenset[int] | None = None,
     replace_existing: bool = True,
     reference_split: frozenset[tuple[Locus, str]] = frozenset(),
+    csq: RecordCsq | None = None,
+    csq_names: Mapping[tuple[int, str], str] | None = None,
+    sample_index: int | None = None,
+    csq_rejected: Mapping[tuple[int, str], str] | None = None,
 ) -> int:
     """Write an annotated VCF from ``input_path`` to ``output_path``.
 
@@ -606,6 +708,14 @@ def render_vcf(
     ``record_rows``) or an explicit reference record in ``reference_rows``;
     never in an ALT slot.
 
+    With ``csq`` (2.8), every record with an ALT gets the gene effects of
+    each ALT in VEP's ``CSQ`` form, whatever its genotype or FILTER, as VEP
+    writes them. An earlier Allelix run's ``CSQ`` is replaced; a ``CSQ`` of
+    another tool in the input is kept exactly, and ours is then written as
+    ``ALLELIX_CSQ`` with the same Format. ``csq_names`` gives the rsID that
+    names an ALT, by ``(record_index, ALT)``; otherwise a one-ALT record's
+    rsID names it, and an ALT of a record with several is unnamed.
+
     Returns the number of data lines stamped with at least one Allelix
     INFO field (either an annotation source or ``ALLELIX_ORIGINAL_ID``).
     """
@@ -634,22 +744,68 @@ def render_vcf(
         for anns in annotations_by_key.values()
         for a in anns
     )
-    missing_contig_ids = _missing_contig_ids(input_path)
+    # Every existing ALLELIX_SOURCE_ID is copied byte for byte. Where the file's
+    # key is another's (``"foreign"``) its declaration is kept and no value is
+    # written; else ours is declared where the input does or an ID is rewritten.
+    missing_contig_ids, source_state = _missing_contig_ids(input_path)
+    if source_state == "v1" and not include_original_id:
+        # a restored input ID keeps the display ID it replaces: declared when one is
+        include_original_id = _restores_a_source_id(
+            input_path, sample_index, csq_names or {}, keep_filtered
+        )
+    ours_declared, foreign_csq = _csq_declarations(input_path)
+    csq_key = "ALLELIX_CSQ" if foreign_csq else "CSQ"
+    csq_names = csq_names or {}
+    csq_rejected = csq_rejected or {}
 
     stamped = 0
     header_written = False
     reference_rows = reference_rows or {}
     record_index = -1
+    # Stamped data lines waiting for their CSQ, which is looked up a batch at a time.
+    pending: list[tuple[str, str, bool, int]] = []
+    last_locus: list[str] = []
+    # Where the ``##ALLELIX_CSQ_STATS`` line starts in the output.
+    stats_at: int | None = None
 
     with staged_output(output_path) as staged:
         with (
             _open_vcf(input_path) as fin,
             staged.open_text(encoding="utf-8", newline="\n") as fout,
         ):
+
+            def flush() -> int:
+                """Write the pending lines, with CSQ when asked; the number stamped."""
+                if not pending:
+                    return 0
+                lines = [line for _, line, _, _ in pending]
+                if csq is not None:
+                    # Read from the record as written: a recovered rsID in the
+                    # stamped ID column names only the ALT it was found for.
+                    records = [
+                        _csq_record(raw, index, csq_names, csq_rejected)
+                        for raw, line, _, index in pending
+                    ]
+                    wanted = [(i, r) for i, r in enumerate(records) if r is not None]
+                    values = csq.values([r for _, r in wanted])
+                    for (i, _), value in zip(wanted, values, strict=True):
+                        if value:
+                            lines[i] = _with_info_token(lines[i], f"{csq_key}={value}")
+                fout.writelines(lines)
+                count = sum(row_stamped for _, _, row_stamped, _ in pending)
+                pending.clear()
+                return count
+
             for raw_line in fin:
                 if not header_written and raw_line.startswith("##"):
                     # Drop what an earlier Allelix run wrote; it is re-emitted fresh.
-                    if not raw_line.startswith(("##INFO=<ID=ALLELIX_", "##ALLELIX_")):
+                    if (
+                        not raw_line.startswith(("##INFO=<ID=ALLELIX_", "##ALLELIX_"))
+                        and not is_ours(raw_line, "CSQ")
+                    ) or (
+                        source_state == "foreign"
+                        and raw_line.startswith(f"##INFO=<ID={source_id.FIELD},")
+                    ):
                         fout.write(raw_line)
                     continue
                 if not header_written and raw_line.startswith("#CHROM"):
@@ -660,6 +816,8 @@ def render_vcf(
                         include_original_id=include_original_id,
                         keep_filtered=keep_filtered,
                         include_clinvar_ref=include_clinvar_ref,
+                        include_source_id=source_state == "v1"
+                        or (source_state is None and include_original_id),
                     ):
                         fout.write(h + "\n")
                     for h in _emit_provenance_lines(
@@ -671,6 +829,13 @@ def render_vcf(
                         input_method=input_method,
                     ):
                         fout.write(h + "\n")
+                    if csq is not None:
+                        for h in csq_header_lines(csq_key, build, __version__):
+                            fout.write(h + "\n")
+                        # The counts are known only at the end: a fixed-width line
+                        # now, written over in place once every record is read.
+                        stats_at = fout.tell()
+                        fout.write(csq.stats.header_line(_STATS_WIDTH) + "\n")
                     fout.write(raw_line)
                     header_written = True
                     continue
@@ -680,15 +845,18 @@ def render_vcf(
                     fout.write(raw_line)
                     continue
                 if not is_data_line(raw_line.rstrip("\n").rstrip("\r")):
+                    stamped += flush()
                     fout.write(raw_line)
                     continue
                 record_index += 1
                 if not raw_line.strip():
+                    stamped += flush()
                     fout.write(raw_line)
                     continue
 
                 new_line, row_stamped = _stamp_data_line(
                     raw_line,
+                    sample_index=sample_index,
                     sources_used=sources_used,
                     annotations_by_key=annotations_by_key,
                     recovered_rsids=recovered_rsids,
@@ -699,10 +867,23 @@ def render_vcf(
                     record_recovered=record_recovered,
                     reference_records=reference_records,
                     reference_split=reference_split,
+                    strip_csq=ours_declared,
+                    source_state=source_state,
+                    record_names=csq_names,
                 )
-                fout.write(new_line)
-                if row_stamped:
-                    stamped += 1
+                # A batch ends only between positions, so the records at one
+                # position are named together.
+                locus = raw_line.split("\t", 2)[:2]
+                if len(pending) >= _CSQ_BATCH and locus != last_locus:
+                    stamped += flush()
+                pending.append((raw_line, new_line, row_stamped, record_index))
+                last_locus = locus
+            stamped += flush()
+            if csq is not None and stats_at is not None:
+                end = fout.tell()
+                fout.seek(stats_at)
+                fout.write(csq.stats.header_line(_STATS_WIDTH) + "\n")
+                fout.seek(end)
 
         # A name created while this was written is another program's: it is
         # never replaced (2.7.0). With ``replace_existing`` False (--vcf-out),
@@ -710,6 +891,35 @@ def render_vcf(
         staged.publish(replace_new=False, replace_existing=replace_existing)
 
     return stamped
+
+
+def _called_real_alts(alts: list[str], tail: list[str], sample_index: int | None) -> set[int]:
+    """The 1-based indices of the record's real ALTs (not symbolic, not ``*``) its call names.
+
+    The call is the analysed sample's GT (``sample_index``; every sample
+    where it is not known). Each index is read as the parser reads it: one
+    Python cannot convert (``²``, or longer than its digit limit) names no
+    allele, so it never raises.
+    """
+    if len(tail) < 2 or sample_index == -1:
+        return set()
+    fields = tail[0].split(":")
+    if "GT" not in fields:
+        return set()
+    at = fields.index("GT")
+    columns = tail[1:] if sample_index is None else tail[1 + sample_index : 2 + sample_index]
+    out: set[int] = set()
+    for sample in columns:
+        values = sample.split(":")
+        if at >= len(values):
+            continue
+        for allele in re.split(r"[/|]", values[at]):
+            index = readable_int(allele) if allele.isdigit() else None
+            if index is not None and 0 < index <= len(alts):
+                alt = alts[index - 1]
+                if not _is_symbolic(alt) and alt != "*":
+                    out.add(index)
+    return out
 
 
 def _stamp_data_line(
@@ -725,8 +935,17 @@ def _stamp_data_line(
     record_recovered: Mapping[int, str] | None = None,
     reference_records: frozenset[int] | None = None,
     reference_split: frozenset[tuple[Locus, str]] = frozenset(),
+    strip_csq: bool = False,
+    sample_index: int | None = None,
+    source_state: str | None = None,
+    record_names: Mapping[tuple[int, str], str] | None = None,
 ) -> tuple[str, bool]:
     """Rewrite one VCF data line with Allelix INFO fields.
+
+    ``strip_csq``: the input's ``CSQ`` is an earlier Allelix run's, so its
+    tokens are dropped with the ``ALLELIX_*`` ones. ``record_names``: each
+    (record index, ALT)'s current name, for a record read from
+    ``ALLELIX_SOURCE_ID``.
 
     Returns ``(new_line_with_trailing_newline, was_stamped)``. Malformed
     rows (< 8 columns or non-integer POS) pass through unchanged and
@@ -743,14 +962,24 @@ def _stamp_data_line(
         pos = int(pos_s)
     except ValueError:
         return raw_line, False
+    # An existing ALLELIX_SOURCE_ID, readable or not, is kept byte for byte, last.
+    found = source_id.find(info)
+    kept_source = (
+        ""
+        if found is None
+        else next(token for token in info.split(";") if token.partition("=")[0] == source_id.FIELD)
+    )
     # Drop earlier Allelix tokens; other tokens keep their exact text.
     info = (
         ";".join(
-            token for token in info.split(";") if not token.split("=", 1)[0].startswith("ALLELIX_")
+            token
+            for token in info.split(";")
+            if not token.split("=", 1)[0].startswith("ALLELIX_")
+            and not (strip_csq and token.split("=", 1)[0] == "CSQ")
         )
         or "."
     )
-    cols[7] = info
+    cols[7] = _with_source(info, kept_source)
     cleaned_line = "\t".join(cols) + "\n"
     caller_rejected = filt.strip() not in _UNFILTERED
     if caller_rejected and not keep_filtered:
@@ -844,13 +1073,31 @@ def _stamp_data_line(
     if record_rows is not None and record_index in (record_recovered or {}):
         recovered = (record_recovered or {})[record_index]
         original_id = id_col
+    if "," in alt_col and len(_called_real_alts(alts, tail, sample_index)) != 1:
+        # The call's rsID goes into the ID column of a record with exactly one
+        # called real ALT, the others uncalled, symbolic (``<NON_REF>``,
+        # ``<*>``) or ``*``, as a gVCF writes a variant. A record calling
+        # several real ALTs keeps its ID as written: their per-ALT names are
+        # in CSQ and ALLELIX_CLINVAR.
+        recovered = original_id = None
 
+    # the input ID came from ALLELIX_SOURCE_ID: the ID column is the current
+    # result, the current name where there is one (recovered, or the display
+    # ID where it is a called ALT's name now), else that ID, and the display
+    # ID it replaces is kept as ALLELIX_ORIGINAL_ID
+    restored = (
+        _restored_source_id(found, id_col, alts, tail, sample_index, record_index, record_names)
+        if recovered is None and found is not None and source_state == "v1"
+        else None
+    )
+    if restored is not None:
+        original_id = id_col
     allelix_info = _build_info_field(per_source)
     if reference_value:
         ref_frag = f"{_CLINVAR_REF_FIELD}={reference_value}"
         allelix_info = f"{allelix_info};{ref_frag}" if allelix_info else ref_frag
         row_stamped = True
-    if recovered is not None and original_id is not None:
+    if (recovered is not None or restored is not None) and original_id is not None:
         orig_frag = f"{_ORIGINAL_ID_FIELD}={_sanitize_info_value(original_id)}"
         allelix_info = f"{allelix_info};{orig_frag}" if allelix_info else orig_frag
     if allelix_info and caller_rejected:
@@ -860,8 +1107,52 @@ def _stamp_data_line(
         info = allelix_info if info in ("", ".") else f"{info};{allelix_info}"
 
     new_id = recovered if recovered is not None else id_col
+    if restored is not None:
+        new_id = restored
+    if not kept_source and new_id != id_col and source_state != "foreign":
+        # The record's ID column as its input wrote it, for every later pass.
+        kept_source = f"{source_id.FIELD}={source_id.encode(id_col)}"
+    info = _with_source(info, kept_source)
     new_cols = [chrom, pos_s, new_id, ref, alt_col, qual, filt, info, *tail]
-    return "\t".join(new_cols) + "\n", row_stamped or recovered is not None
+    return "\t".join(new_cols) + "\n", (
+        row_stamped or recovered is not None or restored is not None
+    )
+
+
+def _restored_source_id(
+    found: str,
+    id_col: str,
+    alts: list[str],
+    tail: list[str],
+    sample_index: int | None,
+    record_index: int,
+    record_names: Mapping[tuple[int, str], str] | None,
+) -> str | None:
+    """The input ID a record's ``ALLELIX_SOURCE_ID`` gives back to its ID column, else None.
+
+    The display ID stays where it is the current name of one of the record's
+    called real ALTs (all of them, where none is called), and where no current
+    name is known for any of them (no names were passed for the record: its
+    naming is unknown, not empty); otherwise, where it differs from the
+    decoded input ID, that ID is written back.
+    """
+    decoded = source_id.decode(found)
+    if decoded is None or decoded == id_col:
+        return None
+    called = _called_real_alts(alts, tail, sample_index)
+    real = [
+        a
+        for i, a in enumerate(alts, 1)
+        if (i in called or not called) and not _is_symbolic(a) and a != "*"
+    ]
+    known = [
+        record_names[(record_index, a.upper())]
+        for a in real
+        if record_names is not None and (record_index, a.upper()) in record_names
+    ]
+    if not known:
+        return None
+    return None if id_col in known else decoded
 
 
 def _split_off(
@@ -944,3 +1235,92 @@ def _reference_value(
         if primary is not None:
             return primary[1]
     return ""
+
+
+# Records looked up together for their CSQ (one query per source per batch).
+_CSQ_BATCH = 2000
+# Digits of each ``##ALLELIX_CSQ_STATS`` count: the line keeps one width, so it
+# is written over in place.
+_STATS_WIDTH = 12
+
+
+def _csq_declarations(input_path: Path) -> tuple[bool, bool]:
+    """Whether the input's ``CSQ`` is an earlier Allelix run's, and whether it is another tool's.
+
+    A ``CSQ`` is Allelix's only where the header declares it so. One the header
+    does not declare at all, but that a data line's INFO carries, is another
+    tool's: Allelix then writes its own as ``ALLELIX_CSQ`` and keeps that one
+    exactly, as for a declared one. The data lines are read only when the
+    header declares no ``CSQ``, and only until the first one that carries it.
+    """
+    ours = foreign = False
+    with _open_vcf(input_path) as fin:
+        for raw_line in fin:
+            if raw_line.startswith("##"):
+                if raw_line.startswith("##INFO=<ID=CSQ,"):
+                    if is_ours(raw_line, "CSQ"):
+                        ours = True
+                    else:
+                        foreign = True
+                continue
+            if ours or foreign:
+                break
+            if raw_line.startswith("#") or "CSQ=" not in raw_line:
+                continue
+            cols = raw_line.split("\t", 8)
+            if len(cols) > 7 and any(t.startswith("CSQ=") for t in cols[7].split(";")):
+                foreign = True
+                break
+    return ours, foreign
+
+
+def _with_info_token(line: str, token: str) -> str:
+    """``line`` with ``token`` added at the end of its INFO column."""
+    body = line.rstrip("\n").rstrip("\r")
+    cols = body.split("\t")
+    if len(cols) < 8:
+        return line
+    cols[7] = token if cols[7] in ("", ".") else f"{cols[7]};{token}"
+    return "\t".join(cols) + "\n"
+
+
+def _csq_record(
+    line: str,
+    record_index: int,
+    names: Mapping[tuple[int, str], str],
+    rejected: Mapping[tuple[int, str], str] | None = None,
+) -> CsqRecord | None:
+    """A data line, as written, as the CSQ writer reads it; None for a malformed or ALT-less one.
+
+    An ALT is named by the analysis's binding for it (``names``), else by
+    the record's one written rsID, else (None) by ClinVar's row for it; the
+    CSQ writer then applies ClinVar's own rule (a name ClinVar holds at the
+    locus yields to ClinVar's rsID for the ALT). None of that depends on the
+    call: CSQ describes the ALT, as VEP does.
+    """
+    cols = line.rstrip("\n").rstrip("\r").split("\t")
+    if len(cols) < 8:
+        return None
+    chrom, pos_s, id_col, ref, alt_col = cols[:5]
+    try:
+        pos = int(pos_s)
+    except ValueError:
+        return None
+    alts = tuple(alt_col.split(",")) if alt_col not in ("", ".") else ()
+    if not alts:
+        return None
+    # An ALT the analysis named takes that name; any other (an uncalled or
+    # filtered record's) is named by the CSQ writer through the same chain.
+    alt_names = tuple(names.get((record_index, alt.upper())) for alt in alts)
+    rejected = rejected or {}
+    return CsqRecord(
+        normalize_chromosome(chrom),
+        pos,
+        ref,
+        alts,
+        alt_names,
+        raw_chrom=chrom,
+        id_column=id_col,
+        rejected=tuple(rejected.get((record_index, alt.upper()), "") for alt in alts),
+        index=record_index,
+    )

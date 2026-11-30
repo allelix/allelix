@@ -1,0 +1,511 @@
+{
+ "named": [
+  {
+   "alt": "TGT",
+   "pos": 14355,
+   "ref": "T",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Lys107ThrfsTer11"
+  },
+  {
+   "alt": "TGT",
+   "pos": 14503,
+   "ref": "T",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Ile58GlnfsTer4"
+  },
+  {
+   "alt": "AGA",
+   "pos": 14516,
+   "ref": "A",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Leu53PhefsTer2"
+  },
+  {
+   "alt": "TGT",
+   "pos": 14541,
+   "ref": "T",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Asn45ThrfsTer10"
+  },
+  {
+   "alt": "GAG",
+   "pos": 14160,
+   "ref": "G",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Arg172LeufsTer?"
+  },
+  {
+   "alt": "ACA",
+   "pos": 14636,
+   "ref": "A",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Met14Ter"
+  },
+  {
+   "alt": "ATA",
+   "pos": 14330,
+   "ref": "A",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Val116TrpfsTer2"
+  },
+  {
+   "alt": "CGC",
+   "pos": 14520,
+   "ref": "C",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Gly52AlafsTer3"
+  },
+  {
+   "alt": "GAG",
+   "pos": 14607,
+   "ref": "G",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Pro23LeufsTer9"
+  },
+  {
+   "alt": "ACA",
+   "pos": 14537,
+   "ref": "A",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Phe46LeufsTer9"
+  },
+  {
+   "alt": "ACA",
+   "pos": 14397,
+   "ref": "A",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Leu93CysfsTer2"
+  },
+  {
+   "alt": "GCG",
+   "pos": 14615,
+   "ref": "G",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Ser21LeufsTer11"
+  },
+  {
+   "alt": "CTG",
+   "pos": 7267,
+   "ref": "C",
+   "symbol": "MT-CO1",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361624.2",
+   "vep_hgvsp": "ENSP00000354499.2:p.Gly457Ter"
+  },
+  {
+   "alt": "AAT",
+   "pos": 6791,
+   "ref": "A",
+   "symbol": "MT-CO1",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361624.2",
+   "vep_hgvsp": "ENSP00000354499.2:p.Asp298Ter"
+  },
+  {
+   "alt": "CAT",
+   "pos": 6191,
+   "ref": "C",
+   "symbol": "MT-CO1",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361624.2",
+   "vep_hgvsp": "ENSP00000354499.2:p.Asn98Ter"
+  },
+  {
+   "alt": "ATC",
+   "pos": 7168,
+   "ref": "A",
+   "symbol": "MT-CO1",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361624.2",
+   "vep_hgvsp": "ENSP00000354499.2:p.Thr424Ter"
+  },
+  {
+   "alt": "AAT",
+   "pos": 7352,
+   "ref": "A",
+   "symbol": "MT-CO1",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361624.2",
+   "vep_hgvsp": "ENSP00000354499.2:p.Val485Ter"
+  },
+  {
+   "alt": "TTG",
+   "pos": 6673,
+   "ref": "T",
+   "symbol": "MT-CO1",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361624.2",
+   "vep_hgvsp": "ENSP00000354499.2:p.Thr259Ter"
+  },
+  {
+   "alt": "AAT",
+   "pos": 7304,
+   "ref": "A",
+   "symbol": "MT-CO1",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361624.2",
+   "vep_hgvsp": "ENSP00000354499.2:p.Ile469Ter"
+  },
+  {
+   "alt": "AAT",
+   "pos": 6095,
+   "ref": "A",
+   "symbol": "MT-CO1",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361624.2",
+   "vep_hgvsp": "ENSP00000354499.2:p.Ile66Ter"
+  },
+  {
+   "alt": "CAT",
+   "pos": 6200,
+   "ref": "C",
+   "symbol": "MT-CO1",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361624.2",
+   "vep_hgvsp": "ENSP00000354499.2:p.Ser101Ter"
+  },
+  {
+   "alt": "AAT",
+   "pos": 6158,
+   "ref": "A",
+   "symbol": "MT-CO1",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361624.2",
+   "vep_hgvsp": "ENSP00000354499.2:p.Ile87Ter"
+  },
+  {
+   "alt": "TTG",
+   "pos": 7021,
+   "ref": "T",
+   "symbol": "MT-CO1",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361624.2",
+   "vep_hgvsp": "ENSP00000354499.2:p.Ala375Ter"
+  }
+ ],
+ "replies_sha256": {
+  "r0000.json.gz": "0a58380d5f428fc9f7beb6035d758848d7326f7e16b223a70e791d25a7804bab"
+ },
+ "source": "VEP 116 REST (release 116), stored replies, sha256 per file",
+ "start_kept_by_the_code": [
+  {
+   "alt": "ATG",
+   "pos": 5904,
+   "ref": "A",
+   "symbol": "MT-CO1",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361624.2",
+   "vep_hgvsp": "ENSP00000354499.2:p.Phe2?",
+   "vep_terms": [
+    "frameshift_variant",
+    "start_lost"
+   ]
+  }
+ ],
+ "unnamed": [
+  {
+   "alt": "GAG",
+   "pos": 14162,
+   "ref": "G",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Arg172ProfsTer?"
+  },
+  {
+   "alt": "ACA",
+   "pos": 14176,
+   "ref": "A",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Ile168GlufsTer?"
+  },
+  {
+   "alt": "TAT",
+   "pos": 14301,
+   "ref": "T",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Tyr127PhefsTer?"
+  },
+  {
+   "alt": "ACA",
+   "pos": 14314,
+   "ref": "A",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Gly122GlufsTer5"
+  },
+  {
+   "alt": "CAC",
+   "pos": 14331,
+   "ref": "C",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Asn117Ter"
+  },
+  {
+   "alt": "CAC",
+   "pos": 14337,
+   "ref": "C",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Val115LeufsTer3"
+  },
+  {
+   "alt": "CAC",
+   "pos": 14340,
+   "ref": "C",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Val114TrpfsTer4"
+  },
+  {
+   "alt": "ATA",
+   "pos": 14349,
+   "ref": "A",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Asp110Ter"
+  },
+  {
+   "alt": "CTC",
+   "pos": 14352,
+   "ref": "C",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Tyr109AspfsTer9"
+  },
+  {
+   "alt": "CAC",
+   "pos": 14394,
+   "ref": "C",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Gly95ValfsTer3"
+  },
+  {
+   "alt": "ACA",
+   "pos": 14401,
+   "ref": "A",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Leu93ValfsTer2"
+  },
+  {
+   "alt": "ATA",
+   "pos": 14499,
+   "ref": "A",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Leu60TyrfsTer2"
+  },
+  {
+   "alt": "TAT",
+   "pos": 14514,
+   "ref": "T",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Val55MetfsTer4"
+  },
+  {
+   "alt": "CTC",
+   "pos": 14531,
+   "ref": "C",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Tyr50ValfsTer5"
+  },
+  {
+   "alt": "ATA",
+   "pos": 14595,
+   "ref": "A",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Gly28Ter"
+  },
+  {
+   "alt": "GAG",
+   "pos": 14603,
+   "ref": "G",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Ile26LeufsTer6"
+  },
+  {
+   "alt": "AGA",
+   "pos": 14613,
+   "ref": "A",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Lys22SerfsTer10"
+  },
+  {
+   "alt": "AGA",
+   "pos": 14616,
+   "ref": "A",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Lys22LeufsTer10"
+  },
+  {
+   "alt": "CAC",
+   "pos": 14625,
+   "ref": "C",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Gly18ValfsTer14"
+  },
+  {
+   "alt": "CAC",
+   "pos": 14646,
+   "ref": "C",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Gly11ValfsTer3"
+  },
+  {
+   "alt": "CAC",
+   "pos": 14648,
+   "ref": "C",
+   "symbol": "MT-ND6",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Gly11ValfsTer3"
+  }
+ ]
+}

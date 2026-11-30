@@ -21,7 +21,7 @@ from allelix.reports.vcf import render_vcf
 @pytest.mark.parametrize("batch", [1, 5000])
 @pytest.mark.parametrize("reverse", [False, True])
 @pytest.mark.parametrize("identity_mode", ["absent-named", "present-named", "present-unnamed"])
-@pytest.mark.parametrize("second_ref", ["G", "C", "GA"])
+@pytest.mark.parametrize("second_ref", ["G", "C", "GA", "CA"])
 def test_writer_key_follows_the_originating_record(
     tmp_path, monkeypatch, build, batch, reverse, identity_mode, second_ref
 ):
@@ -58,11 +58,21 @@ def test_writer_key_follows_the_originating_record(
         build_override=build,
         collect_vcf_write_inputs=True,
     )
-    # Establish actual source findings before checking the writer boundary.
-    # O4 keeps the slash for a deletion record, even when its called ALT is one base.
-    hom_label = "A/A" if second_ref == "GA" else "AA"
-    assert sorted(a.genotype_match for a in result.annotations) == [hom_label, "AG"]
-    assert sorted(a.record_index for a in result.annotations) == [0, 1]
+    # GA's deletion and G's SNV change the same base (GA>A deletes the G at
+    # POS): with the homozygote that is three ALT copies, a split site whose
+    # records contradict each other, so neither record is read.
+    withheld = second_ref == "GA"
+    split_counts = [w.count for w in result.report_warnings if w.code == "split_site_calls"]
+    if withheld:
+        assert result.annotations == []
+        assert split_counts == [2]
+    else:
+        # Establish actual source findings before checking the writer boundary.
+        # O4 keeps the slash for a deletion record, even when its called ALT is one base.
+        hom_label = "A/A" if len(second_ref) > 1 else "AA"
+        assert sorted(a.genotype_match for a in result.annotations) == [hom_label, "AG"]
+        assert sorted(a.record_index for a in result.annotations) == [0, 1]
+        assert split_counts == []
     assert not any(w.code == "identity_locus_conflict" for w in result.report_warnings)
     wi = result.vcf_write_inputs
     assert wi is not None
@@ -82,8 +92,13 @@ def test_writer_key_follows_the_originating_record(
     assert len(lines) == 2
     for cols, (ref, gt, significance) in zip(lines, records, strict=True):
         assert (cols[3], cols[4], cols[9]) == (ref, "A", gt)
-        assert cols[2] == RS
         info = dict(token.split("=", 1) for token in cols[7].split(";") if "=" in token)
+        if withheld:
+            # Written as read: no finding, and an unnamed record is not named.
+            assert cols[2] == rsid
+            assert "ALLELIX_SNPEDIA" not in info
+            continue
+        assert cols[2] == RS
         assert info.get("ALLELIX_SNPEDIA") == f"{RS}|{significance}", (
             "a finding must not be lost under another record's REF/ALT key"
         )

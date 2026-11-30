@@ -1,6 +1,6 @@
 """extract says a contradicting split site is present but withheld (2.7.1).
 
-Reviewer A's A-04a: analyze withholds a site whose records contradict each
+Analyze withholds a site whose records contradict each
 other and names it; extract printed "not in file" for the rsID those records
 name. It now shows the site as a no-call, with a note that its records
 contradict each other, on the sequential and the indexed path. It is never

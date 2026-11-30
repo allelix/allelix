@@ -15,9 +15,11 @@ from allelix.annotators.clinvar import CLINVAR_SUPPORTED_BUILDS, ClinVarAnnotato
 from allelix.annotators.gnomad import GnomadAnnotator
 from allelix.annotators.gwas import GWASCatalogAnnotator
 from allelix.annotators.pharmgkb import PharmGKBAnnotator
+from allelix.annotators.rare_alleles import RareThirdAlleles
 from allelix.annotators.reference_fallback import ReferenceCarriedFallback
 from allelix.annotators.rsid_identity import RsidIdentityAnnotator
 from allelix.annotators.snpedia import SNPediaAnnotator
+from allelix.annotators.transcripts import TranscriptAnnotator
 
 if TYPE_CHECKING:
     from collections.abc import Collection
@@ -143,6 +145,8 @@ def get_annotators(
         data_dir,
         filter_traits=gwas_filter_traits,
         forward_site_provider=identity.forward_sites,
+        # GWAS only: gnomAD-rare third ALTs are set aside for its strand reading.
+        rare_allele_provider=RareThirdAlleles(identity, gnomad_ref),
     )
     snpedia = SNPediaAnnotator(
         data_dir,
@@ -153,7 +157,18 @@ def get_annotators(
     )
     alphamissense = AlphaMissenseAnnotator(data_dir)
     cadd = CaddAnnotator(data_dir, full_mode=cadd_full)
-    return [clinvar, pharmgkb, gwas, snpedia, gnomad, alphamissense, cadd, rsid_identity]
+    transcripts = TranscriptAnnotator(data_dir)
+    return [
+        clinvar,
+        pharmgkb,
+        gwas,
+        snpedia,
+        gnomad,
+        alphamissense,
+        cadd,
+        rsid_identity,
+        transcripts,
+    ]
 
 
 _ANNOTATOR_CLASS_LIST: list[type[Annotator]] = [
@@ -165,6 +180,7 @@ _ANNOTATOR_CLASS_LIST: list[type[Annotator]] = [
     AlphaMissenseAnnotator,
     CaddAnnotator,
     RsidIdentityAnnotator,
+    TranscriptAnnotator,
 ]
 _ANNOTATOR_CLASSES: dict[str, type[Annotator]] = {cls.name: cls for cls in _ANNOTATOR_CLASS_LIST}
 

@@ -129,7 +129,8 @@ def test_merged_record_control_is_unchanged(tmp_path, monkeypatch, build, indexe
 
 @pytest.mark.parametrize("build", ["GRCh37", "GRCh38"])
 @pytest.mark.parametrize("indexed", [False, True])
-def test_distinct_rsids_do_not_make_a_full_pair(tmp_path, monkeypatch, build, indexed):
+def test_distinct_rsids_keep_the_full_pair(tmp_path, monkeypatch, build, indexed):
+    # 2.8: two distinct rsIDs keep the person's full genotype, each ALT bound to its own.
     found = _extract(
         tmp_path,
         monkeypatch,
@@ -138,4 +139,5 @@ def test_distinct_rsids_do_not_make_a_full_pair(tmp_path, monkeypatch, build, in
         indexed=indexed,
         auto=True,
     )
-    assert RS not in found or found[RS].is_no_call or found[RS].is_half_call, found
+    assert sorted((found[RS].allele1, found[RS].allele2)) == ["A", "T"], found
+    assert not found[RS].is_half_call

@@ -63,6 +63,8 @@ def _report_rows(tmp_path: Path, review_status: str) -> list[dict]:
         gene="CYP3A4",
         condition="tacrolimus response",
         review_status=review_status,
+        # 2.8: the stars come from the aggregate review status.
+        aggregate_review_status=review_status,
     )
     result = AnalysisResult(
         file_path=Path("genotype.txt"),

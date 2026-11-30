@@ -145,7 +145,7 @@ def test_stats_shows_a_bracketed_file_name_and_sample_id_as_written(tmp_path):
 
 
 # Text ending in a backslash is printed with one backslash, as written: escaping
-# for Rich must not double it where no tag follows (2.6.2 RC2).
+# for Rich must not double it where no tag follows (2.6.2).
 
 
 def _no_doubled_backslash(output: str) -> None:

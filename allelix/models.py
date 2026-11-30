@@ -12,6 +12,10 @@ the validation.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from allelix.parsers.split_site import SplitSite
 
 NO_CALL_MARKER = "-"
 # Array codes for a deletion and an insertion allele (23andMe ``DI``), not bases.
@@ -121,11 +125,58 @@ class Variant:
     allele_records: tuple[tuple[str, int], ...] | None = field(
         default=None, compare=False, repr=False
     )
-    # The canonical rsID each of those records names, in the same order, or
-    # "" for a record naming none (a missing, positional or other ID). The
-    # pair's identity is decided per ALT from these, never from the merged
-    # call's one rsID (2.7.1). None with ``allele_records``.
-    allele_ids: tuple[str, ...] | None = field(default=None, compare=False, repr=False)
+    # The split site this call was decided from (``parsers.split_site``),
+    # which every reader takes instead of deciding again: its records, each
+    # carried ALT with the rsID that names it, and its outcome. None for a
+    # call of one record.
+    split_site: SplitSite | None = field(default=None, compare=False, repr=False)
+    # A view of a split site's full call under one of the rsIDs that name its
+    # ALTs, for the sources that read by rsID only (``split_site.rsid_views``).
+    # Never counted as a call of its own.
+    rsid_view: bool = field(default=False, compare=False, repr=False)
+    # The other VCF records at this call's CHROM and POS, as the parser read
+    # them: (record index, REF, ALT field, ID text). The naming chain names a
+    # call with them, a reference-only or no-call sibling too. Empty off VCF
+    # input, or for a record alone at its position.
+    locus_records: tuple[tuple[int, str, str, str], ...] = field(
+        default=(), compare=False, repr=False
+    )
+    # A half call whose missing copy is a spanning deletion's ``*`` (the GT
+    # named it), as the parser read it; never inferred from the ALT list.
+    star_half: bool = field(default=False, compare=False, repr=False)
+    # The rsIDs a VCF ID column lists (``rs1;rs2``) where the list cannot say
+    # which ALT each names: each is bound to the ALT the position lookup gives
+    # it. Empty for one ID, or one rsID on a single-ALT record. A call carrying
+    # an ALT is named by the first entry only when the identity table places
+    # it on that ALT, or, on a single-ALT record, when that first entry itself
+    # has no identity placement (``listed_fallback``); a no-call keeps it.
+    listed_rsids: tuple[str, ...] = field(default=(), compare=False, repr=False)
+    # At a site with more than one ALT, each ALT's one name (``alt_naming``),
+    # keyed by the ALT as the call carries it; None elsewhere.
+    alt_names: dict[str, str] | None = field(default=None, compare=False, repr=False)
+    # The single naming chain's result for every real ALT of every record behind
+    # this call (``annotators.naming_chain``), keyed by (record index, ALT as the
+    # record writes it), each with its source and its rejections; None where the
+    # chain did not run (a call not read from a VCF record).
+    naming: dict | None = field(default=None, compare=False, repr=False)
+    # The chain found this call to be a whole-call identity conflict (ADR-0063):
+    # its own written rsID, or the position match that would name it, is placed
+    # elsewhere; the identity guard withholds the call.
+    naming_conflict: bool = field(default=False, compare=False, repr=False)
+    # The records of a joined call (a split site's exact pair) that are the conflict on their own,
+    # while another record of the call is not: rejection belongs to a source and an ALT, so
+    # those records' ALTs (as the call carries them) are named by nothing and read by no
+    # source, and each counts once; the other records keep their own call (as 2.7.1).
+    naming_conflict_alts: frozenset[str] = field(default=frozenset(), compare=False, repr=False)
+    # Each record of this call whose own written rsID the chain did not reject,
+    # with that rsID: its ID column is never rewritten to another name (2.7.1's
+    # input-ID rule).
+    naming_kept: dict[int, str] = field(default_factory=dict, compare=False, repr=False)
+    # The call kept its list's first rsID only because the identity table
+    # places that first rsID nowhere on the build (or there is no table), as
+    # 2.7.1 read it; a later listed rsID may be placed elsewhere. That name is
+    # not evidence of placement, so it is still counted as unbound.
+    listed_fallback: bool = field(default=False, compare=False, repr=False)
     # A chip call's own rsID's single-base alleles at its build and locus, as
     # the resolution step learns them while filling REF: the identity table's
     # SNV rows and gnomAD's rows of that rsID there. ClinVar adds
@@ -198,7 +249,7 @@ class Variant:
         """True for an array call with a ``D`` or ``I`` allele (ADR-0070).
 
         A deletion or insertion code, not a base: no source interprets it
-        (the owner's decision on chip D/I calls). It is counted, and named
+        (ADR-0070: chip D/I calls are not interpreted). It is counted, and named
         at a high-value rsID, among the unchecked D/I calls.
         """
         return self.allele1 in DI_ALLELES or self.allele2 in DI_ALLELES
@@ -269,7 +320,8 @@ class Annotation:
         references: PubMed IDs or URLs supporting the claim.
         condition: Disease or condition name, if applicable.
         gene: Gene symbol, if known.
-        review_status: ClinVar review status (CLNREVSTAT), empty for non-ClinVar.
+        review_status: The ClinVar submission's own review status (its tier),
+            empty for non-ClinVar.
         alt: The allele the annotation is about. For ClinVar, ClinPGx and
             SNPedia this is a non-reference allele the user carries. For the
             GWAS Catalog it is the study's effect (risk) allele, which may be
@@ -322,6 +374,9 @@ class Annotation:
     effect_direction: str = ""
     # ADR-0045, ClinVar rows only (empty / None / False elsewhere):
     # ``clinvar_aggregate``: ClinVar's own classification of the variant.
+    # ``aggregate_review_status``: ClinVar's review status of that
+    #   classification (variant_summary ReviewStatus), which its stars show;
+    #   ``review_status`` stays the submission's own tier.
     # ``submitters_same`` of ``submitters_total``: how many of the
     #   submitters it counts gave this row's classification.
     # ``aggregate_capped``: the magnitude was lowered to the aggregate's.
@@ -332,7 +387,12 @@ class Annotation:
     #   default floor.
     # ``clinvar_allele_af`` (ADR-0052): gnomAD's frequency of ClinVar's own
     #   allele, set on a zero-star P/LP row when it could be looked up.
+    # 2.8: the gene effect of the annotation's own ALT on its gene's main
+    # transcript, with its other entries (``consequence.report``); None
+    # where no transcript holds it or the transcript caches are not ready.
+    consequence: dict | None = None
     clinvar_aggregate: str = ""
+    aggregate_review_status: str = ""
     submitters_same: int | None = None
     submitters_total: int | None = None
     aggregate_capped: bool = False

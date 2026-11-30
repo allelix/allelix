@@ -40,9 +40,11 @@ def test_diploid_record_retains_ploidy_unless_distinct_alts_require_abstention(
     expected = Counter((a.source, a.genotype_match, a.zygosity_code) for a in control.annotations)
     found = Counter((a.source, a.genotype_match, a.zygosity_code) for a in result.annotations)
     assert expected, "The isolated diploid control must produce findings"
-    if shape == "plain" and not same_alt:
-        # The two different SNV ALTs share one REF, but mixed ploidy cannot
-        # form the exact complementary diploid pair required in 2.7.0.
+    if not same_alt:
+        # Both spellings change the same reference base (the suffix's shared
+        # trailing base trims away), so the records are one split site; a
+        # haploid and a diploid call of different ALTs there form no exact
+        # pair, and the site is withheld.
         assert not result.annotations
         assert warning_count(result, "split_site_calls") == 2
     else:

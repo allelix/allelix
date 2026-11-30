@@ -1,0 +1,2233 @@
+{
+ "named": [
+  {
+   "alt": "G",
+   "pos": 10396,
+   "ref": "GAAC",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b007.json.gz",
+    "id": "w1464",
+    "sha256": "495b0647afd167a70d8d93f97868bdd61f09562eaec97a25788becfdc8ed1f58"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "inframe_deletion"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Trp113_Thr114delinsCys",
+   "vep_terms": [
+    "inframe_deletion"
+   ]
+  },
+  {
+   "alt": "A",
+   "pos": 10397,
+   "ref": "AACC",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b007.json.gz",
+    "id": "w1530",
+    "sha256": "495b0647afd167a70d8d93f97868bdd61f09562eaec97a25788becfdc8ed1f58"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "inframe_deletion"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Thr114del",
+   "vep_terms": [
+    "inframe_deletion"
+   ]
+  },
+  {
+   "alt": "T",
+   "pos": 10395,
+   "ref": "TGAA",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b006.json.gz",
+    "id": "w1398",
+    "sha256": "909816ea158230bb9600d13b92768ebdf0eb990f5fae846ac32b3fc152f4b743"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "inframe_deletion"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Trp113_Thr114delinsSer",
+   "vep_terms": [
+    "inframe_deletion"
+   ]
+  },
+  {
+   "alt": "ACAA",
+   "pos": 10398,
+   "ref": "A",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b007.json.gz",
+    "id": "w1548",
+    "sha256": "495b0647afd167a70d8d93f97868bdd61f09562eaec97a25788becfdc8ed1f58"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Thr114dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "CACC",
+   "pos": 10400,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b008.json.gz",
+    "id": "w1667",
+    "sha256": "e83eff796c8a0aba3c0fb39bcd7d91c38edccd2f8f7b54a3e6259fa66b905538"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Thr114dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "CTAC",
+   "pos": 10399,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b008.json.gz",
+    "id": "w1646",
+    "sha256": "e83eff796c8a0aba3c0fb39bcd7d91c38edccd2f8f7b54a3e6259fa66b905538"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Thr114dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "AAAT",
+   "pos": 10397,
+   "ref": "A",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b007.json.gz",
+    "id": "w1469",
+    "sha256": "495b0647afd167a70d8d93f97868bdd61f09562eaec97a25788becfdc8ed1f58"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Trp113_Thr114insAsn",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "GTCC",
+   "pos": 10396,
+   "ref": "G",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b007.json.gz",
+    "id": "w1453",
+    "sha256": "495b0647afd167a70d8d93f97868bdd61f09562eaec97a25788becfdc8ed1f58"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "protein_altering_variant"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Trp113delinsCysPro",
+   "vep_terms": [
+    "protein_altering_variant"
+   ]
+  },
+  {
+   "alt": "CTAA",
+   "pos": 10399,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b008.json.gz",
+    "id": "w1645",
+    "sha256": "e83eff796c8a0aba3c0fb39bcd7d91c38edccd2f8f7b54a3e6259fa66b905538"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Thr114_Glu115insAsn",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "T",
+   "pos": 12128,
+   "ref": "TTTT",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b009.json.gz",
+    "id": "w1855",
+    "sha256": "2b5874fba095e84a23debe28ea39a00c2de26641fbab510a4e335cc8974d30a7"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "inframe_deletion"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Phe457del",
+   "vep_terms": [
+    "inframe_deletion"
+   ]
+  },
+  {
+   "alt": "T",
+   "pos": 12129,
+   "ref": "TTTC",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b009.json.gz",
+    "id": "w1921",
+    "sha256": "2b5874fba095e84a23debe28ea39a00c2de26641fbab510a4e335cc8974d30a7"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "inframe_deletion"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458del",
+   "vep_terms": [
+    "inframe_deletion"
+   ]
+  },
+  {
+   "alt": "TTTT",
+   "pos": 12131,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b010.json.gz",
+    "id": "w2052",
+    "sha256": "6e96c6392678597d9416f8c41d5950f2f61b34a0c2533b2475d13c85c5ec5210"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Phe457dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "TTTC",
+   "pos": 12130,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b009.json.gz",
+    "id": "w1984",
+    "sha256": "2b5874fba095e84a23debe28ea39a00c2de26641fbab510a4e335cc8974d30a7"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Phe457dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "TTTT",
+   "pos": 12129,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b009.json.gz",
+    "id": "w1920",
+    "sha256": "2b5874fba095e84a23debe28ea39a00c2de26641fbab510a4e335cc8974d30a7"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Phe457dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "TGTA",
+   "pos": 12129,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b009.json.gz",
+    "id": "w1901",
+    "sha256": "2b5874fba095e84a23debe28ea39a00c2de26641fbab510a4e335cc8974d30a7"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "protein_altering_variant"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Phe457delinsLeuTyr",
+   "vep_terms": [
+    "protein_altering_variant"
+   ]
+  },
+  {
+   "alt": "CGAG",
+   "pos": 12133,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b010.json.gz",
+    "id": "w2153",
+    "sha256": "6e96c6392678597d9416f8c41d5950f2f61b34a0c2533b2475d13c85c5ec5210"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458_Ser459insGlu",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "CTTT",
+   "pos": 12132,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b010.json.gz",
+    "id": "w2117",
+    "sha256": "6e96c6392678597d9416f8c41d5950f2f61b34a0c2533b2475d13c85c5ec5210"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458_Ser459insPhe",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "C",
+   "pos": 4253,
+   "ref": "CTCA",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b000.json.gz",
+    "id": "w93",
+    "sha256": "203dafbd3f2947072f21f31588296c61caf4d802f09dd5e19048c8d57ed86e08"
+   },
+   "symbol": "MT-ND1",
+   "terms": [
+    "inframe_deletion"
+   ],
+   "transcript": "ENST00000361390.2",
+   "vep_hgvsp": "ENSP00000354687.2:p.Gln317del",
+   "vep_terms": [
+    "inframe_deletion"
+   ]
+  },
+  {
+   "alt": "T",
+   "pos": 4254,
+   "ref": "TCAA",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b000.json.gz",
+    "id": "w159",
+    "sha256": "203dafbd3f2947072f21f31588296c61caf4d802f09dd5e19048c8d57ed86e08"
+   },
+   "symbol": "MT-ND1",
+   "terms": [
+    "inframe_deletion"
+   ],
+   "transcript": "ENST00000361390.2",
+   "vep_hgvsp": "ENSP00000354687.2:p.Gln317del",
+   "vep_terms": [
+    "inframe_deletion"
+   ]
+  },
+  {
+   "alt": "TCCA",
+   "pos": 4254,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b000.json.gz",
+    "id": "w115",
+    "sha256": "203dafbd3f2947072f21f31588296c61caf4d802f09dd5e19048c8d57ed86e08"
+   },
+   "symbol": "MT-ND1",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361390.2",
+   "vep_hgvsp": "ENSP00000354687.2:p.Pro316dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "TCCG",
+   "pos": 4254,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b000.json.gz",
+    "id": "w117",
+    "sha256": "203dafbd3f2947072f21f31588296c61caf4d802f09dd5e19048c8d57ed86e08"
+   },
+   "symbol": "MT-ND1",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361390.2",
+   "vep_hgvsp": "ENSP00000354687.2:p.Pro316dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "TCCC",
+   "pos": 4254,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b000.json.gz",
+    "id": "w116",
+    "sha256": "203dafbd3f2947072f21f31588296c61caf4d802f09dd5e19048c8d57ed86e08"
+   },
+   "symbol": "MT-ND1",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361390.2",
+   "vep_hgvsp": "ENSP00000354687.2:p.Pro316dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "CTAG",
+   "pos": 4255,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b001.json.gz",
+    "id": "w211",
+    "sha256": "7fe9cd195dfe71d8cc16efe6c441277c560a8139e1e837030ba93a41525d2991"
+   },
+   "symbol": "MT-ND1",
+   "terms": [
+    "protein_altering_variant"
+   ],
+   "transcript": "ENST00000361390.2",
+   "vep_hgvsp": "ENSP00000354687.2:p.Gln317delinsLeuGlu",
+   "vep_terms": [
+    "protein_altering_variant"
+   ]
+  },
+  {
+   "alt": "TTCC",
+   "pos": 4254,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b000.json.gz",
+    "id": "w148",
+    "sha256": "203dafbd3f2947072f21f31588296c61caf4d802f09dd5e19048c8d57ed86e08"
+   },
+   "symbol": "MT-ND1",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361390.2",
+   "vep_hgvsp": "ENSP00000354687.2:p.Pro316_Gln317insSer",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "ATTC",
+   "pos": 4256,
+   "ref": "A",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b001.json.gz",
+    "id": "w287",
+    "sha256": "7fe9cd195dfe71d8cc16efe6c441277c560a8139e1e837030ba93a41525d2991"
+   },
+   "symbol": "MT-ND1",
+   "terms": [
+    "protein_altering_variant"
+   ],
+   "transcript": "ENST00000361390.2",
+   "vep_hgvsp": "ENSP00000354687.2:p.Gln317delinsHisSer",
+   "vep_terms": [
+    "protein_altering_variant"
+   ]
+  },
+  {
+   "alt": "A",
+   "pos": 5502,
+   "ref": "ATAA",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b002.json.gz",
+    "id": "w484",
+    "sha256": "d3b6992cbf19ccb3d62c25e11163f90a147e8df45cd1d1d87bdb9790e9f36e59"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "inframe_deletion"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Met345del",
+   "vep_terms": [
+    "inframe_deletion"
+   ]
+  },
+  {
+   "alt": "A",
+   "pos": 5504,
+   "ref": "AATC",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b003.json.gz",
+    "id": "w616",
+    "sha256": "828cb2f7e861d97128a70c340e6c201c6c070dd314380f5ab584e8e703b02ae4"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "inframe_deletion"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ile346del",
+   "vep_terms": [
+    "inframe_deletion"
+   ]
+  },
+  {
+   "alt": "T",
+   "pos": 5503,
+   "ref": "TAAT",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b002.json.gz",
+    "id": "w550",
+    "sha256": "d3b6992cbf19ccb3d62c25e11163f90a147e8df45cd1d1d87bdb9790e9f36e59"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "inframe_deletion"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Met345del",
+   "vep_terms": [
+    "inframe_deletion"
+   ]
+  },
+  {
+   "alt": "AATC",
+   "pos": 5504,
+   "ref": "A",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b002.json.gz",
+    "id": "w565",
+    "sha256": "d3b6992cbf19ccb3d62c25e11163f90a147e8df45cd1d1d87bdb9790e9f36e59"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ile346dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "CATC",
+   "pos": 5507,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b003.json.gz",
+    "id": "w761",
+    "sha256": "828cb2f7e861d97128a70c340e6c201c6c070dd314380f5ab584e8e703b02ae4"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ile346dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "CATT",
+   "pos": 5507,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b003.json.gz",
+    "id": "w763",
+    "sha256": "828cb2f7e861d97128a70c340e6c201c6c070dd314380f5ab584e8e703b02ae4"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ile346dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "ATGC",
+   "pos": 5505,
+   "ref": "A",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b003.json.gz",
+    "id": "w675",
+    "sha256": "828cb2f7e861d97128a70c340e6c201c6c070dd314380f5ab584e8e703b02ae4"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "protein_altering_variant"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ile346delinsMetLeu",
+   "vep_terms": [
+    "protein_altering_variant"
+   ]
+  },
+  {
+   "alt": "TAAC",
+   "pos": 5506,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b003.json.gz",
+    "id": "w684",
+    "sha256": "828cb2f7e861d97128a70c340e6c201c6c070dd314380f5ab584e8e703b02ae4"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "protein_altering_variant"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ile346delinsMetThr",
+   "vep_terms": [
+    "protein_altering_variant"
+   ]
+  },
+  {
+   "alt": "ATGA",
+   "pos": 5504,
+   "ref": "A",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b003.json.gz",
+    "id": "w608",
+    "sha256": "828cb2f7e861d97128a70c340e6c201c6c070dd314380f5ab584e8e703b02ae4"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Met345_Ile346insTrp",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "A",
+   "pos": 15878,
+   "ref": "AAAT",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b011.json.gz",
+    "id": "w2312",
+    "sha256": "5bb7ea34dcffe5275bc13f9c85c38f85a380381abf0c2aff8bcaf421d274015e"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "inframe_deletion",
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Lys378_Trp379delinsTer",
+   "vep_terms": [
+    "inframe_deletion",
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "A",
+   "pos": 15879,
+   "ref": "AATG",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b011.json.gz",
+    "id": "w2378",
+    "sha256": "5bb7ea34dcffe5275bc13f9c85c38f85a380381abf0c2aff8bcaf421d274015e"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "inframe_deletion"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Trp379del",
+   "vep_terms": [
+    "inframe_deletion"
+   ]
+  },
+  {
+   "alt": "AAAA",
+   "pos": 15880,
+   "ref": "A",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b011.json.gz",
+    "id": "w2380",
+    "sha256": "5bb7ea34dcffe5275bc13f9c85c38f85a380381abf0c2aff8bcaf421d274015e"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Lys378dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "AAAG",
+   "pos": 15880,
+   "ref": "A",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b011.json.gz",
+    "id": "w2382",
+    "sha256": "5bb7ea34dcffe5275bc13f9c85c38f85a380381abf0c2aff8bcaf421d274015e"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Lys378dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "GATG",
+   "pos": 15882,
+   "ref": "G",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b012.json.gz",
+    "id": "w2525",
+    "sha256": "296f04276f28c296eac441a669843d3d723d068dea669a187b08d44979fc9f20"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Trp379dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "GCGC",
+   "pos": 15882,
+   "ref": "G",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b012.json.gz",
+    "id": "w2536",
+    "sha256": "296f04276f28c296eac441a669843d3d723d068dea669a187b08d44979fc9f20"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "protein_altering_variant"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Trp379delinsCysAla",
+   "vep_terms": [
+    "protein_altering_variant"
+   ]
+  },
+  {
+   "alt": "GCTA",
+   "pos": 15883,
+   "ref": "G",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b013.json.gz",
+    "id": "w2604",
+    "sha256": "9e625125ea47271af551408c9d73d3867cc000216549da659b7bbeb8074908ad"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Trp379_Ala380insLeu",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "GCTT",
+   "pos": 15883,
+   "ref": "G",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b013.json.gz",
+    "id": "w2607",
+    "sha256": "9e625125ea47271af551408c9d73d3867cc000216549da659b7bbeb8074908ad"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Trp379_Ala380insLeu",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "T",
+   "pos": 9981,
+   "ref": "TGAG",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b004.json.gz",
+    "id": "w941",
+    "sha256": "ba2b74ec118bfd7310bf0ccc70b61ebff572ab136545597363634030bd1aa769"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "inframe_deletion"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Gly260del",
+   "vep_terms": [
+    "inframe_deletion"
+   ]
+  },
+  {
+   "alt": "A",
+   "pos": 9983,
+   "ref": "AGGG",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b005.json.gz",
+    "id": "w1073",
+    "sha256": "39e22a2c6f2a33f4995afd54e48dda32622cc51ab16687683d30dbf9c6fa9386"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "inframe_deletion"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Gly260del",
+   "vep_terms": [
+    "inframe_deletion"
+   ]
+  },
+  {
+   "alt": "G",
+   "pos": 9982,
+   "ref": "GAGG",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b005.json.gz",
+    "id": "w1007",
+    "sha256": "39e22a2c6f2a33f4995afd54e48dda32622cc51ab16687683d30dbf9c6fa9386"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "inframe_deletion"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Gly260del",
+   "vep_terms": [
+    "inframe_deletion"
+   ]
+  },
+  {
+   "alt": "GGCG",
+   "pos": 9984,
+   "ref": "G",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b005.json.gz",
+    "id": "w1113",
+    "sha256": "39e22a2c6f2a33f4995afd54e48dda32622cc51ab16687683d30dbf9c6fa9386"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Gly260dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "GGGG",
+   "pos": 9982,
+   "ref": "G",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b004.json.gz",
+    "id": "w985",
+    "sha256": "ba2b74ec118bfd7310bf0ccc70b61ebff572ab136545597363634030bd1aa769"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Gly260dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "GGGG",
+   "pos": 9986,
+   "ref": "G",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b006.json.gz",
+    "id": "w1247",
+    "sha256": "909816ea158230bb9600d13b92768ebdf0eb990f5fae846ac32b3fc152f4b743"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Gly260dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "GATC",
+   "pos": 9984,
+   "ref": "G",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b005.json.gz",
+    "id": "w1088",
+    "sha256": "39e22a2c6f2a33f4995afd54e48dda32622cc51ab16687683d30dbf9c6fa9386"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "protein_altering_variant"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Gly260delinsAspArg",
+   "vep_terms": [
+    "protein_altering_variant"
+   ]
+  },
+  {
+   "alt": "ACTT",
+   "pos": 9983,
+   "ref": "A",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b005.json.gz",
+    "id": "w1040",
+    "sha256": "39e22a2c6f2a33f4995afd54e48dda32622cc51ab16687683d30dbf9c6fa9386"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Trp259_Gly260insLeu",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "GTCG",
+   "pos": 9984,
+   "ref": "G",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b005.json.gz",
+    "id": "w1129",
+    "sha256": "39e22a2c6f2a33f4995afd54e48dda32622cc51ab16687683d30dbf9c6fa9386"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Trp259_Gly260insVal",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "GTCG",
+   "pos": 14160,
+   "ref": "G",
+   "reply": {
+    "file": "mt-check/inframe-controls/replies/r0000.json.gz",
+    "id": "s0",
+    "sha256": "6e78dfff751df24258f101e4356bee48fee5b4133282c529c1934766cbd2a280"
+   },
+   "symbol": "MT-ND6",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Arg172dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "AAAA",
+   "pos": 14475,
+   "ref": "A",
+   "reply": {
+    "file": "mt-check/inframe-controls/replies/r0000.json.gz",
+    "id": "s1",
+    "sha256": "6e78dfff751df24258f101e4356bee48fee5b4133282c529c1934766cbd2a280"
+   },
+   "symbol": "MT-ND6",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Phe67dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "AGCA",
+   "pos": 14195,
+   "ref": "A",
+   "reply": {
+    "file": "mt-check/inframe-controls/replies/r0000.json.gz",
+    "id": "s2",
+    "sha256": "6e78dfff751df24258f101e4356bee48fee5b4133282c529c1934766cbd2a280"
+   },
+   "symbol": "MT-ND6",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Leu160dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "TTTT",
+   "pos": 14503,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/inframe-controls/replies/r0000.json.gz",
+    "id": "s3",
+    "sha256": "6e78dfff751df24258f101e4356bee48fee5b4133282c529c1934766cbd2a280"
+   },
+   "symbol": "MT-ND6",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Leu57_Ile58insLys",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "TGTC",
+   "pos": 14237,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/inframe-controls/replies/r0000.json.gz",
+    "id": "s4",
+    "sha256": "6e78dfff751df24258f101e4356bee48fee5b4133282c529c1934766cbd2a280"
+   },
+   "symbol": "MT-ND6",
+   "terms": [
+    "protein_altering_variant"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Tyr146delinsTrpHis",
+   "vep_terms": [
+    "protein_altering_variant"
+   ]
+  },
+  {
+   "alt": "TAGC",
+   "pos": 14237,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/inframe-controls/replies/r0000.json.gz",
+    "id": "s5",
+    "sha256": "6e78dfff751df24258f101e4356bee48fee5b4133282c529c1934766cbd2a280"
+   },
+   "symbol": "MT-ND6",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Leu145_Tyr146insCys",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "G",
+   "pos": 14601,
+   "ref": "GAGA",
+   "reply": {
+    "file": "mt-check/inframe-controls/replies/r0000.json.gz",
+    "id": "s6",
+    "sha256": "6e78dfff751df24258f101e4356bee48fee5b4133282c529c1934766cbd2a280"
+   },
+   "symbol": "MT-ND6",
+   "terms": [
+    "inframe_deletion"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Ser24del",
+   "vep_terms": [
+    "inframe_deletion"
+   ]
+  },
+  {
+   "alt": "A",
+   "pos": 14496,
+   "ref": "AATA",
+   "reply": {
+    "file": "mt-check/inframe-controls/replies/r0000.json.gz",
+    "id": "s7",
+    "sha256": "6e78dfff751df24258f101e4356bee48fee5b4133282c529c1934766cbd2a280"
+   },
+   "symbol": "MT-ND6",
+   "terms": [
+    "inframe_deletion"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Tyr59del",
+   "vep_terms": [
+    "inframe_deletion"
+   ]
+  },
+  {
+   "alt": "T",
+   "pos": 14237,
+   "ref": "TACA",
+   "reply": {
+    "file": "mt-check/inframe-controls/replies/r0000.json.gz",
+    "id": "s8",
+    "sha256": "6e78dfff751df24258f101e4356bee48fee5b4133282c529c1934766cbd2a280"
+   },
+   "symbol": "MT-ND6",
+   "terms": [
+    "inframe_deletion"
+   ],
+   "transcript": "ENST00000361681.2",
+   "vep_hgvsp": "ENSP00000354665.2:p.Leu145del",
+   "vep_terms": [
+    "inframe_deletion"
+   ]
+  },
+  {
+   "alt": "TTTT",
+   "pos": 6928,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/inframe-controls/replies/r0000.json.gz",
+    "id": "s9",
+    "sha256": "6e78dfff751df24258f101e4356bee48fee5b4133282c529c1934766cbd2a280"
+   },
+   "symbol": "MT-CO1",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361624.2",
+   "vep_hgvsp": "ENSP00000354499.2:p.Leu342dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "GCAG",
+   "pos": 6004,
+   "ref": "G",
+   "reply": {
+    "file": "mt-check/inframe-controls/replies/r0000.json.gz",
+    "id": "s10",
+    "sha256": "6e78dfff751df24258f101e4356bee48fee5b4133282c529c1934766cbd2a280"
+   },
+   "symbol": "MT-CO1",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361624.2",
+   "vep_hgvsp": "ENSP00000354499.2:p.Ser34dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "TTTT",
+   "pos": 7180,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/inframe-controls/replies/r0000.json.gz",
+    "id": "s11",
+    "sha256": "6e78dfff751df24258f101e4356bee48fee5b4133282c529c1934766cbd2a280"
+   },
+   "symbol": "MT-CO1",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361624.2",
+   "vep_hgvsp": "ENSP00000354499.2:p.Phe426dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "ATTT",
+   "pos": 6634,
+   "ref": "A",
+   "reply": {
+    "file": "mt-check/inframe-controls/replies/r0000.json.gz",
+    "id": "s12",
+    "sha256": "6e78dfff751df24258f101e4356bee48fee5b4133282c529c1934766cbd2a280"
+   },
+   "symbol": "MT-CO1",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361624.2",
+   "vep_hgvsp": "ENSP00000354499.2:p.Tyr244_Ile245insPhe",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "TCAG",
+   "pos": 5976,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/inframe-controls/replies/r0000.json.gz",
+    "id": "s13",
+    "sha256": "6e78dfff751df24258f101e4356bee48fee5b4133282c529c1934766cbd2a280"
+   },
+   "symbol": "MT-CO1",
+   "terms": [
+    "protein_altering_variant"
+   ],
+   "transcript": "ENST00000361624.2",
+   "vep_hgvsp": "ENSP00000354499.2:p.Trp25delinsSerGly",
+   "vep_terms": [
+    "protein_altering_variant"
+   ]
+  },
+  {
+   "alt": "GAAA",
+   "pos": 6333,
+   "ref": "G",
+   "reply": {
+    "file": "mt-check/inframe-controls/replies/r0000.json.gz",
+    "id": "s14",
+    "sha256": "6e78dfff751df24258f101e4356bee48fee5b4133282c529c1934766cbd2a280"
+   },
+   "symbol": "MT-CO1",
+   "terms": [
+    "protein_altering_variant"
+   ],
+   "transcript": "ENST00000361624.2",
+   "vep_hgvsp": "ENSP00000354499.2:p.Asp144delinsGluAsn",
+   "vep_terms": [
+    "protein_altering_variant"
+   ]
+  },
+  {
+   "alt": "A",
+   "pos": 6662,
+   "ref": "AATC",
+   "reply": {
+    "file": "mt-check/inframe-controls/replies/r0000.json.gz",
+    "id": "s15",
+    "sha256": "6e78dfff751df24258f101e4356bee48fee5b4133282c529c1934766cbd2a280"
+   },
+   "symbol": "MT-CO1",
+   "terms": [
+    "inframe_deletion"
+   ],
+   "transcript": "ENST00000361624.2",
+   "vep_hgvsp": "ENSP00000354499.2:p.Ile254del",
+   "vep_terms": [
+    "inframe_deletion"
+   ]
+  },
+  {
+   "alt": "T",
+   "pos": 7180,
+   "ref": "TCCC",
+   "reply": {
+    "file": "mt-check/inframe-controls/replies/r0000.json.gz",
+    "id": "s16",
+    "sha256": "6e78dfff751df24258f101e4356bee48fee5b4133282c529c1934766cbd2a280"
+   },
+   "symbol": "MT-CO1",
+   "terms": [
+    "inframe_deletion"
+   ],
+   "transcript": "ENST00000361624.2",
+   "vep_hgvsp": "ENSP00000354499.2:p.Phe426_Pro427delinsLeu",
+   "vep_terms": [
+    "inframe_deletion"
+   ]
+  },
+  {
+   "alt": "C",
+   "pos": 6403,
+   "ref": "CAAT",
+   "reply": {
+    "file": "mt-check/inframe-controls/replies/r0000.json.gz",
+    "id": "s17",
+    "sha256": "6e78dfff751df24258f101e4356bee48fee5b4133282c529c1934766cbd2a280"
+   },
+   "symbol": "MT-CO1",
+   "terms": [
+    "inframe_deletion"
+   ],
+   "transcript": "ENST00000361624.2",
+   "vep_hgvsp": "ENSP00000354499.2:p.Ile169del",
+   "vep_terms": [
+    "inframe_deletion"
+   ]
+  },
+  {
+   "alt": "CACCT",
+   "pos": 4260,
+   "ref": "CT",
+   "reply": {
+    "file": "review-boundary-five/reply.json.gz",
+    "id": "boundary1",
+    "sha256": "45f38cf51c9e55a8b5df2a9b4bc3d4bf3f7a5c6399a1f4c7bcb09c470de6d1c2"
+   },
+   "symbol": "MT-ND1",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361390.2",
+   "vep_hgvsp": "ENSP00000354687.2:p.Thr318dup",
+   "vep_terms": [
+    "incomplete_terminal_codon_variant",
+    "inframe_insertion"
+   ]
+  }
+ ],
+ "source": "VEP 116 REST replies, stored and bound per file (sha256 and reply id per row)",
+ "unnamed": [
+  {
+   "alt": "GATG",
+   "pos": 10396,
+   "ref": "G",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b007.json.gz",
+    "id": "w1414",
+    "sha256": "495b0647afd167a70d8d93f97868bdd61f09562eaec97a25788becfdc8ed1f58"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Trp113_Thr114insTrp",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "GGTG",
+   "pos": 10396,
+   "ref": "G",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b007.json.gz",
+    "id": "w1446",
+    "sha256": "495b0647afd167a70d8d93f97868bdd61f09562eaec97a25788becfdc8ed1f58"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Trp113_Thr114insTrp",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "ATGA",
+   "pos": 10397,
+   "ref": "A",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b007.json.gz",
+    "id": "w1522",
+    "sha256": "495b0647afd167a70d8d93f97868bdd61f09562eaec97a25788becfdc8ed1f58"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Trp113_Thr114insTrp",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "ATGG",
+   "pos": 10397,
+   "ref": "A",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b007.json.gz",
+    "id": "w1524",
+    "sha256": "495b0647afd167a70d8d93f97868bdd61f09562eaec97a25788becfdc8ed1f58"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Trp113_Thr114insTrp",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "TTTC",
+   "pos": 12129,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b009.json.gz",
+    "id": "w1918",
+    "sha256": "2b5874fba095e84a23debe28ea39a00c2de26641fbab510a4e335cc8974d30a7"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "TTCA",
+   "pos": 12130,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b009.json.gz",
+    "id": "w1975",
+    "sha256": "2b5874fba095e84a23debe28ea39a00c2de26641fbab510a4e335cc8974d30a7"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "TTCG",
+   "pos": 12130,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b009.json.gz",
+    "id": "w1977",
+    "sha256": "2b5874fba095e84a23debe28ea39a00c2de26641fbab510a4e335cc8974d30a7"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "TTCT",
+   "pos": 12130,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b009.json.gz",
+    "id": "w1978",
+    "sha256": "2b5874fba095e84a23debe28ea39a00c2de26641fbab510a4e335cc8974d30a7"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "TCAT",
+   "pos": 12131,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b010.json.gz",
+    "id": "w2008",
+    "sha256": "6e96c6392678597d9416f8c41d5950f2f61b34a0c2533b2475d13c85c5ec5210"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "TCGT",
+   "pos": 12131,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b010.json.gz",
+    "id": "w2016",
+    "sha256": "6e96c6392678597d9416f8c41d5950f2f61b34a0c2533b2475d13c85c5ec5210"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "TCTT",
+   "pos": 12131,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b010.json.gz",
+    "id": "w2020",
+    "sha256": "6e96c6392678597d9416f8c41d5950f2f61b34a0c2533b2475d13c85c5ec5210"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "CAAG",
+   "pos": 12132,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b010.json.gz",
+    "id": "w2056",
+    "sha256": "6e96c6392678597d9416f8c41d5950f2f61b34a0c2533b2475d13c85c5ec5210"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "CATC",
+   "pos": 12132,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b010.json.gz",
+    "id": "w2067",
+    "sha256": "6e96c6392678597d9416f8c41d5950f2f61b34a0c2533b2475d13c85c5ec5210"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "CCAG",
+   "pos": 12132,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b010.json.gz",
+    "id": "w2072",
+    "sha256": "6e96c6392678597d9416f8c41d5950f2f61b34a0c2533b2475d13c85c5ec5210"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "CGAG",
+   "pos": 12132,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b010.json.gz",
+    "id": "w2088",
+    "sha256": "6e96c6392678597d9416f8c41d5950f2f61b34a0c2533b2475d13c85c5ec5210"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "CGTC",
+   "pos": 12132,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b010.json.gz",
+    "id": "w2099",
+    "sha256": "6e96c6392678597d9416f8c41d5950f2f61b34a0c2533b2475d13c85c5ec5210"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "CTAG",
+   "pos": 12132,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b010.json.gz",
+    "id": "w2104",
+    "sha256": "6e96c6392678597d9416f8c41d5950f2f61b34a0c2533b2475d13c85c5ec5210"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "CTTC",
+   "pos": 12132,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b010.json.gz",
+    "id": "w2115",
+    "sha256": "6e96c6392678597d9416f8c41d5950f2f61b34a0c2533b2475d13c85c5ec5210"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "CAGC",
+   "pos": 12133,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b010.json.gz",
+    "id": "w2128",
+    "sha256": "6e96c6392678597d9416f8c41d5950f2f61b34a0c2533b2475d13c85c5ec5210"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "CAGT",
+   "pos": 12133,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b010.json.gz",
+    "id": "w2130",
+    "sha256": "6e96c6392678597d9416f8c41d5950f2f61b34a0c2533b2475d13c85c5ec5210"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "AGAC",
+   "pos": 4256,
+   "ref": "A",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b001.json.gz",
+    "id": "w259",
+    "sha256": "7fe9cd195dfe71d8cc16efe6c441277c560a8139e1e837030ba93a41525d2991"
+   },
+   "symbol": "MT-ND1",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361390.2",
+   "vep_hgvsp": "ENSP00000354687.2:p.Gln317_Thr318insThr",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "TAAT",
+   "pos": 5503,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b002.json.gz",
+    "id": "w489",
+    "sha256": "d3b6992cbf19ccb3d62c25e11163f90a147e8df45cd1d1d87bdb9790e9f36e59"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Met345_Ile346insMet",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "TGAT",
+   "pos": 5503,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b002.json.gz",
+    "id": "w521",
+    "sha256": "d3b6992cbf19ccb3d62c25e11163f90a147e8df45cd1d1d87bdb9790e9f36e59"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Met345_Ile346insMet",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "AATA",
+   "pos": 5504,
+   "ref": "A",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b002.json.gz",
+    "id": "w564",
+    "sha256": "d3b6992cbf19ccb3d62c25e11163f90a147e8df45cd1d1d87bdb9790e9f36e59"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Met345_Ile346insMet",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "AATG",
+   "pos": 5504,
+   "ref": "A",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b002.json.gz",
+    "id": "w566",
+    "sha256": "d3b6992cbf19ccb3d62c25e11163f90a147e8df45cd1d1d87bdb9790e9f36e59"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Met345_Ile346insMet",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "ATAA",
+   "pos": 5505,
+   "ref": "A",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b003.json.gz",
+    "id": "w666",
+    "sha256": "828cb2f7e861d97128a70c340e6c201c6c070dd314380f5ab584e8e703b02ae4"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Met345_Ile346insMet",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "ATCC",
+   "pos": 5505,
+   "ref": "A",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b003.json.gz",
+    "id": "w671",
+    "sha256": "828cb2f7e861d97128a70c340e6c201c6c070dd314380f5ab584e8e703b02ae4"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ile346_Leu347insLeu",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "ATGA",
+   "pos": 5505,
+   "ref": "A",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b003.json.gz",
+    "id": "w674",
+    "sha256": "828cb2f7e861d97128a70c340e6c201c6c070dd314380f5ab584e8e703b02ae4"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Met345_Ile346insMet",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "ATTC",
+   "pos": 5505,
+   "ref": "A",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b003.json.gz",
+    "id": "w679",
+    "sha256": "828cb2f7e861d97128a70c340e6c201c6c070dd314380f5ab584e8e703b02ae4"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ile346_Leu347insLeu",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "TAAT",
+   "pos": 5506,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b003.json.gz",
+    "id": "w686",
+    "sha256": "828cb2f7e861d97128a70c340e6c201c6c070dd314380f5ab584e8e703b02ae4"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Met345_Ile346insMet",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "TCCT",
+   "pos": 5506,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b003.json.gz",
+    "id": "w706",
+    "sha256": "828cb2f7e861d97128a70c340e6c201c6c070dd314380f5ab584e8e703b02ae4"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ile346_Leu347insLeu",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "TGAT",
+   "pos": 5506,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b003.json.gz",
+    "id": "w718",
+    "sha256": "828cb2f7e861d97128a70c340e6c201c6c070dd314380f5ab584e8e703b02ae4"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Met345_Ile346insMet",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "TTCT",
+   "pos": 5506,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b003.json.gz",
+    "id": "w738",
+    "sha256": "828cb2f7e861d97128a70c340e6c201c6c070dd314380f5ab584e8e703b02ae4"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ile346_Leu347insLeu",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "CCTA",
+   "pos": 5507,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b003.json.gz",
+    "id": "w776",
+    "sha256": "828cb2f7e861d97128a70c340e6c201c6c070dd314380f5ab584e8e703b02ae4"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ile346_Leu347insLeu",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "CCTC",
+   "pos": 5507,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b003.json.gz",
+    "id": "w777",
+    "sha256": "828cb2f7e861d97128a70c340e6c201c6c070dd314380f5ab584e8e703b02ae4"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ile346_Leu347insLeu",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "CCTG",
+   "pos": 5507,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b003.json.gz",
+    "id": "w778",
+    "sha256": "828cb2f7e861d97128a70c340e6c201c6c070dd314380f5ab584e8e703b02ae4"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ile346_Leu347insLeu",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "CCTT",
+   "pos": 5507,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b003.json.gz",
+    "id": "w779",
+    "sha256": "828cb2f7e861d97128a70c340e6c201c6c070dd314380f5ab584e8e703b02ae4"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ile346_Leu347insLeu",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "GAGC",
+   "pos": 15882,
+   "ref": "G",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b012.json.gz",
+    "id": "w2520",
+    "sha256": "296f04276f28c296eac441a669843d3d723d068dea669a187b08d44979fc9f20"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Trp379_Ala380insAla",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "GATG",
+   "pos": 9982,
+   "ref": "G",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b004.json.gz",
+    "id": "w957",
+    "sha256": "ba2b74ec118bfd7310bf0ccc70b61ebff572ab136545597363634030bd1aa769"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Trp259_Gly260insTrp",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "GGTG",
+   "pos": 9982,
+   "ref": "G",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b004.json.gz",
+    "id": "w989",
+    "sha256": "ba2b74ec118bfd7310bf0ccc70b61ebff572ab136545597363634030bd1aa769"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Trp259_Gly260insTrp",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "ATGA",
+   "pos": 9983,
+   "ref": "A",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b005.json.gz",
+    "id": "w1065",
+    "sha256": "39e22a2c6f2a33f4995afd54e48dda32622cc51ab16687683d30dbf9c6fa9386"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Trp259_Gly260insTrp",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "ATGG",
+   "pos": 9983,
+   "ref": "A",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b005.json.gz",
+    "id": "w1067",
+    "sha256": "39e22a2c6f2a33f4995afd54e48dda32622cc51ab16687683d30dbf9c6fa9386"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Trp259_Gly260insTrp",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "GATC",
+   "pos": 9985,
+   "ref": "G",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b005.json.gz",
+    "id": "w1153",
+    "sha256": "39e22a2c6f2a33f4995afd54e48dda32622cc51ab16687683d30dbf9c6fa9386"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Gly260_Ser261insSer",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "GCTC",
+   "pos": 9985,
+   "ref": "G",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b005.json.gz",
+    "id": "w1169",
+    "sha256": "39e22a2c6f2a33f4995afd54e48dda32622cc51ab16687683d30dbf9c6fa9386"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Gly260_Ser261insSer",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "GTTC",
+   "pos": 9985,
+   "ref": "G",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b006.json.gz",
+    "id": "w1201",
+    "sha256": "909816ea158230bb9600d13b92768ebdf0eb990f5fae846ac32b3fc152f4b743"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Gly260_Ser261insSer",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "GAGC",
+   "pos": 9986,
+   "ref": "G",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b006.json.gz",
+    "id": "w1214",
+    "sha256": "909816ea158230bb9600d13b92768ebdf0eb990f5fae846ac32b3fc152f4b743"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Gly260_Ser261insSer",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "GAGT",
+   "pos": 9986,
+   "ref": "G",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b006.json.gz",
+    "id": "w1216",
+    "sha256": "909816ea158230bb9600d13b92768ebdf0eb990f5fae846ac32b3fc152f4b743"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Gly260_Ser261insSer",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  }
+ ]
+}

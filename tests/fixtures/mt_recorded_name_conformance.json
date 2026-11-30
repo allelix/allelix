@@ -1,0 +1,119 @@
+{
+  "software": 116,
+  "build": "GRCh38",
+  "source": "https://rest.ensembl.org/vep/human/region",
+  "cases": [
+    {
+      "symbol": "MT-ND4L",
+      "pos": 10763,
+      "ref": "CT",
+      "alt": "C",
+      "transcript": "ENST00000361335.1",
+      "allele": "-",
+      "terms": [
+        "stop_lost"
+      ],
+      "vep_hgvsp": "ENSP00000354728.1:p.Ter99=",
+      "reply_sha256": "a0f7135971eb7948e63774f8e60e767c6f7d606bf54d4a3e34e8b5a01ad0a5b7",
+      "reply_id": "s335",
+      "echoed_input": "MT 10763 s335 CT C . . ."
+    },
+    {
+      "symbol": "MT-CO1",
+      "pos": 7443,
+      "ref": "AGA",
+      "alt": "A",
+      "transcript": "ENST00000361624.2",
+      "allele": "-",
+      "terms": [
+        "stop_lost"
+      ],
+      "vep_hgvsp": "ENSP00000354499.2:p.Ter514=",
+      "reply_sha256": "a67acaec4a698a2b7bd0aa88377c2208722f373bf9e23c14a101039042a37a9e",
+      "reply_id": "s467",
+      "echoed_input": "MT 7443 s467 AGA A . . ."
+    },
+    {
+      "symbol": "MT-ND6",
+      "pos": 14151,
+      "ref": "T",
+      "alt": "TA",
+      "transcript": "ENST00000361681.2",
+      "allele": "A",
+      "terms": [
+        "inframe_insertion",
+        "stop_retained_variant"
+      ],
+      "vep_hgvsp": "",
+      "reply_sha256": "cdad45b7e46d3efe1413022ceb0ad62fc315c32dbad60bb1894fb3acafd841ec",
+      "reply_id": "s642",
+      "echoed_input": "MT 14151 s642 T TA . . ."
+    }
+  ],
+  "boundary_cases": [
+    {
+      "input": "MT 4260 boundary0 CT CAAAT . . .",
+      "id": "boundary0",
+      "transcript": "ENST00000361390.2",
+      "allele": "AAA",
+      "terms": [
+        "inframe_insertion",
+        "incomplete_terminal_codon_variant"
+      ],
+      "hgvsc": "ENST00000361390.2:c.954_955insAAA",
+      "hgvsp": ""
+    },
+    {
+      "input": "MT 4260 boundary1 CT CACCT . . .",
+      "id": "boundary1",
+      "transcript": "ENST00000361390.2",
+      "allele": "ACC",
+      "terms": [
+        "inframe_insertion",
+        "incomplete_terminal_codon_variant"
+      ],
+      "hgvsc": "ENST00000361390.2:c.952_954dup",
+      "hgvsp": "ENSP00000354687.2:p.Thr318dup"
+    },
+    {
+      "input": "MT 4260 boundary2 C CTAG . . .",
+      "id": "boundary2",
+      "transcript": "ENST00000361390.2",
+      "allele": "TAG",
+      "terms": [
+        "stop_gained",
+        "inframe_insertion",
+        "incomplete_terminal_codon_variant"
+      ],
+      "hgvsc": "",
+      "hgvsp": ""
+    },
+    {
+      "input": "MT 4260 boundary3 C CAGA . . .",
+      "id": "boundary3",
+      "transcript": "ENST00000361390.2",
+      "allele": "AGA",
+      "terms": [
+        "stop_gained",
+        "inframe_insertion",
+        "incomplete_terminal_codon_variant"
+      ],
+      "hgvsc": "ENST00000361390.2:c.954_955insAGA",
+      "hgvsp": ""
+    },
+    {
+      "input": "MT 4260 boundary4 C CAGG . . .",
+      "id": "boundary4",
+      "transcript": "ENST00000361390.2",
+      "allele": "AGG",
+      "terms": [
+        "stop_gained",
+        "inframe_insertion",
+        "incomplete_terminal_codon_variant"
+      ],
+      "hgvsc": "ENST00000361390.2:c.954_955insAGG",
+      "hgvsp": ""
+    }
+  ],
+  "boundary_reply_sha256": "45f38cf51c9e55a8b5df2a9b4bc3d4bf3f7a5c6399a1f4c7bcb09c470de6d1c2"
+}

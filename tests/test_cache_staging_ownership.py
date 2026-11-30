@@ -1,8 +1,8 @@
-"""O5: independent operations own their staging bytes, including on failure.
+"""Independent operations own their staging bytes, including on failure.
 
 Scheduling only is injected; production writers, floors, stamps and publication
 run. Nested publication is a deterministic interleaving, without timing sleeps.
-The outside review's two-thread empty-cache publication is retained separately.
+The two-thread empty-cache publication case is kept separately.
 """
 
 import contextlib

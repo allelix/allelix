@@ -14,6 +14,7 @@ import click
 from rich.table import Table
 
 from allelix.annotators import configured_source
+from allelix.attribution import Placements, placement_index, site_names
 from allelix.cli import _helpers, main
 from allelix.cli._helpers import console
 from allelix.cli._options import (
@@ -26,8 +27,10 @@ from allelix.cli._options import (
 from allelix.databases import resolve_data_dir
 from allelix.models import NO_CALL_MARKER, Variant
 from allelix.parsers._helpers import normalize_chromosome, summary_chromosome
+from allelix.parsers.split_site import Outcome, rsid_views
 from allelix.reports._pipeline import BuildDiagnostics, UnusableInputError
 from allelix.reports.build_text import short_source
+from allelix.utils import source_id
 from allelix.utils.build_detect import (
     BUILD_GRCH38,
     SOURCE_CONTIG_LENGTHS,
@@ -36,12 +39,15 @@ from allelix.utils.build_detect import (
     detect_build,
 )
 from allelix.utils.markup import literal
+from allelix.utils.numbers import readable_int
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
+    from allelix.annotators.naming_chain import Named
     from allelix.exporters.plink import RecordKey
     from allelix.parsers.base import GenotypeParser
+    from allelix.parsers.split_site import SplitSite
     from allelix.parsers.vcf import SplitSiteWithheld
     from allelix.utils.build_detect import BuildDecision
 
@@ -204,20 +210,24 @@ def extract(
     # Why a requested rsID's call is a no-call where the reason is not in the
     # table (2.7.1: a split site whose records contradict each other).
     notes: dict[str, set[tuple[str, int]]] = {}
+    halves: dict[str, list[Variant]] = {}
     token = _EXTRACT_NOTES.set(notes)
+    halves_token = _EXTRACT_SITE_HALVES.set(halves)
     try:
         try:
-            found = _try_tabix_extract(file_path, wanted, sample, data_dir, build_override)
-        except BuildDecisionError as exc:
-            raise click.ClickException(str(exc)) from exc
-        if found is None:
-            # Sequential fallback — works for any parser.
-            found = _sequential_extract(parser, file_path, wanted, data_dir, build_override)
-            _maybe_print_vcf_index_hint(file_path)
+            try:
+                found = _try_tabix_extract(file_path, wanted, sample, data_dir, build_override)
+            except BuildDecisionError as exc:
+                raise click.ClickException(str(exc)) from exc
+            if found is None:
+                # Sequential fallback — works for any parser.
+                found = _sequential_extract(parser, file_path, wanted, data_dir, build_override)
+                _maybe_print_vcf_index_hint(file_path)
+        finally:
+            _EXTRACT_NOTES.reset(token)
+        _render_extract_table(file_path, wanted, found)
     finally:
-        _EXTRACT_NOTES.reset(token)
-
-    _render_extract_table(file_path, wanted, found)
+        _EXTRACT_SITE_HALVES.reset(halves_token)
     # Only for the call shown: a full no-call at the withheld site itself,
     # never another position's call of the same rsID, nor a call with a known
     # allele (a half call) that another group at the same locus left.
@@ -229,6 +239,8 @@ def extract(
             and (normalize_chromosome(chosen.chromosome), chosen.position) in notes[rsid]
         ):
             console.print(f"{literal(rsid)}: {literal(WITHHELD_SPLIT_SITE_NOTE)}")
+    for rsid in sorted(halves):
+        console.print(f"{literal(rsid)}: {literal(SPLIT_SITE_HALVES_NOTE)}")
 
 
 def _sequential_extract(
@@ -275,6 +287,10 @@ def _sequential_extract(
             parser, file_path, data_dir=data_dir, build_override=build_override
         ) as resolved:
             placements = _extract_placements(wanted, data_dir, resolved.decision.build)
+            # every answer is the file's call on the file's effective build, however it is
+            # found: a resolved call, a parser's reference or filtered record, a record a
+            # split site gives no call of its own, or a contradicting site's no-call
+            effective = resolved.decision.build
             if isinstance(parser, VcfParser):
                 loci: dict[str, list[tuple[int, str]]] = {}
                 for places in placements.values():
@@ -285,35 +301,79 @@ def _sequential_extract(
             for rsid, places in placements.items():
                 for locus in places:
                     placed_at.setdefault(locus, []).append(rsid)
+
+            # the rsIDs each split site's resolved calls answer by name, by site
+            site_answers: dict[int, set[str]] = {}
+
+            def take(variant: Variant, *, answered: frozenset[str] = frozenset()) -> None:
+                if variant.split_site is not None:
+                    site_answers.setdefault(id(variant.split_site), set()).update(
+                        _own_ids(variant)
+                    )
+                if variant.naming_conflict and _reports_genotype(variant):
+                    # the whole-call identity conflict: the chain names its
+                    # ALT nothing, so it answers no rsID (ADR-0054, ADR-0063);
+                    # only a no-call answers its own rejected ID, with -/-
+                    return
+                # A full split-site call whose ALTs two rsIDs name is the
+                # person's genotype under each of them.
+                for view in rsid_views(variant):
+                    if view.rsid in wanted and view.rsid != variant.rsid:
+                        streamed.setdefault(view.rsid, []).append(view)
+                own = _own_ids(variant)
+                if variant.is_half_call and not _carries_alt(variant):
+                    # a VCF record that carries no ALT beside a missing allele answers as the
+                    # same record called 0/0: never under its own rsID placed only elsewhere; a
+                    # chip call answers as its other genotypes do
+                    own = [
+                        name
+                        for name in own
+                        if not _placed_elsewhere(variant, placements.get(name, {}))
+                    ]
+                if any(name in wanted for name in own):
+                    for name in own:
+                        if name in wanted:
+                            call = variant if name == variant.rsid else replace(variant, rsid=name)
+                            streamed.setdefault(name, []).append(call)
+                    return
+                # A call recovery could not name (a no-call, a half call
+                # carrying only REF) is still the call at a placement.
+                if own or not _unnamed(variant):
+                    return
+                chrom = normalize_chromosome(variant.chromosome)
+                for rsid in [
+                    rsid
+                    for at in _stands_at(variant)
+                    for rsid in placed_at.get((chrom, at), [])
+                    if rsid not in answered
+                ]:
+                    streamed.setdefault(rsid, []).append(replace(variant, rsid=rsid))
+
             for variant in resolved.variants:
                 sequence += 1
                 if variant.record_index is None:
                     variant.record_index = sequence
-                if variant.rsid in wanted:
-                    streamed.setdefault(variant.rsid, []).append(variant)
-                else:
-                    # A call recovery could not name (a no-call, a half call
-                    # carrying only REF) is still the call at a placement.
-                    chrom = normalize_chromosome(variant.chromosome)
-                    targets = (
-                        [
-                            rsid
-                            for at in _stands_at(variant)
-                            for rsid in placed_at.get((chrom, at), [])
-                        ]
-                        if _unnamed(variant)
-                        else []
-                    )
-                    if not targets:
-                        continue
-                    for rsid in targets:
-                        streamed.setdefault(rsid, []).append(replace(variant, rsid=rsid))
+                take(variant)
                 rank = _contig_rank(getattr(parser, "contig_order", []))
                 skip = resolved.decision.skip_mt
                 if not resolved.must_exhaust and all(
                     _settled(r, streamed, parser, placements, rank, skip_mt=skip) for r in wanted
                 ):
                     break
+            if isinstance(parser, VcfParser):
+                # A record a decided site gives no call of its own (a site none
+                # of whose records passes, or a sibling beside the kept call;
+                # ADR-0062) is still in the file: one that carries no ALT answers
+                # its own rsIDs, or a placement it stands at (ADR-0054), except
+                # for an rsID one of the site's calls answers, whose call that is.
+                for site in parser.split_sites.sites:
+                    if site.withheld is not None:
+                        continue
+                    # the site's calls as resolution named them (a call may be
+                    # copied on its way, so never ``site.calls`` themselves)
+                    answered = frozenset(site_answers.get(id(site), ()))
+                    for variant in _uncalled_records(site):
+                        take(replace(variant, split_site=None, build=effective), answered=answered)
             skip_mt = resolved.decision.skip_mt
             _helpers._emit_build_notices(resolved.build_diagnostics())
     finally:
@@ -325,24 +385,39 @@ def _sequential_extract(
     # A split site withheld because its records contradict each other is in
     # the file: it is a no-call for the rsIDs its records name or that are
     # placed there, never absent and never a genotype (2.7.1).
+    attr = _attribution(placements)
     for site in getattr(parser, "split_site_withheld", []):
-        for rsid in wanted:
-            if rsid in site.rsids or (site.chromosome, site.position) in placements.get(rsid, {}):
-                streamed.setdefault(rsid, []).append(_withheld_no_call(rsid, site))
-                _note_withheld(rsid, site)
+        names = site_names(wanted, site.chromosome, site.position, site.refs, site.rsids, *attr)
+        for rsid in (name for name in names if name in wanted):
+            streamed.setdefault(rsid, []).append(_withheld_no_call(rsid, site, effective))
+            _note_withheld(rsid, site)
     found: dict[str, Variant] = {}
     for rsid in wanted:
-        candidates = _candidates(rsid, streamed, parser, placements)
+        candidates = [
+            v if v.build == effective else replace(v, build=effective)
+            for v in _candidates(rsid, streamed, parser, placements)
+        ]
         if skip_mt:
             # As the stream: MT records are left out when chrM has the hg19 length.
             candidates = [v for v in candidates if v.chromosome != "MT"]
         if candidates:
-            found[rsid] = _extract_choice(candidates, placements.get(rsid, {}), rank)
+            found[rsid] = _choose(rsid, candidates, placements.get(rsid, {}), rank)
     return found
 
 
 # ``extract`` (2.5.2): each requested rsID's placements on the build, with REF.
 _Placed = dict[str, dict[tuple[str, int], str]]
+
+
+def _attribution(
+    placements: _Placed,
+) -> tuple[Placements, dict[tuple[str, int], frozenset[str]]]:
+    """``extract``'s placements in ``allelix.attribution``'s form, with their index."""
+    out: Placements = {
+        rsid: frozenset((chrom, pos, ref.upper()) for (chrom, pos), ref in places.items())
+        for rsid, places in placements.items()
+    }
+    return out, placement_index(out)
 
 
 def _extract_placements(wanted: set[str], data_dir: Path | None, build: str) -> _Placed:
@@ -353,6 +428,12 @@ def _extract_placements(wanted: set[str], data_dir: Path | None, build: str) -> 
     not place, or for all of them when gnomAD is not ready (2.5.2).
     GRCh37: the identity table's GRCh37 placements, never GRCh38
     coordinates. Empty without them.
+
+    Where the identity table places an rsID as a single-base change on this
+    build, the table decides (ADR-0063): every locus it places the rsID at
+    answers, its indel loci included, and a gnomAD locus it does not place
+    it at is dropped, so no record there answers under it. An rsID with
+    only indel placements is identity unavailable and keeps gnomAD's.
     """
     from allelix.annotators.gnomad import GnomadAnnotator
     from allelix.annotators.rsid_identity import RsidIdentityAnnotator
@@ -368,18 +449,29 @@ def _extract_placements(wanted: set[str], data_dir: Path | None, build: str) -> 
                         out.setdefault(rsid, {})[(normalize_chromosome(chrom), pos)] = ref.upper()
     if build not in ("GRCh37", BUILD_GRCH38):
         return out
-    unplaced = wanted - out.keys()
-    if not unplaced:
-        return out
     identity = configured_source("rsid_identity", RsidIdentityAnnotator, resolved_dir)
     with identity:
         if not identity.is_ready():
             return out
-        rows_by_rsid = identity.placements(unplaced)
+        rows_by_rsid = identity.placements(set(wanted))
+    unplaced = wanted - out.keys()
     for rsid, identity_rows in rows_by_rsid.items():
-        for chrom, pos37, ref37, _a37, pos38, ref38, _a38 in identity_rows:
-            pos, ref = (pos37, ref37) if build == "GRCh37" else (pos38, ref38)
-            out.setdefault(rsid, {})[(normalize_chromosome(chrom), pos)] = ref.upper()
+        loci: dict[tuple[str, int], str] = {}
+        base: set[tuple[str, int]] = set()
+        for chrom, pos37, ref37, a37, pos38, ref38, a38 in identity_rows:
+            pos, ref, alt = (pos37, ref37, a37) if build == "GRCh37" else (pos38, ref38, a38)
+            if not pos:
+                continue
+            locus = (normalize_chromosome(chrom), pos)
+            loci[locus] = ref.upper()
+            if len(ref) == len(alt) == 1:
+                base.add(locus)
+        if rsid in unplaced:
+            if loci:
+                out.setdefault(rsid, {}).update(loci)
+        elif base:
+            # the table decides: all its loci answer, gnomAD's elsewhere answers nothing
+            out[rsid] = dict(loci)
     return out
 
 
@@ -390,9 +482,23 @@ def _candidates(
     places = placements.get(rsid, {})
     out = list(streamed.get(rsid, []))
     for named, locus, variant in getattr(parser, "extract_candidates", []):
+        if named == rsid and _placed_elsewhere(variant, places):
+            continue
         if named == rsid or (locus is not None and locus in places):
             out.append(variant if variant.rsid == rsid else replace(variant, rsid=rsid))
     return out
+
+
+def _placed_elsewhere(variant: Variant, places: dict[tuple[str, int], str]) -> bool:
+    """Whether a reference call's own rsID is placed, but at no locus the call stands at.
+
+    Such a name is answered only with no genotype (a no-call, or a filtered
+    record's ``-/-``): ``G/G`` under it would claim that rsID's genotype at a
+    locus it is not placed at.
+    """
+    if not places or not _reports_genotype(variant):
+        return False
+    return not any((variant.chromosome, at) in places for at in _stands_at(variant))
 
 
 def _settled(
@@ -454,41 +560,142 @@ def _known_allele(v: Variant) -> bool:
     return any(a and a != NO_CALL_MARKER for a in (v.allele1, v.allele2))
 
 
+def _call_tier(v: Variant) -> int:
+    """0 for a full call, 1 for a half call (C/-), 2 for a call with no allele."""
+    known = sum(bool(a) and a != NO_CALL_MARKER for a in (v.allele1, v.allele2))
+    return 2 - known
+
+
+def _reference_call(v: Variant) -> bool:
+    """Whether a full call is the reference on both copies (``0/0``, G/G)."""
+    ref = (v.ref or "").upper()
+    return bool(ref) and v.allele1.upper() == ref and v.allele2.upper() == ref
+
+
+def _choose(
+    rsid: str,
+    candidates: list[Variant],
+    places: dict[tuple[str, int], str],
+    rank: dict[str, int],
+) -> Variant:
+    """The call ``extract`` shows for ``rsid``, noting a split site's half calls.
+
+    Where the call is a half call of a split site whose records agree but
+    are not one genotype, every half call of that site for ``rsid`` is shown
+    with it, in record order (``A/- + C/-``), never a genotype the records
+    do not give.
+    """
+    chosen = _extract_choice(candidates, places, rank)
+    site = chosen.split_site
+    halves = _EXTRACT_SITE_HALVES.get()
+    if (
+        halves is not None
+        and site is not None
+        and site.outcome is Outcome.HALVES
+        and chosen.is_half_call
+    ):
+        halves[rsid] = sorted(
+            (c for c in candidates if c.split_site is site and c.is_half_call),
+            key=lambda c: c.record_index if c.record_index is not None else 0,
+        )
+    return chosen
+
+
 def _extract_choice(
     candidates: list[Variant], places: dict[tuple[str, int], str], rank: dict[str, int]
 ) -> Variant:
-    """The one call ``extract`` shows for an rsID (supervisor ruling, ADR-0054).
+    """The one call ``extract`` shows for an rsID (ADR-0054).
 
     1. A call at one of its placements beats one elsewhere; a no-call at a
        placement still beats a usable call elsewhere. A padded record is at
        a placement when it trims to it (ADR-0061).
-    2. Among calls at a placement, a call with a known allele (a full call
-       or a half call) beats a full no-call or a rejected record, so a
-       rejected sibling never hides a split site's passing half call.
+    2. Among calls at a placement, or at the one position all of an
+       unplaced rsID's calls stand at, a full call beats a half call, and a
+       half call beats a full no-call or a rejected record: a rejected
+       sibling never hides a split site's passing half call, and a half
+       call never hides a full call of the same ALT. At one position, and
+       before that tier, a call carrying an ALT, full or half, beats a
+       call that reports only REF (``0/0``, or a half call ``G/-``) from a
+       sibling record of another allele
+       (another REF or ALT: ``GA>G`` beside ``GAA>G`` too), at a placement
+       or, for an unplaced rsID, at the one position its calls stand at, so
+       such a sibling never hides the call analyze reads.
     3. Then file order: the header's contig order, then POS, then line.
        A call at a placement takes that placement's position, so a padded
        call ties with the same call written trimmed (ADR-0061).
        Without a header contig list (array files), line order alone.
     """
 
-    def key(v: Variant) -> tuple[bool, bool, int, int, int]:
+    def standing(v: Variant) -> tuple[str, int] | None:
         # A call stands at its POS and, padded, at its trimmed site (ADR-0061);
         # at a placement it ranks by that placement, so a padded call and the
         # same call written trimmed tie and the earlier record wins.
         # Placements and the contig rank use the lookup name (23 is X).
         name = normalize_chromosome(v.chromosome)
-        standing = [(name, at) for at in _stands_at(v) if (name, at) in places]
-        mapped = bool(standing)
+        at = [(name, pos) for pos in _stands_at(v) if (name, pos) in places]
+        if not at:
+            return None
+        return min(at, key=lambda locus: (rank.get(locus[0], len(rank)), locus[1]))
+
+    # The mapped loci where a full call carries an ALT, with the alleles (REF
+    # and ALT fields) of its records: a reference call from a sibling record
+    # of another allele at the same locus (``G>T 0/0`` beside ``G>A 0/1``, or
+    # ``GA>G 0/0`` beside ``GAA>G 1/1``, whose ALT fields are the same) does
+    # not hide it. Duplicates of one allele keep line order; an unmapped call,
+    # or one at another locus, is no sibling.
+    def allele(v: Variant) -> tuple[str, str]:
+        return ((v.ref or "").upper(), (v.input_alt or "").upper())
+
+    # Calls of an rsID with no placement, all at one position (a split site's
+    # records, the rsID their ID columns hold), are ranked by tier there too:
+    # a rejected sibling never hides the passing half call, and a reference
+    # sibling of another allele never hides the call analyze reads.
+    unplaced = {
+        (normalize_chromosome(c.chromosome), c.position) for c in candidates if standing(c) is None
+    }
+
+    def site(v: Variant) -> tuple[str, int] | None:
+        locus = standing(v)
+        if locus is None and len(unplaced) == 1:
+            return (normalize_chromosome(v.chromosome), v.position)
+        return locus
+
+    def carries_alt(v: Variant) -> bool:
+        ref = (v.ref or "").upper()
+        return any(a and a != NO_CALL_MARKER and a.upper() != ref for a in (v.allele1, v.allele2))
+
+    def reference_only(v: Variant) -> bool:
+        # a full or half call whose known alleles are all REF (G/G, G/-)
+        ref = (v.ref or "").upper()
+        known = [a.upper() for a in (v.allele1, v.allele2) if a and a != NO_CALL_MARKER]
+        return bool(ref) and bool(known) and all(a == ref for a in known)
+
+    carrying: dict[tuple[str, int], set[tuple[str, str]]] = {}
+    for c in candidates:
+        locus = site(c)
+        if locus is not None and carries_alt(c):
+            carrying.setdefault(locus, set()).add(allele(c))
+
+    def key(v: Variant) -> tuple[bool, bool, int, int, int, int]:
+        locus = standing(v)
+        mapped = locus is not None
         chrom, pos = (
-            min(standing, key=lambda locus: (rank.get(locus[0], len(rank)), locus[1]))
-            if mapped
-            else (name, v.position)
+            locus if locus is not None else (normalize_chromosome(v.chromosome), v.position)
         )
         line = v.record_index if v.record_index is not None else 0
-        no_allele = mapped and not _known_allele(v)
+        tier = _call_tier(v) if mapped or len(unplaced) == 1 else 0
+        # At one locus (mapped, or the one position of an unplaced rsID's
+        # calls), a call carrying an ALT, full or half, before a reference call
+        # of a sibling record of another allele, whatever their tiers.
+        here = site(v)
+        reference = (
+            here is not None
+            and reference_only(v)
+            and bool(carrying.get(here, set()) - {allele(v)})
+        )
         if not rank:
-            return (not mapped, no_allele, 0, 0, line)
-        return (not mapped, no_allele, rank.get(chrom, len(rank)), pos, line)
+            return (not mapped, reference, tier, 0, 0, line)
+        return (not mapped, reference, tier, rank.get(chrom, len(rank)), pos, line)
 
     return min(candidates, key=key)
 
@@ -677,10 +884,11 @@ def _execute_tabix_extract(
                             ),
                             aliases,
                             raw_cache,
+                            source_v1=header.source_id_v1 is True,
                         )
                     )
                 if candidates:
-                    found[rsid] = _extract_choice(candidates, places, rank)
+                    found[rsid] = _choose(rsid, candidates, places, rank)
         finally:
             tabix_file.close()
     finally:
@@ -748,6 +956,8 @@ def _indexed_candidates(
     resolve: Callable[[list[Variant]], object],
     contig_aliases: dict[str, tuple[str, ...]],
     raw_cache: dict[tuple[str, int], list[str]] | None = None,
+    *,
+    source_v1: bool = False,
 ) -> list[Variant]:
     """``rsid``'s calls from the records an index returns at one placement.
 
@@ -757,10 +967,13 @@ def _indexed_candidates(
     including a gVCF block covering the position; or a call that resolution
     left without an rsID (a no-call, a REF-only half call). Each call keeps its order
     among the fetched records as ``record_index``. ``raw_cache`` keeps each
-    interval's rows for the extraction, so an interval is fetched once.
+    interval's rows for the extraction, so an interval is fetched once. A record
+    an earlier pass rewrote takes its input IDs from ``ALLELIX_SOURCE_ID``, read
+    as the sequential parser reads it (``source_v1``: the header declares it v1).
     """
     from allelix.parsers.vcf import (
         VcfQualityStats,
+        _locus_of,
         _parse_record,
         extract_reference_candidates,
         split_site_calls,
@@ -771,6 +984,8 @@ def _indexed_candidates(
     streamed: list[Variant] = []
     out: list[Variant] = []
     loci = {chrom: [(pos, ref)]}
+    # This placement, as analyze attributes a withheld site (ADR-0062, 2.8).
+    placed = _attribution({rsid: {(chrom, pos): ref}})
     lines = raw_cache.get((chrom, pos)) if raw_cache is not None else None
     if lines is None:
         lines = []
@@ -782,6 +997,9 @@ def _indexed_candidates(
             lines.extend(_read_index_rows(rows))
         if raw_cache is not None:
             raw_cache[(chrom, pos)] = lines
+
+    # the lines of the records a site gives no call of its own (``end_site``)
+    uncalled: set[int] = set()
 
     def take(variant: Variant, order: int) -> None:
         if pos in _stands_at(variant):
@@ -795,16 +1013,33 @@ def _indexed_candidates(
 
     def end_site() -> None:
         withheld: list[SplitSiteWithheld] = []
-        for call in split_site_calls(site, sample_idx, stats, withheld):
+        calls = split_site_calls(site, sample_idx, stats, withheld)
+        for call in calls:
             take(call, call.record_index if call.record_index is not None else 0)
+        if not withheld:
+            # a record the site gives no call of its own, carrying no ALT, is
+            # still in the file (ADR-0054)
+            given = {c.record_index for c in calls}
+            for variant, order, _cols in site:
+                if variant is not None and order not in given and not _carries_alt(variant):
+                    uncalled.add(order)
+                    take(replace(variant, split_site=None), order)
         for held in withheld:
-            if rsid in held.rsids or (held.chromosome, held.position) == (chrom, pos):
-                out.append(_withheld_no_call(rsid, held))
+            if rsid in site_names(
+                {rsid}, held.chromosome, held.position, held.refs, held.rsids, *placed
+            ):
+                out.append(_withheld_no_call(rsid, held, BUILD_GRCH38))
                 _note_withheld(rsid, held)
         site.clear()
 
     for order, line in enumerate(lines, start=1):
         cols = line.split("\t")
+        if len(cols) >= 8 and source_id.FIELD in cols[7]:
+            # the input IDs, never the display ID, as ``VcfParser.parse`` reads them
+            _present, source = source_id.read(cols[7], source_v1)
+            if source is not None:
+                cols[2] = source
+                line = "\t".join(cols)
         if site and (len(cols) < 8 or (site[0][2][0], site[0][2][1]) != (cols[0], cols[1])):
             end_site()
         variant, state = _parse_record(cols, line, sample_idx, stats, want_state=True)
@@ -812,8 +1047,10 @@ def _indexed_candidates(
             for named, locus, call in extract_reference_candidates(
                 cols, state, order, rsids=frozenset({rsid}), loci=loci
             ):
+                if named == rsid and _placed_elsewhere(call, {(chrom, pos): ""}):
+                    continue
                 if named == rsid or locus == (chrom, pos):
-                    out.append(call if call.rsid == rsid else replace(call, rsid=rsid))
+                    out.append(replace(call, rsid=rsid, build=BUILD_GRCH38))
         if split_site_component(cols, sample_idx):
             if variant is not None:
                 variant.record_index = order
@@ -822,10 +1059,39 @@ def _indexed_candidates(
             take(variant, order)
     if site:
         end_site()
+    # every record fetched at a call's position, as the sequential parser gives
+    # them (``VcfParser.parse``), for the naming chain
+    at_locus: dict[tuple[str, int], list[tuple[int, str, str, str]]] = {}
+    for order, line in enumerate(lines, start=1):
+        cols = line.split("\t")
+        if len(cols) < 8:
+            continue
+        if source_id.FIELD in cols[7]:
+            _present, source = source_id.read(cols[7], source_v1)
+            if source is not None:
+                cols[2] = source
+        locus = _locus_of(cols, {})
+        if locus is not None:
+            at_locus.setdefault(locus, []).append((order, cols[3], cols[4], cols[2]))
+    for v in streamed:
+        rows = at_locus.get((v.chromosome, v.position))
+        if rows is not None and len(rows) > 1:
+            v.locus_records = tuple(r for r in rows if r[0] != v.record_index or v.split_site)
     resolve(streamed)
-    out.extend(v for v in streamed if v.rsid == rsid)
-    # A call recovery could not name is the call at this placement too.
-    out.extend(replace(v, rsid=rsid) for v in streamed if _unnamed(v))
+    # the whole-call identity conflict answers no rsID (ADR-0054, ADR-0063);
+    # only a no-call answers its own rejected ID, with -/-
+    streamed = [v for v in streamed if not (v.naming_conflict and _reports_genotype(v))]
+    streamed.extend(view for v in list(streamed) for view in rsid_views(v) if view.rsid != v.rsid)
+    # a call that answers the rsID by name is its answer here: a record a site
+    # gives no call of its own answers the placement only where none does
+    by_name = any(rsid in _own_ids(v) for v in streamed if v.record_index not in uncalled)
+    for v in streamed:
+        own = _own_ids(v)
+        if rsid in own:
+            out.append(v if v.rsid == rsid else replace(v, rsid=rsid))
+        elif not own and _unnamed(v) and not (by_name and v.record_index in uncalled):
+            # A call recovery could not name is the call at this placement too.
+            out.append(replace(v, rsid=rsid))
     return out
 
 
@@ -836,6 +1102,16 @@ def _indexed_candidates(
 # only when the call shown is the no-call at that site.
 _EXTRACT_NOTES: ContextVar[dict[str, set[tuple[str, int]]] | None] = ContextVar(
     "_EXTRACT_NOTES", default=None
+)
+# The half calls of an agreeing split site shown together for an rsID,
+# set by ``extract`` for its run as the notes are.
+_EXTRACT_SITE_HALVES: ContextVar[dict[str, list[Variant]] | None] = ContextVar(
+    "_EXTRACT_SITE_HALVES", default=None
+)
+
+SPLIT_SITE_HALVES_NOTE = (
+    "written over several VCF records that are not one genotype; each allele is "
+    "assessed alone (analyze gives each to the sources that read one allele)."
 )
 
 
@@ -851,10 +1127,11 @@ WITHHELD_SPLIT_SITE_NOTE = (
 )
 
 
-def _withheld_no_call(rsid: str, site: SplitSiteWithheld) -> Variant:
-    """A no-call for ``rsid`` at a split site withheld because its records contradict."""
+def _withheld_no_call(rsid: str, site: SplitSiteWithheld, build: str) -> Variant:
+    """A no-call for ``rsid`` on ``build`` at a split site whose records contradict."""
     return Variant(
         rsid=rsid,
+        build=build,
         chromosome=site.chromosome,
         position=site.position,
         allele1=NO_CALL_MARKER,
@@ -871,6 +1148,44 @@ def _stands_at(variant: Variant) -> set[int]:
     if variant.ref is None or not variant.ref_from_input:
         return {variant.position}
     return set(record_positions(variant.position, variant.ref, variant.input_alt))
+
+
+def _carries_alt(variant: Variant) -> bool:
+    """Whether a call carries an allele other than REF (not a no-call, not REF only)."""
+    called = {a.upper() for a in (variant.allele1, variant.allele2) if a and a != NO_CALL_MARKER}
+    return bool(called - {(variant.ref or "").upper()})
+
+
+def _reports_genotype(variant: Variant) -> bool:
+    """Whether a call shows an allele (a reference call too), not a no-call.
+
+    A written rsID the identity table places elsewhere is answered only by a
+    call that shows no genotype under it: a reference call's ``G/G`` would
+    claim that rsID's genotype at a locus the table does not place it at.
+    """
+    return any(a and a != NO_CALL_MARKER for a in (variant.allele1, variant.allele2))
+
+
+def _uncalled_records(site: SplitSite) -> list[Variant]:
+    """A decided site's records that no call of the site stands for and that carry no ALT."""
+    given = {c.record_index for c in site.calls}
+    return [
+        r.variant
+        for r in site.records
+        if r.variant is not None and r.index not in given and not _carries_alt(r.variant)
+    ]
+
+
+def _own_ids(variant: Variant) -> list[str]:
+    """The rsIDs a call answers by its own ID column (ADR-0054).
+
+    Its rsID, and, where it carries no ALT, every rsID its ID column lists:
+    a listed rsID is the record's ID too.
+    """
+    own = [variant.rsid] if variant.rsid.startswith("rs") else []
+    if not _carries_alt(variant):
+        own += [x for x in variant.listed_rsids if x not in own]
+    return own
 
 
 def _unnamed(variant: Variant) -> bool:
@@ -992,8 +1307,26 @@ def _maybe_print_vcf_index_hint(file_path: Path) -> None:
         )
 
 
+def _shown_genotype(variant: Variant) -> str:
+    """The genotype cell extract shows for ``variant``.
+
+    A real ALT beside a spanning deletion's ``*`` shows its known allele
+    first (``A/-``), in either ALT order and whichever GT slot holds it,
+    phased or not, as its split form's half call does.
+    """
+    known, sep, other = variant.genotype.partition("/")
+    if variant.star_half and sep and known == "-" and other != "-":
+        return f"{other}/-"
+    return variant.genotype
+
+
 def _render_extract_table(file_path: Path, wanted: set[str], found: dict[str, Variant]) -> None:
-    """Render the extract result as a Rich table."""
+    """Render the extract result as a Rich table.
+
+    An rsID shown with a split site's half calls gets one row whose
+    genotype lists them in record order: ``A/- + C/-``.
+    """
+    halves = _EXTRACT_SITE_HALVES.get() or {}
     table = Table(title=f"Genotypes from {literal(file_path.name)}")
     table.add_column("rsID", style="cyan", no_wrap=True)
     table.add_column("Chr", no_wrap=True)
@@ -1006,11 +1339,15 @@ def _render_extract_table(file_path: Path, wanted: set[str], found: dict[str, Va
         if variant is None:
             table.add_row(literal(rsid), "—", "—", "[red]not in file[/red]", "—", "—")
             continue
+        shown = halves.get(rsid)
+        genotype = (
+            " + ".join(_shown_genotype(v) for v in shown) if shown else _shown_genotype(variant)
+        )
         table.add_row(
             literal(variant.rsid),
             literal(variant.chromosome),
             f"{variant.position:,}",
-            literal(variant.genotype),
+            literal(genotype),
             "yes" if variant.is_heterozygous else "no",
             "[red]yes[/red]" if variant.is_no_call else "no",
         )
@@ -1221,6 +1558,126 @@ def compare(
         console.print(chrom_table)
 
 
+# One shared empty ``naming_kept`` for every exported row: the export reads none,
+# and a dict per row is most of what a row holds beyond 2.7.1's.
+_NOTHING_KEPT: dict[int, str] = {}
+
+
+class _PlinkNames:
+    """Each record's PLINK ID as the analysis names its ALTs, taken from a stream as it is read.
+
+    The stream is read with the split sites decided (ADR-0062), so a
+    record's ALTs are named with every other record at its position. A
+    decided site (``sites``, kept by the parser before its calls are given)
+    gives its calls, which only name its records, then each record's own
+    per-record copy, which is the record's row. Any other call is its own
+    row, named by its own naming. Each row keeps only what the export reads.
+    """
+
+    def __init__(self, sites: list[SplitSite]) -> None:
+        self.sites = sites
+        self.seen = 0
+        self.decided: set[int] = set()
+        self.at_sites: set[int] = set()
+        # names and conflicts from a site's calls, until its records' rows are read
+        self.pending: dict[int, dict[str, str]] = {}
+        self.conflict: set[int] = set()
+        # names the identity table places on another ALT of the site that still name their ALT
+        # (ClinVar's own rsID, ADR-0063's amendment), by record, and the rows they name: such a
+        # row codes its record's own alleles, never the other ALT's pair for that rsID
+        self.beside: dict[int, set[str]] = {}
+        self.own_alleles: set[RecordKey] = set()
+
+    def row(self, v: Variant) -> Variant | None:
+        """``v`` named as its row, or None for a site's call."""
+        while self.seen < len(self.sites):
+            site = self.sites[self.seen]
+            self.decided.add(id(site))
+            self.at_sites.update(r.index for r in site.records)
+            self.seen += 1
+        if v.split_site is not None and id(v.split_site) in self.decided:
+            for (record, alt), named in (v.naming or {}).items():
+                self.pending.setdefault(record, {})[alt] = _row_name(named)
+                if named.rsid and named.rsid in named.rejected:
+                    self.beside.setdefault(record, set()).add(named.rsid)
+            if v.naming_conflict:
+                # a half call is its own record's conflict; a joined call, every record's
+                if v.split_site.outcome is Outcome.HALVES:
+                    if v.record_index is not None:
+                        self.conflict.add(v.record_index)
+                else:
+                    self.conflict.update(record for record, _alt in v.naming or {})
+            return None
+        own_beside = {
+            named.rsid
+            for (record, _alt), named in (v.naming or {}).items()
+            if record == v.record_index and named.rsid and named.rsid in named.rejected
+        }
+        if v.record_index in self.at_sites:
+            # a decided site's record's own copy, named by the site's calls; a site
+            # that gives no call (withheld) names its records by their own naming
+            names = self.pending.pop(v.record_index, None)
+            if names is None:
+                names = _own_row_names(v)
+            conflict = v.record_index in self.conflict
+            self.conflict.discard(v.record_index)
+            own_beside |= self.beside.pop(v.record_index, set())
+        else:
+            names = _own_row_names(v)
+            conflict = bool(v.naming_conflict)
+        if names is not None:
+            v.rsid = _plink_name(v, names, conflict)
+        if v.rsid and v.rsid in own_beside:
+            from allelix.exporters.plink import plink_record_key
+
+            self.own_alleles.add(plink_record_key(v))
+        v.naming = None
+        v.alt_names = None
+        v.naming_kept = _NOTHING_KEPT
+        return v
+
+
+def _own_row_names(v: Variant) -> dict[str, str] | None:
+    """Each ALT's row name from ``v``'s own record's naming, or None without one.
+
+    The naming holds every record read at the position; this row is its own
+    record's (or a joined call's records'), so a sibling's name for the same
+    ALT (GA>G beside GAA>G) is not it.
+    """
+    if not v.naming:
+        return None
+    own = {record for _allele, record in v.allele_records or ()}
+    if not own and v.record_index is not None:
+        own = {v.record_index}
+    return {alt: _row_name(named) for (record, alt), named in v.naming.items() if record in own}
+
+
+def _row_name(named: Named) -> str:
+    """An ALT's name as a PLINK row may carry it.
+
+    A position-found name the identity table places at another locus
+    (ClinVar's own row label, ADR-0063) is dropped, never written. ClinVar's
+    own rsID that the table places only on another ALT of the site still
+    names its ALT, on the .bim row too.
+    """
+    return "" if named.rsid in (named.clinvar_rejected & named.foreign) else named.rsid
+
+
+def _plink_name(v: Variant, names: dict[str, str], conflict: bool) -> str:
+    """A record's PLINK ID: its called ALT's name; a two-ALT call's one name, or none.
+
+    A merged call of two ALTs two rsIDs name is one row that cannot carry
+    both: it gets the generated ID (2.7.1 kept the record's written rsID).
+    """
+    if conflict:
+        return ""
+    carried = {a.upper() for a in (v.allele1, v.allele2)} - {NO_CALL_MARKER, (v.ref or "").upper()}
+    found = {names[a] for a in carried if a in names}
+    if len(found) == 1 and set(carried) <= set(names):
+        return found.pop()
+    return ""
+
+
 @main.group()
 def export() -> None:
     """Export parsed genotype data to other formats."""
@@ -1319,19 +1776,40 @@ def export_plink_cmd(
     # rsID-less records (VCF ID=.) are resolved to rsIDs before
     # the rsID-keyed gnomAD ref/alt lookup below, so they get proper A1/A2
     # coding instead of exporting as monomorphic.
-    with _helpers._resolved_variants(
-        parser, file_path, data_dir=resolved, build_override=build_override
-    ) as resolved_stream:
-        variants = list(resolved_stream.variants)
-        effective_build = resolved_stream.decision.build
-        diagnostics = resolved_stream.build_diagnostics()
-        _helpers._emit_build_notices(diagnostics)
+    # A VCF is read once with its split sites decided (ADR-0062): each record
+    # is still written on its own row, named as the analysis names its ALTs,
+    # with every record at the position.
+    sites: list[SplitSite] = []
+    plink_names = _PlinkNames(sites) if isinstance(parser, VcfParser) else None
+    if isinstance(parser, VcfParser):
+        parser.combine_split_sites = True
+        parser.decided_sites = sites
+    try:
+        with _helpers._resolved_variants(
+            parser, file_path, data_dir=resolved, build_override=build_override
+        ) as resolved_stream:
+            if plink_names is None:
+                variants = list(resolved_stream.variants)
+            else:
+                variants = [
+                    row
+                    for v in resolved_stream.variants
+                    if (row := plink_names.row(v)) is not None
+                ]
+            effective_build = resolved_stream.decision.build
+            diagnostics = resolved_stream.build_diagnostics()
+            _helpers._emit_build_notices(diagnostics)
+    finally:
+        if isinstance(parser, VcfParser):
+            parser.combine_split_sites = False
+            parser.decided_sites = None
 
     # Sort by the chromosome code the .bim gets, then position, so the .bim
     # has contiguous chromosome blocks — PLINK1.9 rejects split chromosomes.
     def bim_order(v: Variant) -> tuple[int, str, int]:
         code = plink_chromosome(v)
-        rank = int(code) if code.isdigit() and 1 <= int(code) <= 26 else 99
+        number = readable_int(code)
+        rank = number if number is not None and 1 <= number <= 26 else 99
         return rank, code, v.position
 
     variants.sort(key=bim_order)
@@ -1373,6 +1851,11 @@ def export_plink_cmd(
             console.print("[yellow]gnomAD lookup failed; using fallback allele coding.[/yellow]")
             gnomad_map = {}
         record_alleles.update(gnomad_map)
+    # A row named by ClinVar's own rsID that the identity table places on another ALT of the
+    # site (ADR-0063's amendment) codes the record's own alleles: never the pair gnomAD or the
+    # table gives that rsID, which is the other ALT's, so a called heterozygote is never missing.
+    for key in plink_names.own_alleles if plink_names is not None else ():
+        record_alleles.pop(key, None)
 
     try:
         counts = export_plink(

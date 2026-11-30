@@ -6,9 +6,8 @@ ADR-0056: every requested destination (and the --diff baseline it reads) is
 checked before cache setup or the freshness refresh, so a mistyped option
 stops the command at once, not after the update step and the analysis. This
 holds for `analyze`, `methylation` and `pharmacogenomics`, which share the
-run. The two `test_r07_*` tests and their fixtures are reviewer C's (outside
-review of 2.6.0 RC4, finding R4-07), unchanged but for line wrapping.
-Synthetic data only.
+run. The two tests of the extension and the baseline and their fixtures are
+kept as first written, but for line wrapping. Synthetic data only.
 """
 
 from __future__ import annotations
@@ -92,7 +91,7 @@ def analyze_inputs(tmp_path, monkeypatch):
     return data, genome, calls
 
 
-def test_r07_unknown_output_extension_is_refused_before_the_update_step(tmp_path, analyze_inputs):
+def test_unknown_output_extension_is_refused_before_the_update_step(tmp_path, analyze_inputs):
     """ADR-0056: every requested report destination is validated before cache
     setup or refresh. `--output report.txt` (no --report-format) is refused only
     after the update step (network probes, cache rebuilds) and the whole analysis."""
@@ -106,7 +105,7 @@ def test_r07_unknown_output_extension_is_refused_before_the_update_step(tmp_path
     assert calls == [], f"the update step ran before the destination was refused: {calls}"
 
 
-def test_r07_unreadable_diff_baseline_is_refused_before_the_update_step(tmp_path, analyze_inputs):
+def test_unreadable_diff_baseline_is_refused_before_the_update_step(tmp_path, analyze_inputs):
     data, genome, calls = analyze_inputs
     baseline = tmp_path / "baseline.json"
     baseline.write_text("not json")

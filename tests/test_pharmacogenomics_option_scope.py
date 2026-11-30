@@ -70,7 +70,7 @@ def test_other_report_commands_keep_the_released_option_interface(dispatch, comm
     source, calls = dispatch
     run = CliRunner().invoke(main, [command, str(source), *option])
     if command == "analyze" and option == ("--include-gwas",):
-        # SUP clarification: this was never an analyze option; do not add it.
+        # This was never an analyze option; do not add it.
         assert run.exit_code == 2 and "--include-gwas" in run.output
         assert calls == []
         return

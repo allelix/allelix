@@ -136,3 +136,11 @@ Since ADR-0047, a call with `*` on one or both haplotypes is counted
 (`spanning_deletion_calls`), listed by site (`spanning_deletion_sites`)
 and reported as not assessed. Before, only a `*` on exactly one haplotype
 was counted.
+
+## Amendment 2.8 (2026-11-21): the real ALT beside a spanning deletion
+
+`*` stays symbolic and is never an allele, and the star allele is never
+assessed. A passing call of a real ALT and `*` (`1/2` on `A,*`) is no
+longer withheld whole: since 2.8 the real ALT is assessed as a half call
+(ADR-0047, amendment 2.8). A call naming no real ALT beside `*` still yields
+no Variant.

@@ -32,6 +32,7 @@ from allelix.annotators.clinvar import (
 from allelix.annotators.pharmgkb import PharmGKBAnnotator, signal_lacks_cpic
 from allelix.databases import resolve_data_dir
 from allelix.databases.manager import compare_signals
+from allelix.databases.transcript_loader import BUILDS as TRANSCRIPT_BUILDS
 from allelix.parsers import ParserNotFoundError, detect_parser, get_parser_by_name
 from allelix.parsers._helpers import (
     INPUT_NOTICE_CODES,
@@ -52,7 +53,11 @@ from allelix.reports._pipeline import (
     run_analysis,
 )
 from allelix.reports._sources import ReportWarning, build_sources, clinvar_skipped_warning
-from allelix.reports.association_text import strand_abstention_lines
+from allelix.reports.association_text import (
+    direction_conflict_line,
+    forward_conflict_line,
+    strand_abstention_lines,
+)
 from allelix.reports.clinvar_text import (
     common_allele_line,
     scored_down_line,
@@ -73,6 +78,7 @@ from allelix.reports.json_report import render_json
 from allelix.reports.terminal import render_terminal, render_terminal_diff
 from allelix.utils.build_detect import BuildDecisionError, needs_late_seeds
 from allelix.utils.markup import literal
+from allelix.utils.numbers import readable_int
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterator
@@ -83,6 +89,7 @@ if TYPE_CHECKING:
     from allelix.annotators.cadd import CaddAnnotator
     from allelix.annotators.gnomad import GnomadAnnotator
     from allelix.annotators.rsid_identity import RsidIdentityAnnotator
+    from allelix.annotators.transcripts import TranscriptAnnotator
     from allelix.attribution import Placements
     from allelix.config import AllelixConfig
     from allelix.databases.cache_state import CacheStatus
@@ -99,9 +106,14 @@ _NAMED_CHROM_ORDER = {"X": 0, "Y": 1, "MT": 2}
 
 
 def _chrom_sort_key(chrom: str) -> tuple[int, int, str]:
-    """Sort key: autosomes (1-22), then X/Y/MT, then unknowns alphabetically."""
-    if chrom.isdigit():
-        return (0, int(chrom), "")
+    """Sort key: autosomes (1-22), then X/Y/MT, then unknowns alphabetically.
+
+    A number ``int`` refuses (``²``, or past Python's digit limit) is an
+    unknown name, after every numbered chromosome (2.8).
+    """
+    number = readable_int(chrom)
+    if number is not None:
+        return (0, number, "")
     if chrom in _NAMED_CHROM_ORDER:
         return (1, _NAMED_CHROM_ORDER[chrom], "")
     return (2, 0, chrom)
@@ -500,11 +512,13 @@ class _ResolvedStream:
         """
         from allelix.reports._pipeline import high_value_states
 
+        ledger = getattr(self._parser, "split_sites", None)
         return high_value_states(
             getattr(self._parser, "quality_stats", None),
             self._placements,
             self._high_value,
             build,
+            ledger.sites if ledger is not None else (),
         )
 
 
@@ -955,6 +969,12 @@ def _emit_runtime_nudges(result: object, missing_resolvers: tuple[str, ...] = ()
         )
     for line in strand_abstention_lines(getattr(result, "strand_abstentions", {})):
         console.print(f"[dim]{literal(line)}[/dim]")
+    direction_conflict = direction_conflict_line(getattr(result, "gwas_direction_conflict", 0))
+    if direction_conflict:
+        console.print(f"[dim]{direction_conflict}[/dim]")
+    forward_conflict = forward_conflict_line(getattr(result, "strand_abstentions", {}))
+    if forward_conflict:
+        console.print(f"[dim]{forward_conflict}[/dim]")
 
     no_ref = getattr(result, "no_ref_variant_count", 0)
     rsidless = getattr(result, "rsidless_variant_count", 0)
@@ -1131,6 +1151,9 @@ def _run_analysis_command(
     am_annotator, ready = _pop_enrichment_annotator(ready, "alphamissense", skip=False)
     cadd_annotator, ready = _pop_enrichment_annotator(ready, "cadd", skip=False)
     identity_annotator, ready = _pop_enrichment_annotator(ready, "rsid_identity", skip=False)
+    # The transcript caches give gene effects to the annotated VCF and the
+    # report, not annotations of their own.
+    transcript_annotator, ready = _pop_enrichment_annotator(ready, "transcripts", skip=False)
 
     # A source the user turned off is not reported as unusable.
     unready = [(a, a.cache_status()) for a in not_ready if a.name not in choices]
@@ -1164,6 +1187,7 @@ def _run_analysis_command(
             alphamissense=cast("AlphaMissenseAnnotator | None", am_annotator),
             cadd=cast("CaddAnnotator | None", cadd_annotator),
             identity=cast("RsidIdentityAnnotator | None", identity_annotator),
+            transcripts=cast("TranscriptAnnotator | None", transcript_annotator),
             plausibility=cfg.plausibility,
             high_value_rsids=hv_rsids,
             panel_rsids=rsids,
@@ -1195,6 +1219,18 @@ def _run_analysis_command(
             )
         else:
             not_applicable.append(annotator.name)
+    if transcript_annotator is not None and not any(
+        name == transcript_annotator.name for name, _ in result.annotators_used
+    ):
+        # Ready on the other build only, or a build the gene maps do not cover.
+        if result.build in TRANSCRIPT_BUILDS:
+            status = cast("TranscriptAnnotator", transcript_annotator).cache_status(result.build)
+            failures[transcript_annotator.name] = (
+                status.state.value,
+                unready_line(transcript_annotator, status),
+            )
+        else:
+            not_applicable.append(transcript_annotator.name)
     result.sources = build_sources(
         [(a.name, a.display_name) for a in registry],
         choices=choices,
@@ -1457,33 +1493,52 @@ def _run_analysis_command(
         # above guarantees for this branch — so the None case here is
         # a defensive assert, not a runtime path.
         assert result.vcf_write_inputs is not None
-        stamped = render_vcf(
-            input_method=result.input_method,
-            input_path=file_path,
-            output_path=vcf_out,
-            build=result.build,
-            build_source=(
-                result.build_diagnostics.source if result.build_diagnostics is not None else None
-            ),
-            annotators_used=result.annotators_used,
-            skipped_sources=[
-                (s.name, s.reason or "") for s in result.sources if s.state == "skipped"
-            ],
-            annotations_by_key=result.vcf_write_inputs.annotations_by_key,
-            recovered_rsids=result.vcf_write_inputs.recovered_rsids,
-            keep_filtered=keep_filtered,
-            reference_rows=result.vcf_write_inputs.reference_rows,
-            reference_records=result.vcf_write_inputs.reference_records,
-            reference_split=result.vcf_write_inputs.reference_split,
-            record_rows=result.vcf_write_inputs.record_rows,
-            record_recovered=result.vcf_write_inputs.record_recovered,
-            # The preflight found the name free: anything there now is not ours.
-            replace_existing=False,
-        )
+        csq = result.vcf_write_inputs.csq
+        try:
+            stamped = render_vcf(
+                input_method=result.input_method,
+                input_path=file_path,
+                output_path=vcf_out,
+                build=result.build,
+                build_source=(
+                    result.build_diagnostics.source
+                    if result.build_diagnostics is not None
+                    else None
+                ),
+                annotators_used=result.annotators_used,
+                skipped_sources=[
+                    (s.name, s.reason or "") for s in result.sources if s.state == "skipped"
+                ],
+                annotations_by_key=result.vcf_write_inputs.annotations_by_key,
+                recovered_rsids=result.vcf_write_inputs.recovered_rsids,
+                keep_filtered=keep_filtered,
+                reference_rows=result.vcf_write_inputs.reference_rows,
+                reference_records=result.vcf_write_inputs.reference_records,
+                reference_split=result.vcf_write_inputs.reference_split,
+                record_rows=result.vcf_write_inputs.record_rows,
+                record_recovered=result.vcf_write_inputs.record_recovered,
+                csq=result.vcf_write_inputs.csq,
+                csq_names=result.vcf_write_inputs.csq_names,
+                sample_index=result.vcf_write_inputs.sample_index,
+                csq_rejected=result.vcf_write_inputs.csq_rejected,
+                # The preflight found the name free: anything there now is not ours.
+                replace_existing=False,
+            )
+        finally:
+            if csq is not None:
+                csq.close()
         console.print(
             f"[green]Wrote annotated VCF with {stamped:,} stamped row(s) to "
             f"{literal(str(vcf_out))}[/green]"
         )
+        if csq is not None:
+            stats = csq.stats
+            console.print(
+                f"[dim]Gene effects (CSQ) on {stats.records_with_csq:,} record(s); "
+                f"{stats.ref_mismatches:,} with a REF other than the reference, "
+                f"{stats.hgvs_window:,} with an HGVS the windows cannot support, "
+                f"{stats.mt_not_rcrs:,} MT record(s) not on the rCRS.[/dim]"
+            )
 
     console.print(
         f"[dim]{len(result.annotations):,} total annotation(s) from {len(ready)} "

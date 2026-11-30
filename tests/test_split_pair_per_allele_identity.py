@@ -1,15 +1,14 @@
-"""An exact split pair's identity is decided per ALT (2.7.1 RC3, SUP's per-ALT rule).
+"""An exact split pair's identity is decided per ALT (2.7.1).
 
 Each record of an accepted exact pair keeps its own written rsID; a record
 naming none has its ALT looked up alone, by position. Two different rsIDs: the
-ALTs are half calls, each under its own rsID (Route S). Exactly one: the full
-two-ALT call takes it (D1 point 1), as when one record names it. None: the
+ALTs are half calls, each under its own rsID. Exactly one: the full
+two-ALT call takes it, as when one record names it. None: the
 unnamed pair is unchanged.
 
-Reviewers' shapes: A-01b and B-02, an unnamed (or positionally named) pair of
-which only one ALT is known, lost the GWAS Catalog finding 2.6.3 gave and
-extract said "not in file"; B-01, one record naming its rsID hid the other
-ALT's rsID, found by position.
+The shapes: an unnamed (or positionally named) pair of which only one ALT is
+known lost the GWAS Catalog finding 2.6.3 gave, and extract said "not in
+file"; one record naming its rsID hid the other ALT's rsID, found by position.
 """
 
 import json
@@ -117,7 +116,7 @@ def _gwas_rsids(report):
 @pytest.mark.parametrize("build", BUILDS)
 @pytest.mark.parametrize("shape", sorted(PAIR_SHAPES))
 def test_one_known_alt_gives_the_full_call_that_rsid(tmp_path, build, shape):
-    """A-01b: only A is known by position; the full A/T call takes its rsID."""
+    """Only A is known by position; the full A/T call takes its rsID."""
     data = _data(tmp_path / "data", "AT", {"A": RSID, "T": None})
     unnamed = _analyze(
         tmp_path, data, build, "unnamed", _rows("AT", (".", "."), shape), vcf_out=True
@@ -127,25 +126,30 @@ def test_one_known_alt_gives_the_full_call_that_rsid(tmp_path, build, shape):
     assert {a["genotype_match"] for a in by_source(unnamed)["clinvar"]} == {"AT"}
     assert signature(unnamed) == signature(written), "The same as the record naming the rsID"
     assert _counts(unnamed) == _counts(written) == (0, 0, 1), "One full call, no split site"
-    assert _round_trip(tmp_path, data, build, "unnamed", unnamed) == [RSID, RSID]
+    # the rsID names A only: T's record keeps its own ID
+    assert _round_trip(tmp_path, data, build, "unnamed", unnamed) == [RSID, "."]
 
 
 @pytest.mark.parametrize("build", BUILDS)
 def test_positional_ids_with_one_known_alt_give_the_full_call_that_rsid(tmp_path, build):
-    """B-02: positional IDs are no rsIDs; the one ALT found by position names the call."""
+    """Positional IDs are no rsIDs; the one ALT found by position names the call."""
     data = _data(tmp_path / "data", "AC", {"A": RSID, "C": None})
     ids = (f"1:{POS[build]}:G:A", f"1:{POS[build]}:G:C")
     report = _analyze(tmp_path, data, build, "positional", _rows("AC", ids), vcf_out=True)
     assert RSID in _gwas_rsids(report)
     assert {a["genotype_match"] for a in by_source(report)["clinvar"]} == {"AC"}
     assert _counts(report) == (0, 0, 1)
-    assert _round_trip(tmp_path, data, build, "positional", report) == [RSID, RSID]
+    # the rsID names A only: C's record keeps its positional ID
+    assert _round_trip(tmp_path, data, build, "positional", report) == [RSID, ids[1]]
 
 
 @pytest.mark.parametrize("build", BUILDS)
 @pytest.mark.parametrize("ids", [(RSID, "."), (".", OTHER)], ids=["first_named", "second_named"])
-def test_one_named_record_and_the_other_alts_own_rsid_are_no_pair(tmp_path, build, ids):
-    """B-01: the written rsID is that record's only; the other ALT's rsID is found by position."""
+def test_one_named_record_and_the_other_alts_own_rsid_bind_one_alt_each(tmp_path, build, ids):
+    """The written rsID is that record's only; the other ALT's rsID is found by position.
+
+    2.8: the pair stays the full genotype, each ALT under its own rsID.
+    """
     data = _data(tmp_path / "data", "AC", {"A": RSID, "C": OTHER})
     report = _analyze(tmp_path, data, build, "one_named", _rows("AC", ids), vcf_out=True)
     both = _analyze(tmp_path, data, build, "both_named", _rows("AC", (RSID, OTHER)))
@@ -153,9 +157,9 @@ def test_one_named_record_and_the_other_alts_own_rsid_are_no_pair(tmp_path, buil
         (RSID, "A"),
         (OTHER, "C"),
     }
-    assert all("." in a["genotype_match"] for a in report["annotations"]), "Half calls"
+    assert {a["genotype_match"] for a in report["annotations"]} == {"AC"}, "The full call"
     assert signature(report) == signature(both), "The same as both records naming their rsIDs"
-    assert _counts(report) == _counts(both) == (2, 2, 2)
+    assert _counts(report) == _counts(both) == (0, 0, 1)
     assert _round_trip(tmp_path, data, build, "one_named", report) == [RSID, OTHER]
 
 
@@ -211,4 +215,5 @@ def test_extract_finds_the_other_alts_own_rsid(tmp_path, monkeypatch, build, ind
         tmp_path, monkeypatch, data, build, _rows("AC", (RSID, ".")), OTHER, indexed=indexed
     )
     assert call is not None, "Not 'not in file'"
-    assert call.allele1 == "C" and call.is_half_call
+    # 2.8: the full genotype under the other ALT's own rsID.
+    assert {call.allele1, call.allele2} == {"A", "C"} and not call.is_half_call

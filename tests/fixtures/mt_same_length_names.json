@@ -1,0 +1,4805 @@
+{
+ "kept": [
+  {
+   "alt": "TTAT",
+   "ours_before": "ENSP00000355206.2:p.Trp113_Thr114delinsLeuSer",
+   "pos": 10395,
+   "ref": "TGAA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0000.json.gz",
+    "id": "s29",
+    "sha256": "8cdacad9e4932ae08a3dcd4301cd16e5e312ab553a78d560960a28a44526bc54"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "missense_variant"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Trp113_Thr114delinsLeuSer",
+   "vep_terms": [
+    "missense_variant"
+   ]
+  },
+  {
+   "alt": "GTAT",
+   "ours_before": "ENSP00000355206.2:p.Trp113_Thr114delinsCysIle",
+   "pos": 10396,
+   "ref": "GAAC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0001.json.gz",
+    "id": "s302",
+    "sha256": "403f21ca54b72d8d094ac2b7a18e7334d964ecba2a692f8c7f882633998140af"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "missense_variant"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Trp113_Thr114delinsCysIle",
+   "vep_terms": [
+    "missense_variant"
+   ]
+  },
+  {
+   "alt": "ACGA",
+   "ours_before": "ENSP00000355206.2:p.Glu115Arg",
+   "pos": 10400,
+   "ref": "CGAA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0006.json.gz",
+    "id": "s1253",
+    "sha256": "56d0bb6ed63fd2468d8967523ae176c881b38d8e38665bb55f3b75e898371781"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "missense_variant"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Glu115Arg",
+   "vep_terms": [
+    "missense_variant"
+   ]
+  },
+  {
+   "alt": "CTGC",
+   "ours_before": "ENSP00000355206.2:p.Glu115Ala",
+   "pos": 10399,
+   "ref": "CCGA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0005.json.gz",
+    "id": "s1027",
+    "sha256": "550142ef03666e1f7772b064972df0bd914cb53c3d395460b1f92259b2d36d22"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "missense_variant"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Glu115Ala",
+   "vep_terms": [
+    "missense_variant"
+   ]
+  },
+  {
+   "alt": "GGGC",
+   "ours_before": "ENSP00000354961.2:p.Phe457_Ser458delinsTrpAla",
+   "pos": 12129,
+   "ref": "TTTC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0007.json.gz",
+    "id": "s1575",
+    "sha256": "9e1d9d9b802d789fdaeee7e12b304494f698cf1d6a9e4349c0806c9904a146a3"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "missense_variant"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Phe457_Ser458delinsTrpAla",
+   "vep_terms": [
+    "missense_variant"
+   ]
+  },
+  {
+   "alt": "CGA",
+   "ours_before": "ENSP00000354961.2:p.Phe457_Ser458delinsSerThr",
+   "pos": 12129,
+   "ref": "TTT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0007.json.gz",
+    "id": "s1512",
+    "sha256": "9e1d9d9b802d789fdaeee7e12b304494f698cf1d6a9e4349c0806c9904a146a3"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "missense_variant"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Phe457_Ser458delinsSerThr",
+   "vep_terms": [
+    "missense_variant"
+   ]
+  },
+  {
+   "alt": "GGAT",
+   "ours_before": "ENSP00000354961.2:p.Ser459Asp",
+   "pos": 12133,
+   "ref": "CTCT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0012.json.gz",
+    "id": "s2584",
+    "sha256": "68ed24f2b8d977369921876c717f5509e43147a7fc6898ceb7075aaafc10ba66"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "missense_variant"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser459Asp",
+   "vep_terms": [
+    "missense_variant"
+   ]
+  },
+  {
+   "alt": "CAGA",
+   "ours_before": "ENSP00000354961.2:p.Ser459Asp",
+   "pos": 12132,
+   "ref": "CCTC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0011.json.gz",
+    "id": "s2311",
+    "sha256": "1e4ba7b12f9281c007d1f7bf0261f1b862fabea797e76830c2c90d006ab0effc"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "missense_variant"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser459Asp",
+   "vep_terms": [
+    "missense_variant"
+   ]
+  },
+  {
+   "alt": "GGG",
+   "ours_before": "ENSP00000354687.2:p.Gln317_Thr318delinsArgAla",
+   "pos": 4256,
+   "ref": "AAA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0016.json.gz",
+    "id": "s3312",
+    "sha256": "489839cb1d8e00749bd313d294403a70b6bdb5aa774a8fd6675b352e02f93a40"
+   },
+   "symbol": "MT-ND1",
+   "terms": [
+    "missense_variant"
+   ],
+   "transcript": "ENST00000361390.2",
+   "vep_hgvsp": "ENSP00000354687.2:p.Gln317_Thr318delinsArgAla",
+   "vep_terms": [
+    "missense_variant"
+   ]
+  },
+  {
+   "alt": "CCCC",
+   "ours_before": "ENSP00000354687.2:p.Gln317_Thr318delinsProPro",
+   "pos": 4256,
+   "ref": "AAAC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0016.json.gz",
+    "id": "s3373",
+    "sha256": "489839cb1d8e00749bd313d294403a70b6bdb5aa774a8fd6675b352e02f93a40"
+   },
+   "symbol": "MT-ND1",
+   "terms": [
+    "missense_variant"
+   ],
+   "transcript": "ENST00000361390.2",
+   "vep_hgvsp": "ENSP00000354687.2:p.Gln317_Thr318delinsProPro",
+   "vep_terms": [
+    "missense_variant"
+   ]
+  },
+  {
+   "alt": "GGA",
+   "ours_before": "ENSP00000354687.2:p.Gln317Glu",
+   "pos": 4254,
+   "ref": "TCA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0014.json.gz",
+    "id": "s2871",
+    "sha256": "5a8c87b41c751ed8ff5c8ffb2471a162b21fde1cf7a73a7854684c3e0e72bdbf"
+   },
+   "symbol": "MT-ND1",
+   "terms": [
+    "missense_variant"
+   ],
+   "transcript": "ENST00000361390.2",
+   "vep_hgvsp": "ENSP00000354687.2:p.Gln317Glu",
+   "vep_terms": [
+    "missense_variant"
+   ]
+  },
+  {
+   "alt": "AGCT",
+   "ours_before": "ENSP00000354687.2:p.Thr318Leu",
+   "pos": 4256,
+   "ref": "AAAC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0016.json.gz",
+    "id": "s3351",
+    "sha256": "489839cb1d8e00749bd313d294403a70b6bdb5aa774a8fd6675b352e02f93a40"
+   },
+   "symbol": "MT-ND1",
+   "terms": [
+    "missense_variant"
+   ],
+   "transcript": "ENST00000361390.2",
+   "vep_hgvsp": "ENSP00000354687.2:p.Thr318Leu",
+   "vep_terms": [
+    "missense_variant"
+   ]
+  },
+  {
+   "alt": "CCGT",
+   "ours_before": "ENSP00000355046.4:p.Ile346_Leu347delinsThrVal",
+   "pos": 5506,
+   "ref": "TCTT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0023.json.gz",
+    "id": "s4648",
+    "sha256": "39c89491296bba3b73fb9c47f0be4453adf125817c2ba788e776e6555dc91fed"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "missense_variant"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ile346_Leu347delinsThrVal",
+   "vep_terms": [
+    "missense_variant"
+   ]
+  },
+  {
+   "alt": "TGA",
+   "ours_before": "ENSP00000355046.4:p.Met345_Ile346delinsIleAsp",
+   "pos": 5504,
+   "ref": "AAT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0020.json.gz",
+    "id": "s4185",
+    "sha256": "8c34607e0f1ba01557db741edc243f339345cc1ad345dde9cb28b6ddf9ecd8f2"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "missense_variant"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Met345_Ile346delinsIleAsp",
+   "vep_terms": [
+    "missense_variant"
+   ]
+  },
+  {
+   "alt": "TGCA",
+   "ours_before": "ENSP00000355046.4:p.Ile346His",
+   "pos": 5503,
+   "ref": "TAAT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0019.json.gz",
+    "id": "s3946",
+    "sha256": "262367400d5f1c55bd93b39bbf22ebbc79c55f3cf0c5ad51ff1bbe3e8c77a3cf"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "missense_variant"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ile346His",
+   "vep_terms": [
+    "missense_variant"
+   ]
+  },
+  {
+   "alt": "GCT",
+   "ours_before": "ENSP00000355046.4:p.Ile346Met",
+   "pos": 5507,
+   "ref": "CTT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0024.json.gz",
+    "id": "s4853",
+    "sha256": "e99e88cd1f041ff20aa45b47a124059eda25151a8446e59a93861798cc4432d4"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "missense_variant"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ile346Met",
+   "vep_terms": [
+    "missense_variant"
+   ]
+  },
+  {
+   "alt": "GCC",
+   "ours_before": "ENSP00000354554.2:p.Lys378_Trp379delinsSerArg",
+   "pos": 15879,
+   "ref": "AAT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0025.json.gz",
+    "id": "s5096",
+    "sha256": "97ea7426a3126e36b3f65131b528b236c9788ba8593f869835fc0c8fcc856caf"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "missense_variant"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Lys378_Trp379delinsSerArg",
+   "vep_terms": [
+    "missense_variant"
+   ]
+  },
+  {
+   "alt": "TTG",
+   "ours_before": "ENSP00000354554.2:p.Lys378_Trp379delinsIleGly",
+   "pos": 15879,
+   "ref": "AAT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0025.json.gz",
+    "id": "s5117",
+    "sha256": "97ea7426a3126e36b3f65131b528b236c9788ba8593f869835fc0c8fcc856caf"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "missense_variant"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Lys378_Trp379delinsIleGly",
+   "vep_terms": [
+    "missense_variant"
+   ]
+  },
+  {
+   "alt": "GGG",
+   "ours_before": "ENSP00000354554.2:p.Trp379Gly",
+   "pos": 15880,
+   "ref": "ATG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0026.json.gz",
+    "id": "s5383",
+    "sha256": "71f5571a3cd8ee57844946556e7c849e09db3abf4ee80ae937dbdd7965673cc4"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "missense_variant"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Trp379Gly",
+   "vep_terms": [
+    "missense_variant"
+   ]
+  },
+  {
+   "alt": "GAAG",
+   "ours_before": "ENSP00000354554.2:p.Trp379Lys",
+   "pos": 15880,
+   "ref": "ATGG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0027.json.gz",
+    "id": "s5419",
+    "sha256": "afbec70b3eb4bf33ee2dbb48f3d81757657f9338e913dc0f9c31922c10f05b7a"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "missense_variant"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Trp379Lys",
+   "vep_terms": [
+    "missense_variant"
+   ]
+  },
+  {
+   "alt": "GCAC",
+   "ours_before": "ENSP00000354982.2:p.Trp259_Gly260delinsCysThr",
+   "pos": 9982,
+   "ref": "GAGG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0031.json.gz",
+    "id": "s6308",
+    "sha256": "7369e0523a11ea2b4386b59a6828859f88bb566dd48ab723a46f2f3fd0a73d3a"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "missense_variant"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Trp259_Gly260delinsCysThr",
+   "vep_terms": [
+    "missense_variant"
+   ]
+  },
+  {
+   "alt": "CATG",
+   "ours_before": "ENSP00000354982.2:p.Trp259_Gly260delinsSerTrp",
+   "pos": 9982,
+   "ref": "GAGG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0031.json.gz",
+    "id": "s6296",
+    "sha256": "7369e0523a11ea2b4386b59a6828859f88bb566dd48ab723a46f2f3fd0a73d3a"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "missense_variant"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Trp259_Gly260delinsSerTrp",
+   "vep_terms": [
+    "missense_variant"
+   ]
+  },
+  {
+   "alt": "TCAT",
+   "ours_before": "ENSP00000354982.2:p.Ser261His",
+   "pos": 9986,
+   "ref": "GTCT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0036.json.gz",
+    "id": "s7346",
+    "sha256": "a86f7b19d4b9c256a0182a46cc6a91217779f3fc2b46f59e762491f63f91b152"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "missense_variant"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Ser261His",
+   "vep_terms": [
+    "missense_variant"
+   ]
+  },
+  {
+   "alt": "AAT",
+   "ours_before": "ENSP00000354982.2:p.Ser261Ile",
+   "pos": 9986,
+   "ref": "GTC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0036.json.gz",
+    "id": "s7269",
+    "sha256": "a86f7b19d4b9c256a0182a46cc6a91217779f3fc2b46f59e762491f63f91b152"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "missense_variant"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Ser261Ile",
+   "vep_terms": [
+    "missense_variant"
+   ]
+  }
+ ],
+ "suppressed": [
+  {
+   "alt": "CGAA",
+   "pos": 10400,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b008.json.gz",
+    "id": "w1694",
+    "sha256": "e83eff796c8a0aba3c0fb39bcd7d91c38edccd2f8f7b54a3e6259fa66b905538"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Glu115dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "GA",
+   "pos": 10401,
+   "ref": "G",
+   "reply": {
+    "file": "mt-check/audit-v5/rest-replies/r0005.json.gz",
+    "id": "s1086",
+    "sha256": "13af485ebcdd4bd0e7b2b718bfa8311e204471398c37b2703ea3c542e0fa82e3"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.116=",
+   "vep_terms": [
+    "frameshift_variant"
+   ]
+  },
+  {
+   "alt": "GAA",
+   "pos": 10401,
+   "ref": "G",
+   "reply": {
+    "file": "mt-check/vep-last-codon/b007.json.gz",
+    "id": "q1416",
+    "sha256": "bbf6eda31df157a69bfb5013f07b88d1b912a77725d19910fe648628f9e02fbc"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Ter116AsnextTer?",
+   "vep_terms": [
+    "frameshift_variant"
+   ]
+  },
+  {
+   "alt": "AA",
+   "pos": 10402,
+   "ref": "A",
+   "reply": {
+    "file": "hard-GRCh37/replies/b0085.json.gz",
+    "id": "s17090",
+    "sha256": "ee115bb4b1df34409321252d955a6ca54a6cb11139f5f946aaca7ef4ec670fc4"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.116=",
+   "vep_terms": [
+    "frameshift_variant",
+    "stop_lost"
+   ]
+  },
+  {
+   "alt": "AAA",
+   "pos": 10402,
+   "ref": "A",
+   "reply": {
+    "file": "mt-check/audit-v5/rest-replies/r0007.json.gz",
+    "id": "s1438",
+    "sha256": "da76fcb5c6dc1299a2c3307e88b138d5a59516cb00c7e5ea25b0abd68002bd44"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Ter116AsnextTer?",
+   "vep_terms": [
+    "frameshift_variant",
+    "stop_lost"
+   ]
+  },
+  {
+   "alt": "AAC",
+   "pos": 10402,
+   "ref": "A",
+   "reply": {
+    "file": "mt-check/audit-v5/rest-replies/r0007.json.gz",
+    "id": "s1452",
+    "sha256": "da76fcb5c6dc1299a2c3307e88b138d5a59516cb00c7e5ea25b0abd68002bd44"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Ter116HisextTer?",
+   "vep_terms": [
+    "frameshift_variant",
+    "stop_lost"
+   ]
+  },
+  {
+   "alt": "AAG",
+   "pos": 10402,
+   "ref": "A",
+   "reply": {
+    "file": "mt-check/audit-v5/rest-replies/r0006.json.gz",
+    "id": "s1268",
+    "sha256": "8c350d747d2e329fd36a0c0e95c335b1d2992a310830492db2cfd2fbee9e05f4"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Ter116AspextTer?",
+   "vep_terms": [
+    "frameshift_variant",
+    "stop_lost"
+   ]
+  },
+  {
+   "alt": "TCT",
+   "pos": 12134,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/vep-last-codon/b009.json.gz",
+    "id": "q1928",
+    "sha256": "da89c4788a3926c7b1ce4bd420d7023d174fd624cd42440525d307425a732097"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ter460LeuextTer?",
+   "vep_terms": [
+    "frameshift_variant"
+   ]
+  },
+  {
+   "alt": "CTA",
+   "pos": 12135,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/vep-last-codon/b010.json.gz",
+    "id": "q2152",
+    "sha256": "5e8c5391b6e450f08b7cb2eea15b76e2b1e5e4c8659a73706de33d72c152242f"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ter460IleextTer?",
+   "vep_terms": [
+    "frameshift_variant",
+    "stop_lost"
+   ]
+  },
+  {
+   "alt": "CTC",
+   "pos": 12135,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/vep-last-codon/b010.json.gz",
+    "id": "q2157",
+    "sha256": "5e8c5391b6e450f08b7cb2eea15b76e2b1e5e4c8659a73706de33d72c152242f"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ter460LeuextTer?",
+   "vep_terms": [
+    "frameshift_variant",
+    "stop_lost"
+   ]
+  },
+  {
+   "alt": "CTG",
+   "pos": 12135,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/vep-last-codon/b010.json.gz",
+    "id": "q2162",
+    "sha256": "5e8c5391b6e450f08b7cb2eea15b76e2b1e5e4c8659a73706de33d72c152242f"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ter460ValextTer?",
+   "vep_terms": [
+    "frameshift_variant",
+    "stop_lost"
+   ]
+  },
+  {
+   "alt": "AACC",
+   "pos": 4257,
+   "ref": "A",
+   "reply": {
+    "file": "mt-check/vep-whole-codon-indels/b001.json.gz",
+    "id": "w296",
+    "sha256": "7fe9cd195dfe71d8cc16efe6c441277c560a8139e1e837030ba93a41525d2991"
+   },
+   "symbol": "MT-ND1",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361390.2",
+   "vep_hgvsp": "ENSP00000354687.2:p.Thr318dup",
+   "vep_terms": [
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "AC",
+   "pos": 4258,
+   "ref": "A",
+   "reply": {
+    "file": "mt-check/vep-last-codon/b000.json.gz",
+    "id": "q24",
+    "sha256": "803f6511375b4fdf357fb5a3b04ddb0145bebdd686ecd9eca43a8eda98c9c5e2"
+   },
+   "symbol": "MT-ND1",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361390.2",
+   "vep_hgvsp": "ENSP00000354687.2:p.Ter319LeuextTer?",
+   "vep_terms": [
+    "frameshift_variant"
+   ]
+  },
+  {
+   "alt": "ACC",
+   "pos": 4258,
+   "ref": "A",
+   "reply": {
+    "file": "mt-check/audit-v5/rest-replies/r0005.json.gz",
+    "id": "s1037",
+    "sha256": "13af485ebcdd4bd0e7b2b718bfa8311e204471398c37b2703ea3c542e0fa82e3"
+   },
+   "symbol": "MT-ND1",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361390.2",
+   "vep_hgvsp": "ENSP00000354687.2:p.Ter319ProextTer?",
+   "vep_terms": [
+    "frameshift_variant"
+   ]
+  },
+  {
+   "alt": "CC",
+   "pos": 4259,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/audit-v5/rest-replies/r0004.json.gz",
+    "id": "s970",
+    "sha256": "5878302a6d59d0c4526a50f391bf7d53831da312d1d74c11ad49bfc8726ec1f0"
+   },
+   "symbol": "MT-ND1",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361390.2",
+   "vep_hgvsp": "ENSP00000354687.2:p.Ter319LeuextTer?",
+   "vep_terms": [
+    "frameshift_variant"
+   ]
+  },
+  {
+   "alt": "CCA",
+   "pos": 4259,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/audit-v5/rest-replies/r0004.json.gz",
+    "id": "s985",
+    "sha256": "5878302a6d59d0c4526a50f391bf7d53831da312d1d74c11ad49bfc8726ec1f0"
+   },
+   "symbol": "MT-ND1",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361390.2",
+   "vep_hgvsp": "ENSP00000354687.2:p.Ter319ThrextTer?",
+   "vep_terms": [
+    "frameshift_variant"
+   ]
+  },
+  {
+   "alt": "CCC",
+   "pos": 4259,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/vep-last-codon/b001.json.gz",
+    "id": "q274",
+    "sha256": "8cf932d812efcedf8469b65b76c7eca58fcfb9e8e34c7f8a25bb2959bd7a0c76"
+   },
+   "symbol": "MT-ND1",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361390.2",
+   "vep_hgvsp": "ENSP00000354687.2:p.Ter319ProextTer?",
+   "vep_terms": [
+    "frameshift_variant"
+   ]
+  },
+  {
+   "alt": "CCG",
+   "pos": 4259,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/vep-last-codon/b001.json.gz",
+    "id": "q279",
+    "sha256": "8cf932d812efcedf8469b65b76c7eca58fcfb9e8e34c7f8a25bb2959bd7a0c76"
+   },
+   "symbol": "MT-ND1",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361390.2",
+   "vep_hgvsp": "ENSP00000354687.2:p.Ter319AlaextTer?",
+   "vep_terms": [
+    "frameshift_variant"
+   ]
+  },
+  {
+   "alt": "CCT",
+   "pos": 4259,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/audit-v5/rest-replies/r0008.json.gz",
+    "id": "s1651",
+    "sha256": "9a78215f00f77b4a76213176e03b553427cb5012d662f25d36a53ccbd4de2c3d"
+   },
+   "symbol": "MT-ND1",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361390.2",
+   "vep_hgvsp": "ENSP00000354687.2:p.Ter319SerextTer?",
+   "vep_terms": [
+    "frameshift_variant"
+   ]
+  },
+  {
+   "alt": "TAA",
+   "pos": 5509,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/vep-last-codon/b003.json.gz",
+    "id": "q741",
+    "sha256": "8b663cc31142991277fca458c06068b76113b9c486d64fc01baee217df999bc7"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ter348AsnextTer?",
+   "vep_terms": [
+    "frameshift_variant"
+   ]
+  },
+  {
+   "alt": "TAC",
+   "pos": 5509,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/audit-v5/rest-replies/r0005.json.gz",
+    "id": "s1198",
+    "sha256": "13af485ebcdd4bd0e7b2b718bfa8311e204471398c37b2703ea3c542e0fa82e3"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ter348HisextTer?",
+   "vep_terms": [
+    "frameshift_variant",
+    "stop_lost"
+   ]
+  },
+  {
+   "alt": "TAG",
+   "pos": 5509,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/vep-last-codon/b003.json.gz",
+    "id": "q751",
+    "sha256": "8b663cc31142991277fca458c06068b76113b9c486d64fc01baee217df999bc7"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ter348AspextTer?",
+   "vep_terms": [
+    "frameshift_variant"
+   ]
+  },
+  {
+   "alt": "TCT",
+   "pos": 9987,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/audit-v5/rest-replies/r0005.json.gz",
+    "id": "s1054",
+    "sha256": "13af485ebcdd4bd0e7b2b718bfa8311e204471398c37b2703ea3c542e0fa82e3"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Ter262LeuextTer?",
+   "vep_terms": [
+    "frameshift_variant"
+   ]
+  },
+  {
+   "alt": "CTA",
+   "pos": 9988,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/audit-v5/rest-replies/r0005.json.gz",
+    "id": "s1013",
+    "sha256": "13af485ebcdd4bd0e7b2b718bfa8311e204471398c37b2703ea3c542e0fa82e3"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Ter262IleextTer?",
+   "vep_terms": [
+    "frameshift_variant",
+    "stop_lost"
+   ]
+  },
+  {
+   "alt": "CTC",
+   "pos": 9988,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/vep-last-codon/b006.json.gz",
+    "id": "q1237",
+    "sha256": "5985387b6005e7c1b14e235181a2636a98cbb3fb344a39170a0dc02340c9bd7e"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Ter262LeuextTer?",
+   "vep_terms": [
+    "frameshift_variant",
+    "stop_lost"
+   ]
+  },
+  {
+   "alt": "CTG",
+   "pos": 9988,
+   "ref": "C",
+   "reply": {
+    "file": "mt-check/vep-last-codon/b006.json.gz",
+    "id": "q1242",
+    "sha256": "5985387b6005e7c1b14e235181a2636a98cbb3fb344a39170a0dc02340c9bd7e"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "frameshift_variant"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Ter262ValextTer?",
+   "vep_terms": [
+    "frameshift_variant",
+    "stop_lost"
+   ]
+  }
+ ],
+ "unmodelled": [
+  {
+   "alt": "TTCA",
+   "ours_before": "ENSP00000354961.2:p.Ser459dup",
+   "pos": 12136,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0013.json.gz",
+    "id": "s2602",
+    "sha256": "f8d9dd3cf2ce3f0b096789afe09cd51e49f5bfaa243ad0a82b83cf58e37cb058"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "",
+   "vep_terms": [
+    "incomplete_terminal_codon_variant",
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "TTCC",
+   "ours_before": "ENSP00000354961.2:p.Ser459dup",
+   "pos": 12136,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0013.json.gz",
+    "id": "s2603",
+    "sha256": "f8d9dd3cf2ce3f0b096789afe09cd51e49f5bfaa243ad0a82b83cf58e37cb058"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "",
+   "vep_terms": [
+    "incomplete_terminal_codon_variant",
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "TTCG",
+   "ours_before": "ENSP00000354961.2:p.Ser459dup",
+   "pos": 12136,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0013.json.gz",
+    "id": "s2604",
+    "sha256": "f8d9dd3cf2ce3f0b096789afe09cd51e49f5bfaa243ad0a82b83cf58e37cb058"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "",
+   "vep_terms": [
+    "incomplete_terminal_codon_variant",
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "TTCT",
+   "ours_before": "ENSP00000354961.2:p.Ser459dup",
+   "pos": 12136,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0013.json.gz",
+    "id": "s2605",
+    "sha256": "f8d9dd3cf2ce3f0b096789afe09cd51e49f5bfaa243ad0a82b83cf58e37cb058"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "",
+   "vep_terms": [
+    "incomplete_terminal_codon_variant",
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "ATTA",
+   "ours_before": "ENSP00000355046.4:p.Leu347dup",
+   "pos": 5510,
+   "ref": "A",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0024.json.gz",
+    "id": "s4916",
+    "sha256": "e99e88cd1f041ff20aa45b47a124059eda25151a8446e59a93861798cc4432d4"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "",
+   "vep_terms": [
+    "incomplete_terminal_codon_variant",
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "ATTG",
+   "ours_before": "ENSP00000355046.4:p.Leu347dup",
+   "pos": 5510,
+   "ref": "A",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0024.json.gz",
+    "id": "s4917",
+    "sha256": "e99e88cd1f041ff20aa45b47a124059eda25151a8446e59a93861798cc4432d4"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "",
+   "vep_terms": [
+    "incomplete_terminal_codon_variant",
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "TTCA",
+   "ours_before": "ENSP00000354982.2:p.Ser261dup",
+   "pos": 9989,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0036.json.gz",
+    "id": "s7355",
+    "sha256": "a86f7b19d4b9c256a0182a46cc6a91217779f3fc2b46f59e762491f63f91b152"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "",
+   "vep_terms": [
+    "incomplete_terminal_codon_variant",
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "TTCC",
+   "ours_before": "ENSP00000354982.2:p.Ser261dup",
+   "pos": 9989,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0036.json.gz",
+    "id": "s7356",
+    "sha256": "a86f7b19d4b9c256a0182a46cc6a91217779f3fc2b46f59e762491f63f91b152"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "",
+   "vep_terms": [
+    "incomplete_terminal_codon_variant",
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "TTCG",
+   "ours_before": "ENSP00000354982.2:p.Ser261dup",
+   "pos": 9989,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0036.json.gz",
+    "id": "s7357",
+    "sha256": "a86f7b19d4b9c256a0182a46cc6a91217779f3fc2b46f59e762491f63f91b152"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "",
+   "vep_terms": [
+    "incomplete_terminal_codon_variant",
+    "inframe_insertion"
+   ]
+  },
+  {
+   "alt": "TTCT",
+   "ours_before": "ENSP00000354982.2:p.Ser261dup",
+   "pos": 9989,
+   "ref": "T",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0036.json.gz",
+    "id": "s7358",
+    "sha256": "a86f7b19d4b9c256a0182a46cc6a91217779f3fc2b46f59e762491f63f91b152"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "inframe_insertion"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "",
+   "vep_terms": [
+    "incomplete_terminal_codon_variant",
+    "inframe_insertion"
+   ]
+  }
+ ],
+ "vep_name": [
+  {
+   "alt": "TAAC",
+   "ours_before": "ENSP00000355206.2:p.Trp113_Thr114delinsTerPro",
+   "pos": 10395,
+   "ref": "TGAA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0000.json.gz",
+    "id": "s3",
+    "sha256": "8cdacad9e4932ae08a3dcd4301cd16e5e312ab553a78d560960a28a44526bc54"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Trp113_Thr114delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "TAAG",
+   "ours_before": "ENSP00000355206.2:p.Trp113_Thr114delinsTerAla",
+   "pos": 10395,
+   "ref": "TGAA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0000.json.gz",
+    "id": "s4",
+    "sha256": "8cdacad9e4932ae08a3dcd4301cd16e5e312ab553a78d560960a28a44526bc54"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Trp113_Thr114delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "TAAT",
+   "ours_before": "ENSP00000355206.2:p.Trp113_Thr114delinsTerSer",
+   "pos": 10395,
+   "ref": "TGAA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0000.json.gz",
+    "id": "s5",
+    "sha256": "8cdacad9e4932ae08a3dcd4301cd16e5e312ab553a78d560960a28a44526bc54"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Trp113_Thr114delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "TAGC",
+   "ours_before": "ENSP00000355206.2:p.Trp113_Thr114delinsTerPro",
+   "pos": 10395,
+   "ref": "TGAA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0000.json.gz",
+    "id": "s9",
+    "sha256": "8cdacad9e4932ae08a3dcd4301cd16e5e312ab553a78d560960a28a44526bc54"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Trp113_Thr114delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "TAGG",
+   "ours_before": "ENSP00000355206.2:p.Trp113_Thr114delinsTerAla",
+   "pos": 10395,
+   "ref": "TGAA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0000.json.gz",
+    "id": "s10",
+    "sha256": "8cdacad9e4932ae08a3dcd4301cd16e5e312ab553a78d560960a28a44526bc54"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Trp113_Thr114delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "TAGT",
+   "ours_before": "ENSP00000355206.2:p.Trp113_Thr114delinsTerSer",
+   "pos": 10395,
+   "ref": "TGAA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0000.json.gz",
+    "id": "s11",
+    "sha256": "8cdacad9e4932ae08a3dcd4301cd16e5e312ab553a78d560960a28a44526bc54"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Trp113_Thr114delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AAC",
+   "ours_before": "ENSP00000355206.2:p.Trp113_Thr114delinsTerPro",
+   "pos": 10396,
+   "ref": "GAA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0000.json.gz",
+    "id": "s194",
+    "sha256": "8cdacad9e4932ae08a3dcd4301cd16e5e312ab553a78d560960a28a44526bc54"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Trp113_Thr114delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AAG",
+   "ours_before": "ENSP00000355206.2:p.Trp113_Thr114delinsTerAla",
+   "pos": 10396,
+   "ref": "GAA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0000.json.gz",
+    "id": "s195",
+    "sha256": "8cdacad9e4932ae08a3dcd4301cd16e5e312ab553a78d560960a28a44526bc54"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Trp113_Thr114delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AAT",
+   "ours_before": "ENSP00000355206.2:p.Trp113_Thr114delinsTerSer",
+   "pos": 10396,
+   "ref": "GAA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0000.json.gz",
+    "id": "s196",
+    "sha256": "8cdacad9e4932ae08a3dcd4301cd16e5e312ab553a78d560960a28a44526bc54"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Trp113_Thr114delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGC",
+   "ours_before": "ENSP00000355206.2:p.Trp113_Thr114delinsTerPro",
+   "pos": 10396,
+   "ref": "GAA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0001.json.gz",
+    "id": "s202",
+    "sha256": "403f21ca54b72d8d094ac2b7a18e7334d964ecba2a692f8c7f882633998140af"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Trp113_Thr114delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGG",
+   "ours_before": "ENSP00000355206.2:p.Trp113_Thr114delinsTerAla",
+   "pos": 10396,
+   "ref": "GAA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0001.json.gz",
+    "id": "s203",
+    "sha256": "403f21ca54b72d8d094ac2b7a18e7334d964ecba2a692f8c7f882633998140af"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Trp113_Thr114delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGT",
+   "ours_before": "ENSP00000355206.2:p.Trp113_Thr114delinsTerSer",
+   "pos": 10396,
+   "ref": "GAA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0001.json.gz",
+    "id": "s204",
+    "sha256": "403f21ca54b72d8d094ac2b7a18e7334d964ecba2a692f8c7f882633998140af"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Trp113_Thr114delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AACC",
+   "ours_before": "ENSP00000355206.2:p.Trp113_Thr114delinsTerPro",
+   "pos": 10396,
+   "ref": "GAAC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0001.json.gz",
+    "id": "s251",
+    "sha256": "403f21ca54b72d8d094ac2b7a18e7334d964ecba2a692f8c7f882633998140af"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Trp113_Thr114delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AAGC",
+   "ours_before": "ENSP00000355206.2:p.Trp113_Thr114delinsTerAla",
+   "pos": 10396,
+   "ref": "GAAC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0001.json.gz",
+    "id": "s252",
+    "sha256": "403f21ca54b72d8d094ac2b7a18e7334d964ecba2a692f8c7f882633998140af"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Trp113_Thr114delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AATC",
+   "ours_before": "ENSP00000355206.2:p.Trp113_Thr114delinsTerSer",
+   "pos": 10396,
+   "ref": "GAAC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0001.json.gz",
+    "id": "s253",
+    "sha256": "403f21ca54b72d8d094ac2b7a18e7334d964ecba2a692f8c7f882633998140af"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Trp113_Thr114delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGCC",
+   "ours_before": "ENSP00000355206.2:p.Trp113_Thr114delinsTerPro",
+   "pos": 10396,
+   "ref": "GAAC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0001.json.gz",
+    "id": "s257",
+    "sha256": "403f21ca54b72d8d094ac2b7a18e7334d964ecba2a692f8c7f882633998140af"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Trp113_Thr114delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGGC",
+   "ours_before": "ENSP00000355206.2:p.Trp113_Thr114delinsTerAla",
+   "pos": 10396,
+   "ref": "GAAC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0001.json.gz",
+    "id": "s258",
+    "sha256": "403f21ca54b72d8d094ac2b7a18e7334d964ecba2a692f8c7f882633998140af"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Trp113_Thr114delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGTC",
+   "ours_before": "ENSP00000355206.2:p.Trp113_Thr114delinsTerSer",
+   "pos": 10396,
+   "ref": "GAAC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0001.json.gz",
+    "id": "s259",
+    "sha256": "403f21ca54b72d8d094ac2b7a18e7334d964ecba2a692f8c7f882633998140af"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Trp113_Thr114delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGAA",
+   "ours_before": "ENSP00000355206.2:p.Thr114_Glu115delinsTerLys",
+   "pos": 10398,
+   "ref": "ACCG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0003.json.gz",
+    "id": "s773",
+    "sha256": "845a34ebbd50c2e3c003d217d71bcc9197b2d7c9f34e3fe83192139892702459"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Thr114_Glu115delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGAC",
+   "ours_before": "ENSP00000355206.2:p.Thr114_Glu115delinsTerGln",
+   "pos": 10398,
+   "ref": "ACCG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0003.json.gz",
+    "id": "s774",
+    "sha256": "845a34ebbd50c2e3c003d217d71bcc9197b2d7c9f34e3fe83192139892702459"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Thr114_Glu115delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGAT",
+   "ours_before": "ENSP00000355206.2:p.Thr114_Glu115delinsTerTer",
+   "pos": 10398,
+   "ref": "ACCG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0003.json.gz",
+    "id": "s775",
+    "sha256": "845a34ebbd50c2e3c003d217d71bcc9197b2d7c9f34e3fe83192139892702459"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Thr114_Glu115delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGGA",
+   "ours_before": "ENSP00000355206.2:p.Thr114_Glu115delinsTerLys",
+   "pos": 10398,
+   "ref": "ACCG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0003.json.gz",
+    "id": "s779",
+    "sha256": "845a34ebbd50c2e3c003d217d71bcc9197b2d7c9f34e3fe83192139892702459"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Thr114_Glu115delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGGC",
+   "ours_before": "ENSP00000355206.2:p.Thr114_Glu115delinsTerGln",
+   "pos": 10398,
+   "ref": "ACCG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0003.json.gz",
+    "id": "s780",
+    "sha256": "845a34ebbd50c2e3c003d217d71bcc9197b2d7c9f34e3fe83192139892702459"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Thr114_Glu115delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGGT",
+   "ours_before": "ENSP00000355206.2:p.Thr114_Glu115delinsTerTer",
+   "pos": 10398,
+   "ref": "ACCG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0003.json.gz",
+    "id": "s781",
+    "sha256": "845a34ebbd50c2e3c003d217d71bcc9197b2d7c9f34e3fe83192139892702459"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Thr114_Glu115delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GAA",
+   "ours_before": "ENSP00000355206.2:p.Thr114_Glu115delinsTerLys",
+   "pos": 10399,
+   "ref": "CCG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0004.json.gz",
+    "id": "s957",
+    "sha256": "96c5a9bf2061d1eaa6a567ff5cc3099d6b55d353b9c4fe668493fc7771342824"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Thr114_Glu115delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GAC",
+   "ours_before": "ENSP00000355206.2:p.Thr114_Glu115delinsTerGln",
+   "pos": 10399,
+   "ref": "CCG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0004.json.gz",
+    "id": "s958",
+    "sha256": "96c5a9bf2061d1eaa6a567ff5cc3099d6b55d353b9c4fe668493fc7771342824"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Thr114_Glu115delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GAT",
+   "ours_before": "ENSP00000355206.2:p.Thr114_Glu115delinsTerTer",
+   "pos": 10399,
+   "ref": "CCG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0004.json.gz",
+    "id": "s959",
+    "sha256": "96c5a9bf2061d1eaa6a567ff5cc3099d6b55d353b9c4fe668493fc7771342824"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Thr114_Glu115delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GGA",
+   "ours_before": "ENSP00000355206.2:p.Thr114_Glu115delinsTerLys",
+   "pos": 10399,
+   "ref": "CCG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0004.json.gz",
+    "id": "s964",
+    "sha256": "96c5a9bf2061d1eaa6a567ff5cc3099d6b55d353b9c4fe668493fc7771342824"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Thr114_Glu115delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GGC",
+   "ours_before": "ENSP00000355206.2:p.Thr114_Glu115delinsTerGln",
+   "pos": 10399,
+   "ref": "CCG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0004.json.gz",
+    "id": "s965",
+    "sha256": "96c5a9bf2061d1eaa6a567ff5cc3099d6b55d353b9c4fe668493fc7771342824"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Thr114_Glu115delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GGT",
+   "ours_before": "ENSP00000355206.2:p.Thr114_Glu115delinsTerTer",
+   "pos": 10399,
+   "ref": "CCG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0004.json.gz",
+    "id": "s966",
+    "sha256": "96c5a9bf2061d1eaa6a567ff5cc3099d6b55d353b9c4fe668493fc7771342824"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Thr114_Glu115delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GAAA",
+   "ours_before": "ENSP00000355206.2:p.Thr114_Glu115delinsTerLys",
+   "pos": 10399,
+   "ref": "CCGA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0005.json.gz",
+    "id": "s1033",
+    "sha256": "550142ef03666e1f7772b064972df0bd914cb53c3d395460b1f92259b2d36d22"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Thr114_Glu115delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GACA",
+   "ours_before": "ENSP00000355206.2:p.Thr114_Glu115delinsTerGln",
+   "pos": 10399,
+   "ref": "CCGA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0005.json.gz",
+    "id": "s1034",
+    "sha256": "550142ef03666e1f7772b064972df0bd914cb53c3d395460b1f92259b2d36d22"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Thr114_Glu115delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GATA",
+   "ours_before": "ENSP00000355206.2:p.Thr114_Glu115delinsTerTer",
+   "pos": 10399,
+   "ref": "CCGA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0005.json.gz",
+    "id": "s1035",
+    "sha256": "550142ef03666e1f7772b064972df0bd914cb53c3d395460b1f92259b2d36d22"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Thr114_Glu115delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GGAA",
+   "ours_before": "ENSP00000355206.2:p.Thr114_Glu115delinsTerLys",
+   "pos": 10399,
+   "ref": "CCGA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0005.json.gz",
+    "id": "s1039",
+    "sha256": "550142ef03666e1f7772b064972df0bd914cb53c3d395460b1f92259b2d36d22"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Thr114_Glu115delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GGCA",
+   "ours_before": "ENSP00000355206.2:p.Thr114_Glu115delinsTerGln",
+   "pos": 10399,
+   "ref": "CCGA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0005.json.gz",
+    "id": "s1040",
+    "sha256": "550142ef03666e1f7772b064972df0bd914cb53c3d395460b1f92259b2d36d22"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Thr114_Glu115delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GGTA",
+   "ours_before": "ENSP00000355206.2:p.Thr114_Glu115delinsTerTer",
+   "pos": 10399,
+   "ref": "CCGA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0005.json.gz",
+    "id": "s1041",
+    "sha256": "550142ef03666e1f7772b064972df0bd914cb53c3d395460b1f92259b2d36d22"
+   },
+   "symbol": "MT-ND3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361227.2",
+   "vep_hgvsp": "ENSP00000355206.2:p.Thr114_Glu115delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "TAAA",
+   "ours_before": "ENSP00000354961.2:p.Phe457_Ser458delinsTerThr",
+   "pos": 12128,
+   "ref": "TTTT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0006.json.gz",
+    "id": "s1288",
+    "sha256": "56d0bb6ed63fd2468d8967523ae176c881b38d8e38665bb55f3b75e898371781"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Phe457_Ser458delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "TAAC",
+   "ours_before": "ENSP00000354961.2:p.Phe457_Ser458delinsTerPro",
+   "pos": 12128,
+   "ref": "TTTT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0006.json.gz",
+    "id": "s1289",
+    "sha256": "56d0bb6ed63fd2468d8967523ae176c881b38d8e38665bb55f3b75e898371781"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Phe457_Ser458delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "TAAG",
+   "ours_before": "ENSP00000354961.2:p.Phe457_Ser458delinsTerAla",
+   "pos": 12128,
+   "ref": "TTTT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0006.json.gz",
+    "id": "s1290",
+    "sha256": "56d0bb6ed63fd2468d8967523ae176c881b38d8e38665bb55f3b75e898371781"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Phe457_Ser458delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "TAGA",
+   "ours_before": "ENSP00000354961.2:p.Phe457_Ser458delinsTerThr",
+   "pos": 12128,
+   "ref": "TTTT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0006.json.gz",
+    "id": "s1294",
+    "sha256": "56d0bb6ed63fd2468d8967523ae176c881b38d8e38665bb55f3b75e898371781"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Phe457_Ser458delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "TAGC",
+   "ours_before": "ENSP00000354961.2:p.Phe457_Ser458delinsTerPro",
+   "pos": 12128,
+   "ref": "TTTT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0006.json.gz",
+    "id": "s1295",
+    "sha256": "56d0bb6ed63fd2468d8967523ae176c881b38d8e38665bb55f3b75e898371781"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Phe457_Ser458delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "TAGG",
+   "ours_before": "ENSP00000354961.2:p.Phe457_Ser458delinsTerAla",
+   "pos": 12128,
+   "ref": "TTTT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0006.json.gz",
+    "id": "s1296",
+    "sha256": "56d0bb6ed63fd2468d8967523ae176c881b38d8e38665bb55f3b75e898371781"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Phe457_Ser458delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AAA",
+   "ours_before": "ENSP00000354961.2:p.Phe457_Ser458delinsTerThr",
+   "pos": 12129,
+   "ref": "TTT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0007.json.gz",
+    "id": "s1488",
+    "sha256": "9e1d9d9b802d789fdaeee7e12b304494f698cf1d6a9e4349c0806c9904a146a3"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Phe457_Ser458delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AAC",
+   "ours_before": "ENSP00000354961.2:p.Phe457_Ser458delinsTerPro",
+   "pos": 12129,
+   "ref": "TTT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0007.json.gz",
+    "id": "s1489",
+    "sha256": "9e1d9d9b802d789fdaeee7e12b304494f698cf1d6a9e4349c0806c9904a146a3"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Phe457_Ser458delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AAG",
+   "ours_before": "ENSP00000354961.2:p.Phe457_Ser458delinsTerAla",
+   "pos": 12129,
+   "ref": "TTT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0007.json.gz",
+    "id": "s1490",
+    "sha256": "9e1d9d9b802d789fdaeee7e12b304494f698cf1d6a9e4349c0806c9904a146a3"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Phe457_Ser458delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGA",
+   "ours_before": "ENSP00000354961.2:p.Phe457_Ser458delinsTerThr",
+   "pos": 12129,
+   "ref": "TTT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0007.json.gz",
+    "id": "s1496",
+    "sha256": "9e1d9d9b802d789fdaeee7e12b304494f698cf1d6a9e4349c0806c9904a146a3"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Phe457_Ser458delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGC",
+   "ours_before": "ENSP00000354961.2:p.Phe457_Ser458delinsTerPro",
+   "pos": 12129,
+   "ref": "TTT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0007.json.gz",
+    "id": "s1497",
+    "sha256": "9e1d9d9b802d789fdaeee7e12b304494f698cf1d6a9e4349c0806c9904a146a3"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Phe457_Ser458delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGG",
+   "ours_before": "ENSP00000354961.2:p.Phe457_Ser458delinsTerAla",
+   "pos": 12129,
+   "ref": "TTT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0007.json.gz",
+    "id": "s1498",
+    "sha256": "9e1d9d9b802d789fdaeee7e12b304494f698cf1d6a9e4349c0806c9904a146a3"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Phe457_Ser458delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AAAC",
+   "ours_before": "ENSP00000354961.2:p.Phe457_Ser458delinsTerThr",
+   "pos": 12129,
+   "ref": "TTTC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0007.json.gz",
+    "id": "s1543",
+    "sha256": "9e1d9d9b802d789fdaeee7e12b304494f698cf1d6a9e4349c0806c9904a146a3"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Phe457_Ser458delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AACC",
+   "ours_before": "ENSP00000354961.2:p.Phe457_Ser458delinsTerPro",
+   "pos": 12129,
+   "ref": "TTTC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0007.json.gz",
+    "id": "s1544",
+    "sha256": "9e1d9d9b802d789fdaeee7e12b304494f698cf1d6a9e4349c0806c9904a146a3"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Phe457_Ser458delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AAGC",
+   "ours_before": "ENSP00000354961.2:p.Phe457_Ser458delinsTerAla",
+   "pos": 12129,
+   "ref": "TTTC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0007.json.gz",
+    "id": "s1545",
+    "sha256": "9e1d9d9b802d789fdaeee7e12b304494f698cf1d6a9e4349c0806c9904a146a3"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Phe457_Ser458delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGAC",
+   "ours_before": "ENSP00000354961.2:p.Phe457_Ser458delinsTerThr",
+   "pos": 12129,
+   "ref": "TTTC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0007.json.gz",
+    "id": "s1549",
+    "sha256": "9e1d9d9b802d789fdaeee7e12b304494f698cf1d6a9e4349c0806c9904a146a3"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Phe457_Ser458delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGCC",
+   "ours_before": "ENSP00000354961.2:p.Phe457_Ser458delinsTerPro",
+   "pos": 12129,
+   "ref": "TTTC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0007.json.gz",
+    "id": "s1550",
+    "sha256": "9e1d9d9b802d789fdaeee7e12b304494f698cf1d6a9e4349c0806c9904a146a3"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Phe457_Ser458delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGGC",
+   "ours_before": "ENSP00000354961.2:p.Phe457_Ser458delinsTerAla",
+   "pos": 12129,
+   "ref": "TTTC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0007.json.gz",
+    "id": "s1551",
+    "sha256": "9e1d9d9b802d789fdaeee7e12b304494f698cf1d6a9e4349c0806c9904a146a3"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Phe457_Ser458delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "TCAG",
+   "ours_before": "ENSP00000354961.2:p.Phe457=",
+   "pos": 12129,
+   "ref": "TTTC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0007.json.gz",
+    "id": "s1593",
+    "sha256": "9e1d9d9b802d789fdaeee7e12b304494f698cf1d6a9e4349c0806c9904a146a3"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "synonymous_variant"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.PheSer457=",
+   "vep_terms": [
+    "synonymous_variant"
+   ]
+  },
+  {
+   "alt": "CAG",
+   "ours_before": "ENSP00000354961.2:p.Phe457=",
+   "pos": 12130,
+   "ref": "TTC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0009.json.gz",
+    "id": "s1813",
+    "sha256": "0cf0f06e35d44e7445c414fb63dc5cc0789948a05b1229ecac80f2b9b38e45fb"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "synonymous_variant"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.PheSer457=",
+   "vep_terms": [
+    "synonymous_variant"
+   ]
+  },
+  {
+   "alt": "CAGC",
+   "ours_before": "ENSP00000354961.2:p.Phe457=",
+   "pos": 12130,
+   "ref": "TTCC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0009.json.gz",
+    "id": "s1861",
+    "sha256": "0cf0f06e35d44e7445c414fb63dc5cc0789948a05b1229ecac80f2b9b38e45fb"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "synonymous_variant"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.PheSer457=",
+   "vep_terms": [
+    "synonymous_variant"
+   ]
+  },
+  {
+   "alt": "TAAA",
+   "ours_before": "ENSP00000354961.2:p.Ser458_Ser459delinsTerThr",
+   "pos": 12131,
+   "ref": "TCCT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0010.json.gz",
+    "id": "s2054",
+    "sha256": "934dc0ff567de2349e47398334cecb742973c5a1f398559e0d2c33682f087469"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458_Ser459delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "TAAC",
+   "ours_before": "ENSP00000354961.2:p.Ser458_Ser459delinsTerPro",
+   "pos": 12131,
+   "ref": "TCCT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0010.json.gz",
+    "id": "s2055",
+    "sha256": "934dc0ff567de2349e47398334cecb742973c5a1f398559e0d2c33682f087469"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458_Ser459delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "TAAG",
+   "ours_before": "ENSP00000354961.2:p.Ser458_Ser459delinsTerAla",
+   "pos": 12131,
+   "ref": "TCCT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0010.json.gz",
+    "id": "s2056",
+    "sha256": "934dc0ff567de2349e47398334cecb742973c5a1f398559e0d2c33682f087469"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458_Ser459delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "TAGA",
+   "ours_before": "ENSP00000354961.2:p.Ser458_Ser459delinsTerThr",
+   "pos": 12131,
+   "ref": "TCCT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0010.json.gz",
+    "id": "s2060",
+    "sha256": "934dc0ff567de2349e47398334cecb742973c5a1f398559e0d2c33682f087469"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458_Ser459delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "TAGC",
+   "ours_before": "ENSP00000354961.2:p.Ser458_Ser459delinsTerPro",
+   "pos": 12131,
+   "ref": "TCCT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0010.json.gz",
+    "id": "s2061",
+    "sha256": "934dc0ff567de2349e47398334cecb742973c5a1f398559e0d2c33682f087469"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458_Ser459delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "TAGG",
+   "ours_before": "ENSP00000354961.2:p.Ser458_Ser459delinsTerAla",
+   "pos": 12131,
+   "ref": "TCCT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0010.json.gz",
+    "id": "s2062",
+    "sha256": "934dc0ff567de2349e47398334cecb742973c5a1f398559e0d2c33682f087469"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458_Ser459delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AAA",
+   "ours_before": "ENSP00000354961.2:p.Ser458_Ser459delinsTerThr",
+   "pos": 12132,
+   "ref": "CCT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0011.json.gz",
+    "id": "s2240",
+    "sha256": "1e4ba7b12f9281c007d1f7bf0261f1b862fabea797e76830c2c90d006ab0effc"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458_Ser459delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AAC",
+   "ours_before": "ENSP00000354961.2:p.Ser458_Ser459delinsTerPro",
+   "pos": 12132,
+   "ref": "CCT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0011.json.gz",
+    "id": "s2241",
+    "sha256": "1e4ba7b12f9281c007d1f7bf0261f1b862fabea797e76830c2c90d006ab0effc"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458_Ser459delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AAG",
+   "ours_before": "ENSP00000354961.2:p.Ser458_Ser459delinsTerAla",
+   "pos": 12132,
+   "ref": "CCT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0011.json.gz",
+    "id": "s2242",
+    "sha256": "1e4ba7b12f9281c007d1f7bf0261f1b862fabea797e76830c2c90d006ab0effc"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458_Ser459delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGA",
+   "ours_before": "ENSP00000354961.2:p.Ser458_Ser459delinsTerThr",
+   "pos": 12132,
+   "ref": "CCT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0011.json.gz",
+    "id": "s2248",
+    "sha256": "1e4ba7b12f9281c007d1f7bf0261f1b862fabea797e76830c2c90d006ab0effc"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458_Ser459delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGC",
+   "ours_before": "ENSP00000354961.2:p.Ser458_Ser459delinsTerPro",
+   "pos": 12132,
+   "ref": "CCT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0011.json.gz",
+    "id": "s2249",
+    "sha256": "1e4ba7b12f9281c007d1f7bf0261f1b862fabea797e76830c2c90d006ab0effc"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458_Ser459delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGG",
+   "ours_before": "ENSP00000354961.2:p.Ser458_Ser459delinsTerAla",
+   "pos": 12132,
+   "ref": "CCT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0011.json.gz",
+    "id": "s2250",
+    "sha256": "1e4ba7b12f9281c007d1f7bf0261f1b862fabea797e76830c2c90d006ab0effc"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458_Ser459delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AAAC",
+   "ours_before": "ENSP00000354961.2:p.Ser458_Ser459delinsTerThr",
+   "pos": 12132,
+   "ref": "CCTC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0011.json.gz",
+    "id": "s2293",
+    "sha256": "1e4ba7b12f9281c007d1f7bf0261f1b862fabea797e76830c2c90d006ab0effc"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458_Ser459delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AACC",
+   "ours_before": "ENSP00000354961.2:p.Ser458_Ser459delinsTerPro",
+   "pos": 12132,
+   "ref": "CCTC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0011.json.gz",
+    "id": "s2294",
+    "sha256": "1e4ba7b12f9281c007d1f7bf0261f1b862fabea797e76830c2c90d006ab0effc"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458_Ser459delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AAGC",
+   "ours_before": "ENSP00000354961.2:p.Ser458_Ser459delinsTerAla",
+   "pos": 12132,
+   "ref": "CCTC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0011.json.gz",
+    "id": "s2295",
+    "sha256": "1e4ba7b12f9281c007d1f7bf0261f1b862fabea797e76830c2c90d006ab0effc"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458_Ser459delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGAC",
+   "ours_before": "ENSP00000354961.2:p.Ser458_Ser459delinsTerThr",
+   "pos": 12132,
+   "ref": "CCTC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0011.json.gz",
+    "id": "s2299",
+    "sha256": "1e4ba7b12f9281c007d1f7bf0261f1b862fabea797e76830c2c90d006ab0effc"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458_Ser459delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGCC",
+   "ours_before": "ENSP00000354961.2:p.Ser458_Ser459delinsTerPro",
+   "pos": 12132,
+   "ref": "CCTC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0011.json.gz",
+    "id": "s2300",
+    "sha256": "1e4ba7b12f9281c007d1f7bf0261f1b862fabea797e76830c2c90d006ab0effc"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458_Ser459delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGGC",
+   "ours_before": "ENSP00000354961.2:p.Ser458_Ser459delinsTerAla",
+   "pos": 12132,
+   "ref": "CCTC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0011.json.gz",
+    "id": "s2301",
+    "sha256": "1e4ba7b12f9281c007d1f7bf0261f1b862fabea797e76830c2c90d006ab0effc"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.Ser458_Ser459delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "CAAG",
+   "ours_before": "ENSP00000354961.2:p.Ser458=",
+   "pos": 12132,
+   "ref": "CCTC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0011.json.gz",
+    "id": "s2306",
+    "sha256": "1e4ba7b12f9281c007d1f7bf0261f1b862fabea797e76830c2c90d006ab0effc"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "synonymous_variant"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.SerSer458=",
+   "vep_terms": [
+    "synonymous_variant"
+   ]
+  },
+  {
+   "alt": "CGAG",
+   "ours_before": "ENSP00000354961.2:p.Ser458=",
+   "pos": 12132,
+   "ref": "CCTC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0011.json.gz",
+    "id": "s2318",
+    "sha256": "1e4ba7b12f9281c007d1f7bf0261f1b862fabea797e76830c2c90d006ab0effc"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "synonymous_variant"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.SerSer458=",
+   "vep_terms": [
+    "synonymous_variant"
+   ]
+  },
+  {
+   "alt": "CTAG",
+   "ours_before": "ENSP00000354961.2:p.Ser458=",
+   "pos": 12132,
+   "ref": "CCTC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0011.json.gz",
+    "id": "s2330",
+    "sha256": "1e4ba7b12f9281c007d1f7bf0261f1b862fabea797e76830c2c90d006ab0effc"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "synonymous_variant"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.SerSer458=",
+   "vep_terms": [
+    "synonymous_variant"
+   ]
+  },
+  {
+   "alt": "AAG",
+   "ours_before": "ENSP00000354961.2:p.Ser458=",
+   "pos": 12133,
+   "ref": "CTC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0012.json.gz",
+    "id": "s2515",
+    "sha256": "68ed24f2b8d977369921876c717f5509e43147a7fc6898ceb7075aaafc10ba66"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "synonymous_variant"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.SerSer458=",
+   "vep_terms": [
+    "synonymous_variant"
+   ]
+  },
+  {
+   "alt": "GAG",
+   "ours_before": "ENSP00000354961.2:p.Ser458=",
+   "pos": 12133,
+   "ref": "CTC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0012.json.gz",
+    "id": "s2533",
+    "sha256": "68ed24f2b8d977369921876c717f5509e43147a7fc6898ceb7075aaafc10ba66"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "synonymous_variant"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.SerSer458=",
+   "vep_terms": [
+    "synonymous_variant"
+   ]
+  },
+  {
+   "alt": "TAG",
+   "ours_before": "ENSP00000354961.2:p.Ser458=",
+   "pos": 12133,
+   "ref": "CTC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0012.json.gz",
+    "id": "s2551",
+    "sha256": "68ed24f2b8d977369921876c717f5509e43147a7fc6898ceb7075aaafc10ba66"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "synonymous_variant"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.SerSer458=",
+   "vep_terms": [
+    "synonymous_variant"
+   ]
+  },
+  {
+   "alt": "AAGT",
+   "ours_before": "ENSP00000354961.2:p.Ser458=",
+   "pos": 12133,
+   "ref": "CTCT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0012.json.gz",
+    "id": "s2567",
+    "sha256": "68ed24f2b8d977369921876c717f5509e43147a7fc6898ceb7075aaafc10ba66"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "synonymous_variant"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.SerSer458=",
+   "vep_terms": [
+    "synonymous_variant"
+   ]
+  },
+  {
+   "alt": "GAGT",
+   "ours_before": "ENSP00000354961.2:p.Ser458=",
+   "pos": 12133,
+   "ref": "CTCT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0012.json.gz",
+    "id": "s2579",
+    "sha256": "68ed24f2b8d977369921876c717f5509e43147a7fc6898ceb7075aaafc10ba66"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "synonymous_variant"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.SerSer458=",
+   "vep_terms": [
+    "synonymous_variant"
+   ]
+  },
+  {
+   "alt": "TAGT",
+   "ours_before": "ENSP00000354961.2:p.Ser458=",
+   "pos": 12133,
+   "ref": "CTCT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0012.json.gz",
+    "id": "s2591",
+    "sha256": "68ed24f2b8d977369921876c717f5509e43147a7fc6898ceb7075aaafc10ba66"
+   },
+   "symbol": "MT-ND4",
+   "terms": [
+    "synonymous_variant"
+   ],
+   "transcript": "ENST00000361381.2",
+   "vep_hgvsp": "ENSP00000354961.2:p.SerSer458=",
+   "vep_terms": [
+    "synonymous_variant"
+   ]
+  },
+  {
+   "alt": "AGAC",
+   "ours_before": "ENSP00000355046.4:p.Met345_Ile346delinsTerLeu",
+   "pos": 5502,
+   "ref": "ATAA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0018.json.gz",
+    "id": "s3675",
+    "sha256": "13717730f11ea0cc4490db0c064d53be0b16834b7b0e279279604254b494be42"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Met345_Ile346delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGAG",
+   "ours_before": "ENSP00000355046.4:p.Met345_Ile346delinsTerVal",
+   "pos": 5502,
+   "ref": "ATAA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0018.json.gz",
+    "id": "s3676",
+    "sha256": "13717730f11ea0cc4490db0c064d53be0b16834b7b0e279279604254b494be42"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Met345_Ile346delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGAT",
+   "ours_before": "ENSP00000355046.4:p.Met345_Ile346delinsTerPhe",
+   "pos": 5502,
+   "ref": "ATAA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0018.json.gz",
+    "id": "s3677",
+    "sha256": "13717730f11ea0cc4490db0c064d53be0b16834b7b0e279279604254b494be42"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Met345_Ile346delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGGC",
+   "ours_before": "ENSP00000355046.4:p.Met345_Ile346delinsTerLeu",
+   "pos": 5502,
+   "ref": "ATAA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0018.json.gz",
+    "id": "s3681",
+    "sha256": "13717730f11ea0cc4490db0c064d53be0b16834b7b0e279279604254b494be42"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Met345_Ile346delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGGG",
+   "ours_before": "ENSP00000355046.4:p.Met345_Ile346delinsTerVal",
+   "pos": 5502,
+   "ref": "ATAA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0018.json.gz",
+    "id": "s3682",
+    "sha256": "13717730f11ea0cc4490db0c064d53be0b16834b7b0e279279604254b494be42"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Met345_Ile346delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGGT",
+   "ours_before": "ENSP00000355046.4:p.Met345_Ile346delinsTerPhe",
+   "pos": 5502,
+   "ref": "ATAA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0018.json.gz",
+    "id": "s3683",
+    "sha256": "13717730f11ea0cc4490db0c064d53be0b16834b7b0e279279604254b494be42"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Met345_Ile346delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GAC",
+   "ours_before": "ENSP00000355046.4:p.Met345_Ile346delinsTerLeu",
+   "pos": 5503,
+   "ref": "TAA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0019.json.gz",
+    "id": "s3870",
+    "sha256": "262367400d5f1c55bd93b39bbf22ebbc79c55f3cf0c5ad51ff1bbe3e8c77a3cf"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Met345_Ile346delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GAG",
+   "ours_before": "ENSP00000355046.4:p.Met345_Ile346delinsTerVal",
+   "pos": 5503,
+   "ref": "TAA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0019.json.gz",
+    "id": "s3871",
+    "sha256": "262367400d5f1c55bd93b39bbf22ebbc79c55f3cf0c5ad51ff1bbe3e8c77a3cf"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Met345_Ile346delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GAT",
+   "ours_before": "ENSP00000355046.4:p.Met345_Ile346delinsTerPhe",
+   "pos": 5503,
+   "ref": "TAA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0019.json.gz",
+    "id": "s3872",
+    "sha256": "262367400d5f1c55bd93b39bbf22ebbc79c55f3cf0c5ad51ff1bbe3e8c77a3cf"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Met345_Ile346delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GGC",
+   "ours_before": "ENSP00000355046.4:p.Met345_Ile346delinsTerLeu",
+   "pos": 5503,
+   "ref": "TAA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0019.json.gz",
+    "id": "s3877",
+    "sha256": "262367400d5f1c55bd93b39bbf22ebbc79c55f3cf0c5ad51ff1bbe3e8c77a3cf"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Met345_Ile346delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GGG",
+   "ours_before": "ENSP00000355046.4:p.Met345_Ile346delinsTerVal",
+   "pos": 5503,
+   "ref": "TAA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0019.json.gz",
+    "id": "s3878",
+    "sha256": "262367400d5f1c55bd93b39bbf22ebbc79c55f3cf0c5ad51ff1bbe3e8c77a3cf"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Met345_Ile346delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GGT",
+   "ours_before": "ENSP00000355046.4:p.Met345_Ile346delinsTerPhe",
+   "pos": 5503,
+   "ref": "TAA",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0019.json.gz",
+    "id": "s3879",
+    "sha256": "262367400d5f1c55bd93b39bbf22ebbc79c55f3cf0c5ad51ff1bbe3e8c77a3cf"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Met345_Ile346delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GACT",
+   "ours_before": "ENSP00000355046.4:p.Met345_Ile346delinsTerLeu",
+   "pos": 5503,
+   "ref": "TAAT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0019.json.gz",
+    "id": "s3918",
+    "sha256": "262367400d5f1c55bd93b39bbf22ebbc79c55f3cf0c5ad51ff1bbe3e8c77a3cf"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Met345_Ile346delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GAGT",
+   "ours_before": "ENSP00000355046.4:p.Met345_Ile346delinsTerVal",
+   "pos": 5503,
+   "ref": "TAAT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0019.json.gz",
+    "id": "s3919",
+    "sha256": "262367400d5f1c55bd93b39bbf22ebbc79c55f3cf0c5ad51ff1bbe3e8c77a3cf"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Met345_Ile346delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GATT",
+   "ours_before": "ENSP00000355046.4:p.Met345_Ile346delinsTerPhe",
+   "pos": 5503,
+   "ref": "TAAT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0019.json.gz",
+    "id": "s3920",
+    "sha256": "262367400d5f1c55bd93b39bbf22ebbc79c55f3cf0c5ad51ff1bbe3e8c77a3cf"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Met345_Ile346delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GGCT",
+   "ours_before": "ENSP00000355046.4:p.Met345_Ile346delinsTerLeu",
+   "pos": 5503,
+   "ref": "TAAT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0019.json.gz",
+    "id": "s3924",
+    "sha256": "262367400d5f1c55bd93b39bbf22ebbc79c55f3cf0c5ad51ff1bbe3e8c77a3cf"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Met345_Ile346delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GGGT",
+   "ours_before": "ENSP00000355046.4:p.Met345_Ile346delinsTerVal",
+   "pos": 5503,
+   "ref": "TAAT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0019.json.gz",
+    "id": "s3925",
+    "sha256": "262367400d5f1c55bd93b39bbf22ebbc79c55f3cf0c5ad51ff1bbe3e8c77a3cf"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Met345_Ile346delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GGTT",
+   "ours_before": "ENSP00000355046.4:p.Met345_Ile346delinsTerPhe",
+   "pos": 5503,
+   "ref": "TAAT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0019.json.gz",
+    "id": "s3926",
+    "sha256": "262367400d5f1c55bd93b39bbf22ebbc79c55f3cf0c5ad51ff1bbe3e8c77a3cf"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Met345_Ile346delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGAA",
+   "ours_before": "ENSP00000355046.4:p.Ile346_Leu347delinsTerMet",
+   "pos": 5505,
+   "ref": "ATCT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0022.json.gz",
+    "id": "s4424",
+    "sha256": "e7216ed8d92b7fd45b961f3d688cc16ad08425f5b8edde3651daa09338675b11"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ile346_Leu347delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGAG",
+   "ours_before": "ENSP00000355046.4:p.Ile346_Leu347delinsTerVal",
+   "pos": 5505,
+   "ref": "ATCT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0022.json.gz",
+    "id": "s4426",
+    "sha256": "e7216ed8d92b7fd45b961f3d688cc16ad08425f5b8edde3651daa09338675b11"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ile346_Leu347delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGGA",
+   "ours_before": "ENSP00000355046.4:p.Ile346_Leu347delinsTerMet",
+   "pos": 5505,
+   "ref": "ATCT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0022.json.gz",
+    "id": "s4430",
+    "sha256": "e7216ed8d92b7fd45b961f3d688cc16ad08425f5b8edde3651daa09338675b11"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ile346_Leu347delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGGG",
+   "ours_before": "ENSP00000355046.4:p.Ile346_Leu347delinsTerVal",
+   "pos": 5505,
+   "ref": "ATCT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0022.json.gz",
+    "id": "s4432",
+    "sha256": "e7216ed8d92b7fd45b961f3d688cc16ad08425f5b8edde3651daa09338675b11"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ile346_Leu347delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GAA",
+   "ours_before": "ENSP00000355046.4:p.Ile346_Leu347delinsTerMet",
+   "pos": 5506,
+   "ref": "TCT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0023.json.gz",
+    "id": "s4609",
+    "sha256": "39c89491296bba3b73fb9c47f0be4453adf125817c2ba788e776e6555dc91fed"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ile346_Leu347delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GAG",
+   "ours_before": "ENSP00000355046.4:p.Ile346_Leu347delinsTerVal",
+   "pos": 5506,
+   "ref": "TCT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0023.json.gz",
+    "id": "s4611",
+    "sha256": "39c89491296bba3b73fb9c47f0be4453adf125817c2ba788e776e6555dc91fed"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ile346_Leu347delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GGA",
+   "ours_before": "ENSP00000355046.4:p.Ile346_Leu347delinsTerMet",
+   "pos": 5506,
+   "ref": "TCT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0023.json.gz",
+    "id": "s4616",
+    "sha256": "39c89491296bba3b73fb9c47f0be4453adf125817c2ba788e776e6555dc91fed"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ile346_Leu347delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GGG",
+   "ours_before": "ENSP00000355046.4:p.Ile346_Leu347delinsTerVal",
+   "pos": 5506,
+   "ref": "TCT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0023.json.gz",
+    "id": "s4618",
+    "sha256": "39c89491296bba3b73fb9c47f0be4453adf125817c2ba788e776e6555dc91fed"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ile346_Leu347delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "TTC",
+   "ours_before": "ENSP00000355046.4:p.Ile346=",
+   "pos": 5506,
+   "ref": "TCT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0023.json.gz",
+    "id": "s4629",
+    "sha256": "39c89491296bba3b73fb9c47f0be4453adf125817c2ba788e776e6555dc91fed"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "synonymous_variant"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.IleLeu346=",
+   "vep_terms": [
+    "synonymous_variant"
+   ]
+  },
+  {
+   "alt": "GAAT",
+   "ours_before": "ENSP00000355046.4:p.Ile346_Leu347delinsTerMet",
+   "pos": 5506,
+   "ref": "TCTT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0023.json.gz",
+    "id": "s4655",
+    "sha256": "39c89491296bba3b73fb9c47f0be4453adf125817c2ba788e776e6555dc91fed"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ile346_Leu347delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GAGT",
+   "ours_before": "ENSP00000355046.4:p.Ile346_Leu347delinsTerVal",
+   "pos": 5506,
+   "ref": "TCTT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0023.json.gz",
+    "id": "s4657",
+    "sha256": "39c89491296bba3b73fb9c47f0be4453adf125817c2ba788e776e6555dc91fed"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ile346_Leu347delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GGAT",
+   "ours_before": "ENSP00000355046.4:p.Ile346_Leu347delinsTerMet",
+   "pos": 5506,
+   "ref": "TCTT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0023.json.gz",
+    "id": "s4661",
+    "sha256": "39c89491296bba3b73fb9c47f0be4453adf125817c2ba788e776e6555dc91fed"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ile346_Leu347delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GGGT",
+   "ours_before": "ENSP00000355046.4:p.Ile346_Leu347delinsTerVal",
+   "pos": 5506,
+   "ref": "TCTT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0023.json.gz",
+    "id": "s4663",
+    "sha256": "39c89491296bba3b73fb9c47f0be4453adf125817c2ba788e776e6555dc91fed"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.Ile346_Leu347delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "TC",
+   "ours_before": "ENSP00000355046.4:p.Ile346=",
+   "pos": 5507,
+   "ref": "CT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0024.json.gz",
+    "id": "s4817",
+    "sha256": "e99e88cd1f041ff20aa45b47a124059eda25151a8446e59a93861798cc4432d4"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "synonymous_variant"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.IleLeu346=",
+   "vep_terms": [
+    "synonymous_variant"
+   ]
+  },
+  {
+   "alt": "TCT",
+   "ours_before": "ENSP00000355046.4:p.Ile346=",
+   "pos": 5507,
+   "ref": "CTT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0024.json.gz",
+    "id": "s4871",
+    "sha256": "e99e88cd1f041ff20aa45b47a124059eda25151a8446e59a93861798cc4432d4"
+   },
+   "symbol": "MT-ND2",
+   "terms": [
+    "synonymous_variant"
+   ],
+   "transcript": "ENST00000361453.3",
+   "vep_hgvsp": "ENSP00000355046.4:p.IleLeu346=",
+   "vep_terms": [
+    "synonymous_variant"
+   ]
+  },
+  {
+   "alt": "AGAA",
+   "ours_before": "ENSP00000354554.2:p.Lys378_Trp379delinsTerTer",
+   "pos": 15878,
+   "ref": "AAAT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0024.json.gz",
+    "id": "s4932",
+    "sha256": "e99e88cd1f041ff20aa45b47a124059eda25151a8446e59a93861798cc4432d4"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Lys378_Trp379delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGAC",
+   "ours_before": "ENSP00000354554.2:p.Lys378_Trp379delinsTerArg",
+   "pos": 15878,
+   "ref": "AAAT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0024.json.gz",
+    "id": "s4933",
+    "sha256": "e99e88cd1f041ff20aa45b47a124059eda25151a8446e59a93861798cc4432d4"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Lys378_Trp379delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGAG",
+   "ours_before": "ENSP00000354554.2:p.Lys378_Trp379delinsTerGly",
+   "pos": 15878,
+   "ref": "AAAT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0024.json.gz",
+    "id": "s4934",
+    "sha256": "e99e88cd1f041ff20aa45b47a124059eda25151a8446e59a93861798cc4432d4"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Lys378_Trp379delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGGA",
+   "ours_before": "ENSP00000354554.2:p.Lys378_Trp379delinsTerTer",
+   "pos": 15878,
+   "ref": "AAAT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0024.json.gz",
+    "id": "s4938",
+    "sha256": "e99e88cd1f041ff20aa45b47a124059eda25151a8446e59a93861798cc4432d4"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Lys378_Trp379delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGGC",
+   "ours_before": "ENSP00000354554.2:p.Lys378_Trp379delinsTerArg",
+   "pos": 15878,
+   "ref": "AAAT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0024.json.gz",
+    "id": "s4939",
+    "sha256": "e99e88cd1f041ff20aa45b47a124059eda25151a8446e59a93861798cc4432d4"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Lys378_Trp379delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGGG",
+   "ours_before": "ENSP00000354554.2:p.Lys378_Trp379delinsTerGly",
+   "pos": 15878,
+   "ref": "AAAT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0024.json.gz",
+    "id": "s4940",
+    "sha256": "e99e88cd1f041ff20aa45b47a124059eda25151a8446e59a93861798cc4432d4"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Lys378_Trp379delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GAA",
+   "ours_before": "ENSP00000354554.2:p.Lys378_Trp379delinsTerTer",
+   "pos": 15879,
+   "ref": "AAT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0025.json.gz",
+    "id": "s5091",
+    "sha256": "97ea7426a3126e36b3f65131b528b236c9788ba8593f869835fc0c8fcc856caf"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Lys378_Trp379delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GAC",
+   "ours_before": "ENSP00000354554.2:p.Lys378_Trp379delinsTerArg",
+   "pos": 15879,
+   "ref": "AAT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0025.json.gz",
+    "id": "s5092",
+    "sha256": "97ea7426a3126e36b3f65131b528b236c9788ba8593f869835fc0c8fcc856caf"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Lys378_Trp379delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GAG",
+   "ours_before": "ENSP00000354554.2:p.Lys378_Trp379delinsTerGly",
+   "pos": 15879,
+   "ref": "AAT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0025.json.gz",
+    "id": "s5093",
+    "sha256": "97ea7426a3126e36b3f65131b528b236c9788ba8593f869835fc0c8fcc856caf"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Lys378_Trp379delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GGA",
+   "ours_before": "ENSP00000354554.2:p.Lys378_Trp379delinsTerTer",
+   "pos": 15879,
+   "ref": "AAT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0025.json.gz",
+    "id": "s5098",
+    "sha256": "97ea7426a3126e36b3f65131b528b236c9788ba8593f869835fc0c8fcc856caf"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Lys378_Trp379delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GGC",
+   "ours_before": "ENSP00000354554.2:p.Lys378_Trp379delinsTerArg",
+   "pos": 15879,
+   "ref": "AAT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0025.json.gz",
+    "id": "s5099",
+    "sha256": "97ea7426a3126e36b3f65131b528b236c9788ba8593f869835fc0c8fcc856caf"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Lys378_Trp379delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GGG",
+   "ours_before": "ENSP00000354554.2:p.Lys378_Trp379delinsTerGly",
+   "pos": 15879,
+   "ref": "AAT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0025.json.gz",
+    "id": "s5100",
+    "sha256": "97ea7426a3126e36b3f65131b528b236c9788ba8593f869835fc0c8fcc856caf"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Lys378_Trp379delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GAAG",
+   "ours_before": "ENSP00000354554.2:p.Lys378_Trp379delinsTerTer",
+   "pos": 15879,
+   "ref": "AATG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0025.json.gz",
+    "id": "s5167",
+    "sha256": "97ea7426a3126e36b3f65131b528b236c9788ba8593f869835fc0c8fcc856caf"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Lys378_Trp379delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GACG",
+   "ours_before": "ENSP00000354554.2:p.Lys378_Trp379delinsTerArg",
+   "pos": 15879,
+   "ref": "AATG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0025.json.gz",
+    "id": "s5168",
+    "sha256": "97ea7426a3126e36b3f65131b528b236c9788ba8593f869835fc0c8fcc856caf"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Lys378_Trp379delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GAGG",
+   "ours_before": "ENSP00000354554.2:p.Lys378_Trp379delinsTerGly",
+   "pos": 15879,
+   "ref": "AATG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0025.json.gz",
+    "id": "s5169",
+    "sha256": "97ea7426a3126e36b3f65131b528b236c9788ba8593f869835fc0c8fcc856caf"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Lys378_Trp379delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GGAG",
+   "ours_before": "ENSP00000354554.2:p.Lys378_Trp379delinsTerTer",
+   "pos": 15879,
+   "ref": "AATG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0025.json.gz",
+    "id": "s5173",
+    "sha256": "97ea7426a3126e36b3f65131b528b236c9788ba8593f869835fc0c8fcc856caf"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Lys378_Trp379delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GGCG",
+   "ours_before": "ENSP00000354554.2:p.Lys378_Trp379delinsTerArg",
+   "pos": 15879,
+   "ref": "AATG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0025.json.gz",
+    "id": "s5174",
+    "sha256": "97ea7426a3126e36b3f65131b528b236c9788ba8593f869835fc0c8fcc856caf"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Lys378_Trp379delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GGGG",
+   "ours_before": "ENSP00000354554.2:p.Lys378_Trp379delinsTerGly",
+   "pos": 15879,
+   "ref": "AATG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0025.json.gz",
+    "id": "s5175",
+    "sha256": "97ea7426a3126e36b3f65131b528b236c9788ba8593f869835fc0c8fcc856caf"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Lys378_Trp379delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "TAAA",
+   "ours_before": "ENSP00000354554.2:p.Trp379_Ala380delinsTerThr",
+   "pos": 15881,
+   "ref": "TGGG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0027.json.gz",
+    "id": "s5572",
+    "sha256": "afbec70b3eb4bf33ee2dbb48f3d81757657f9338e913dc0f9c31922c10f05b7a"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Trp379_Ala380delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "TAAC",
+   "ours_before": "ENSP00000354554.2:p.Trp379_Ala380delinsTerPro",
+   "pos": 15881,
+   "ref": "TGGG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0027.json.gz",
+    "id": "s5573",
+    "sha256": "afbec70b3eb4bf33ee2dbb48f3d81757657f9338e913dc0f9c31922c10f05b7a"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Trp379_Ala380delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "TAAT",
+   "ours_before": "ENSP00000354554.2:p.Trp379_Ala380delinsTerSer",
+   "pos": 15881,
+   "ref": "TGGG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0027.json.gz",
+    "id": "s5574",
+    "sha256": "afbec70b3eb4bf33ee2dbb48f3d81757657f9338e913dc0f9c31922c10f05b7a"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Trp379_Ala380delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "TAGA",
+   "ours_before": "ENSP00000354554.2:p.Trp379_Ala380delinsTerThr",
+   "pos": 15881,
+   "ref": "TGGG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0027.json.gz",
+    "id": "s5578",
+    "sha256": "afbec70b3eb4bf33ee2dbb48f3d81757657f9338e913dc0f9c31922c10f05b7a"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Trp379_Ala380delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "TAGC",
+   "ours_before": "ENSP00000354554.2:p.Trp379_Ala380delinsTerPro",
+   "pos": 15881,
+   "ref": "TGGG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0027.json.gz",
+    "id": "s5579",
+    "sha256": "afbec70b3eb4bf33ee2dbb48f3d81757657f9338e913dc0f9c31922c10f05b7a"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Trp379_Ala380delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "TAGT",
+   "ours_before": "ENSP00000354554.2:p.Trp379_Ala380delinsTerSer",
+   "pos": 15881,
+   "ref": "TGGG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0027.json.gz",
+    "id": "s5580",
+    "sha256": "afbec70b3eb4bf33ee2dbb48f3d81757657f9338e913dc0f9c31922c10f05b7a"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Trp379_Ala380delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AAA",
+   "ours_before": "ENSP00000354554.2:p.Trp379_Ala380delinsTerThr",
+   "pos": 15882,
+   "ref": "GGG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0028.json.gz",
+    "id": "s5720",
+    "sha256": "55fdbc90e3a39c42c8a116cb760dc01ace9266442a1d404dbbfba8ac4bedab1b"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Trp379_Ala380delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AAC",
+   "ours_before": "ENSP00000354554.2:p.Trp379_Ala380delinsTerPro",
+   "pos": 15882,
+   "ref": "GGG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0028.json.gz",
+    "id": "s5721",
+    "sha256": "55fdbc90e3a39c42c8a116cb760dc01ace9266442a1d404dbbfba8ac4bedab1b"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Trp379_Ala380delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AAT",
+   "ours_before": "ENSP00000354554.2:p.Trp379_Ala380delinsTerSer",
+   "pos": 15882,
+   "ref": "GGG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0028.json.gz",
+    "id": "s5722",
+    "sha256": "55fdbc90e3a39c42c8a116cb760dc01ace9266442a1d404dbbfba8ac4bedab1b"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Trp379_Ala380delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGA",
+   "ours_before": "ENSP00000354554.2:p.Trp379_Ala380delinsTerThr",
+   "pos": 15882,
+   "ref": "GGG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0028.json.gz",
+    "id": "s5727",
+    "sha256": "55fdbc90e3a39c42c8a116cb760dc01ace9266442a1d404dbbfba8ac4bedab1b"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Trp379_Ala380delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGC",
+   "ours_before": "ENSP00000354554.2:p.Trp379_Ala380delinsTerPro",
+   "pos": 15882,
+   "ref": "GGG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0028.json.gz",
+    "id": "s5728",
+    "sha256": "55fdbc90e3a39c42c8a116cb760dc01ace9266442a1d404dbbfba8ac4bedab1b"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Trp379_Ala380delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGT",
+   "ours_before": "ENSP00000354554.2:p.Trp379_Ala380delinsTerSer",
+   "pos": 15882,
+   "ref": "GGG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0028.json.gz",
+    "id": "s5729",
+    "sha256": "55fdbc90e3a39c42c8a116cb760dc01ace9266442a1d404dbbfba8ac4bedab1b"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Trp379_Ala380delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AAAC",
+   "ours_before": "ENSP00000354554.2:p.Trp379_Ala380delinsTerThr",
+   "pos": 15882,
+   "ref": "GGGC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0028.json.gz",
+    "id": "s5776",
+    "sha256": "55fdbc90e3a39c42c8a116cb760dc01ace9266442a1d404dbbfba8ac4bedab1b"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Trp379_Ala380delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AACC",
+   "ours_before": "ENSP00000354554.2:p.Trp379_Ala380delinsTerPro",
+   "pos": 15882,
+   "ref": "GGGC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0028.json.gz",
+    "id": "s5777",
+    "sha256": "55fdbc90e3a39c42c8a116cb760dc01ace9266442a1d404dbbfba8ac4bedab1b"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Trp379_Ala380delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AATC",
+   "ours_before": "ENSP00000354554.2:p.Trp379_Ala380delinsTerSer",
+   "pos": 15882,
+   "ref": "GGGC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0028.json.gz",
+    "id": "s5778",
+    "sha256": "55fdbc90e3a39c42c8a116cb760dc01ace9266442a1d404dbbfba8ac4bedab1b"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Trp379_Ala380delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGAC",
+   "ours_before": "ENSP00000354554.2:p.Trp379_Ala380delinsTerThr",
+   "pos": 15882,
+   "ref": "GGGC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0028.json.gz",
+    "id": "s5782",
+    "sha256": "55fdbc90e3a39c42c8a116cb760dc01ace9266442a1d404dbbfba8ac4bedab1b"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Trp379_Ala380delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGCC",
+   "ours_before": "ENSP00000354554.2:p.Trp379_Ala380delinsTerPro",
+   "pos": 15882,
+   "ref": "GGGC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0028.json.gz",
+    "id": "s5783",
+    "sha256": "55fdbc90e3a39c42c8a116cb760dc01ace9266442a1d404dbbfba8ac4bedab1b"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Trp379_Ala380delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGTC",
+   "ours_before": "ENSP00000354554.2:p.Trp379_Ala380delinsTerSer",
+   "pos": 15882,
+   "ref": "GGGC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0028.json.gz",
+    "id": "s5784",
+    "sha256": "55fdbc90e3a39c42c8a116cb760dc01ace9266442a1d404dbbfba8ac4bedab1b"
+   },
+   "symbol": "MT-CYB",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000361789.2",
+   "vep_hgvsp": "ENSP00000354554.2:p.Trp379_Ala380delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "TAAA",
+   "ours_before": "ENSP00000354982.2:p.Trp259_Gly260delinsTerTer",
+   "pos": 9981,
+   "ref": "TGAG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0030.json.gz",
+    "id": "s6044",
+    "sha256": "4f6e11972c64e63cf2e8576f11c42f88be008370060ed5a9436a6212ab0d3adf"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Trp259_Gly260delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "TAAC",
+   "ours_before": "ENSP00000354982.2:p.Trp259_Gly260delinsTerArg",
+   "pos": 9981,
+   "ref": "TGAG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0030.json.gz",
+    "id": "s6045",
+    "sha256": "4f6e11972c64e63cf2e8576f11c42f88be008370060ed5a9436a6212ab0d3adf"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Trp259_Gly260delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "TAAT",
+   "ours_before": "ENSP00000354982.2:p.Trp259_Gly260delinsTerTrp",
+   "pos": 9981,
+   "ref": "TGAG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0030.json.gz",
+    "id": "s6046",
+    "sha256": "4f6e11972c64e63cf2e8576f11c42f88be008370060ed5a9436a6212ab0d3adf"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Trp259_Gly260delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "TAGA",
+   "ours_before": "ENSP00000354982.2:p.Trp259_Gly260delinsTerTer",
+   "pos": 9981,
+   "ref": "TGAG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0030.json.gz",
+    "id": "s6050",
+    "sha256": "4f6e11972c64e63cf2e8576f11c42f88be008370060ed5a9436a6212ab0d3adf"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Trp259_Gly260delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "TAGC",
+   "ours_before": "ENSP00000354982.2:p.Trp259_Gly260delinsTerArg",
+   "pos": 9981,
+   "ref": "TGAG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0030.json.gz",
+    "id": "s6051",
+    "sha256": "4f6e11972c64e63cf2e8576f11c42f88be008370060ed5a9436a6212ab0d3adf"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Trp259_Gly260delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "TAGT",
+   "ours_before": "ENSP00000354982.2:p.Trp259_Gly260delinsTerTrp",
+   "pos": 9981,
+   "ref": "TGAG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0030.json.gz",
+    "id": "s6052",
+    "sha256": "4f6e11972c64e63cf2e8576f11c42f88be008370060ed5a9436a6212ab0d3adf"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Trp259_Gly260delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AAA",
+   "ours_before": "ENSP00000354982.2:p.Trp259_Gly260delinsTerTer",
+   "pos": 9982,
+   "ref": "GAG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0031.json.gz",
+    "id": "s6226",
+    "sha256": "7369e0523a11ea2b4386b59a6828859f88bb566dd48ab723a46f2f3fd0a73d3a"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Trp259_Gly260delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AAC",
+   "ours_before": "ENSP00000354982.2:p.Trp259_Gly260delinsTerArg",
+   "pos": 9982,
+   "ref": "GAG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0031.json.gz",
+    "id": "s6227",
+    "sha256": "7369e0523a11ea2b4386b59a6828859f88bb566dd48ab723a46f2f3fd0a73d3a"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Trp259_Gly260delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AAT",
+   "ours_before": "ENSP00000354982.2:p.Trp259_Gly260delinsTerTrp",
+   "pos": 9982,
+   "ref": "GAG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0031.json.gz",
+    "id": "s6228",
+    "sha256": "7369e0523a11ea2b4386b59a6828859f88bb566dd48ab723a46f2f3fd0a73d3a"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Trp259_Gly260delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGA",
+   "ours_before": "ENSP00000354982.2:p.Trp259_Gly260delinsTerTer",
+   "pos": 9982,
+   "ref": "GAG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0031.json.gz",
+    "id": "s6233",
+    "sha256": "7369e0523a11ea2b4386b59a6828859f88bb566dd48ab723a46f2f3fd0a73d3a"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Trp259_Gly260delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGC",
+   "ours_before": "ENSP00000354982.2:p.Trp259_Gly260delinsTerArg",
+   "pos": 9982,
+   "ref": "GAG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0031.json.gz",
+    "id": "s6234",
+    "sha256": "7369e0523a11ea2b4386b59a6828859f88bb566dd48ab723a46f2f3fd0a73d3a"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Trp259_Gly260delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGT",
+   "ours_before": "ENSP00000354982.2:p.Trp259_Gly260delinsTerTrp",
+   "pos": 9982,
+   "ref": "GAG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0031.json.gz",
+    "id": "s6235",
+    "sha256": "7369e0523a11ea2b4386b59a6828859f88bb566dd48ab723a46f2f3fd0a73d3a"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Trp259_Gly260delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AAAG",
+   "ours_before": "ENSP00000354982.2:p.Trp259_Gly260delinsTerTer",
+   "pos": 9982,
+   "ref": "GAGG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0031.json.gz",
+    "id": "s6282",
+    "sha256": "7369e0523a11ea2b4386b59a6828859f88bb566dd48ab723a46f2f3fd0a73d3a"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Trp259_Gly260delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AACG",
+   "ours_before": "ENSP00000354982.2:p.Trp259_Gly260delinsTerArg",
+   "pos": 9982,
+   "ref": "GAGG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0031.json.gz",
+    "id": "s6283",
+    "sha256": "7369e0523a11ea2b4386b59a6828859f88bb566dd48ab723a46f2f3fd0a73d3a"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Trp259_Gly260delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AATG",
+   "ours_before": "ENSP00000354982.2:p.Trp259_Gly260delinsTerTrp",
+   "pos": 9982,
+   "ref": "GAGG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0031.json.gz",
+    "id": "s6284",
+    "sha256": "7369e0523a11ea2b4386b59a6828859f88bb566dd48ab723a46f2f3fd0a73d3a"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Trp259_Gly260delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGAG",
+   "ours_before": "ENSP00000354982.2:p.Trp259_Gly260delinsTerTer",
+   "pos": 9982,
+   "ref": "GAGG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0031.json.gz",
+    "id": "s6288",
+    "sha256": "7369e0523a11ea2b4386b59a6828859f88bb566dd48ab723a46f2f3fd0a73d3a"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Trp259_Gly260delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGCG",
+   "ours_before": "ENSP00000354982.2:p.Trp259_Gly260delinsTerArg",
+   "pos": 9982,
+   "ref": "GAGG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0031.json.gz",
+    "id": "s6289",
+    "sha256": "7369e0523a11ea2b4386b59a6828859f88bb566dd48ab723a46f2f3fd0a73d3a"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Trp259_Gly260delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "AGTG",
+   "ours_before": "ENSP00000354982.2:p.Trp259_Gly260delinsTerTrp",
+   "pos": 9982,
+   "ref": "GAGG",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0031.json.gz",
+    "id": "s6290",
+    "sha256": "7369e0523a11ea2b4386b59a6828859f88bb566dd48ab723a46f2f3fd0a73d3a"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "stop_gained"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.Trp259_Gly260delinsTer",
+   "vep_terms": [
+    "stop_gained"
+   ]
+  },
+  {
+   "alt": "GAAG",
+   "ours_before": "ENSP00000354982.2:p.Gly260=",
+   "pos": 9985,
+   "ref": "GGTC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0035.json.gz",
+    "id": "s7071",
+    "sha256": "c78ba6a01fc975264cf390c3f5a05f37f23f6c6e07a2102a71459904ff82beba"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "synonymous_variant"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.GlySer260=",
+   "vep_terms": [
+    "synonymous_variant"
+   ]
+  },
+  {
+   "alt": "GCAG",
+   "ours_before": "ENSP00000354982.2:p.Gly260=",
+   "pos": 9985,
+   "ref": "GGTC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0035.json.gz",
+    "id": "s7083",
+    "sha256": "c78ba6a01fc975264cf390c3f5a05f37f23f6c6e07a2102a71459904ff82beba"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "synonymous_variant"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.GlySer260=",
+   "vep_terms": [
+    "synonymous_variant"
+   ]
+  },
+  {
+   "alt": "GTAG",
+   "ours_before": "ENSP00000354982.2:p.Gly260=",
+   "pos": 9985,
+   "ref": "GGTC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0035.json.gz",
+    "id": "s7095",
+    "sha256": "c78ba6a01fc975264cf390c3f5a05f37f23f6c6e07a2102a71459904ff82beba"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "synonymous_variant"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.GlySer260=",
+   "vep_terms": [
+    "synonymous_variant"
+   ]
+  },
+  {
+   "alt": "AAG",
+   "ours_before": "ENSP00000354982.2:p.Gly260=",
+   "pos": 9986,
+   "ref": "GTC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0036.json.gz",
+    "id": "s7268",
+    "sha256": "a86f7b19d4b9c256a0182a46cc6a91217779f3fc2b46f59e762491f63f91b152"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "synonymous_variant"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.GlySer260=",
+   "vep_terms": [
+    "synonymous_variant"
+   ]
+  },
+  {
+   "alt": "CAG",
+   "ours_before": "ENSP00000354982.2:p.Gly260=",
+   "pos": 9986,
+   "ref": "GTC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0036.json.gz",
+    "id": "s7286",
+    "sha256": "a86f7b19d4b9c256a0182a46cc6a91217779f3fc2b46f59e762491f63f91b152"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "synonymous_variant"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.GlySer260=",
+   "vep_terms": [
+    "synonymous_variant"
+   ]
+  },
+  {
+   "alt": "TAG",
+   "ours_before": "ENSP00000354982.2:p.Gly260=",
+   "pos": 9986,
+   "ref": "GTC",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0036.json.gz",
+    "id": "s7304",
+    "sha256": "a86f7b19d4b9c256a0182a46cc6a91217779f3fc2b46f59e762491f63f91b152"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "synonymous_variant"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.GlySer260=",
+   "vep_terms": [
+    "synonymous_variant"
+   ]
+  },
+  {
+   "alt": "AAGT",
+   "ours_before": "ENSP00000354982.2:p.Gly260=",
+   "pos": 9986,
+   "ref": "GTCT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0036.json.gz",
+    "id": "s7320",
+    "sha256": "a86f7b19d4b9c256a0182a46cc6a91217779f3fc2b46f59e762491f63f91b152"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "synonymous_variant"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.GlySer260=",
+   "vep_terms": [
+    "synonymous_variant"
+   ]
+  },
+  {
+   "alt": "CAGT",
+   "ours_before": "ENSP00000354982.2:p.Gly260=",
+   "pos": 9986,
+   "ref": "GTCT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0036.json.gz",
+    "id": "s7332",
+    "sha256": "a86f7b19d4b9c256a0182a46cc6a91217779f3fc2b46f59e762491f63f91b152"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "synonymous_variant"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.GlySer260=",
+   "vep_terms": [
+    "synonymous_variant"
+   ]
+  },
+  {
+   "alt": "TAGT",
+   "ours_before": "ENSP00000354982.2:p.Gly260=",
+   "pos": 9986,
+   "ref": "GTCT",
+   "reply": {
+    "file": "mt-check/gaps-433d0f2/replies/r0036.json.gz",
+    "id": "s7344",
+    "sha256": "a86f7b19d4b9c256a0182a46cc6a91217779f3fc2b46f59e762491f63f91b152"
+   },
+   "symbol": "MT-CO3",
+   "terms": [
+    "synonymous_variant"
+   ],
+   "transcript": "ENST00000362079.2",
+   "vep_hgvsp": "ENSP00000354982.2:p.GlySer260=",
+   "vep_terms": [
+    "synonymous_variant"
+   ]
+  }
+ ]
+}

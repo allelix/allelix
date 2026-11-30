@@ -10,6 +10,7 @@ structurally similar formats.
 from __future__ import annotations
 
 import copy
+import functools
 import io
 import logging
 import zipfile
@@ -489,6 +490,23 @@ class _StrayPrefixText(io.TextIOBase):
                 line = line[hash_at:]
         return line
 
+    def __iter__(self) -> Iterator[str]:  # type: ignore[override]
+        # Only the first non-blank line can carry stray characters: once it is
+        # read, lines come straight from the inner stream, not one call each.
+        self._checkClosed()
+        return iter(self._inner) if not self._first else self._first_lines()
+
+    def _first_lines(self) -> Iterator[str]:
+        while self._first:
+            line = self.readline()
+            if not line:
+                return
+            yield line
+        # Not ``yield from``: closing an abandoned loop's generator would
+        # close the inner stream too.
+        for line in self._inner:
+            yield line
+
     def read(self, size: int | None = -1) -> str:
         if self._first and (size is None or size < 0):
             return self.readline() + self._inner.read()
@@ -553,7 +571,7 @@ def _open_genotype_text(file_path: Path, errors: str = "strict") -> TextIO:
 
 
 # The largest position a cache can hold: SQLite's INTEGER is a signed 64-bit
-# integer. A position below 1 names no base (2.7.1, the owner's int64 limit).
+# integer. A position below 1 names no base (2.7.1).
 MAX_POSITION = 2**63 - 1
 
 
@@ -702,6 +720,9 @@ def is_par_code(chrom: str) -> bool:
     return stripped.upper() in ("25", "XY")
 
 
+# A pure function of the string, called for every record: memoised. The bound keeps a file that
+# names a new contig on every line from growing the cache; real files name a few hundred.
+@functools.lru_cache(maxsize=4096)
 def normalize_chromosome(chrom: str) -> str:
     """Normalize a chromosome identifier to Allelix's canonical bare form.
 

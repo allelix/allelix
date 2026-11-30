@@ -488,12 +488,15 @@ class TestAnalyzeCommand:
 
 class TestDbCommands:
     @pytest.fixture(autouse=True)
-    def _no_identity_download(self, monkeypatch):
+    def _no_pinned_downloads(self, monkeypatch):
         """`db update` walks the whole registry; keep the pinned identity
-        table's real download out of these tests."""
+        table's and transcript caches' real downloads out of these tests,
+        so they pass offline."""
         from allelix.annotators.rsid_identity import RsidIdentityAnnotator
+        from allelix.annotators.transcripts import TranscriptAnnotator
 
         monkeypatch.setattr(RsidIdentityAnnotator, "setup", lambda self: None)
+        monkeypatch.setattr(TranscriptAnnotator, "setup", lambda self: None)
 
     def test_status_with_empty_dir(self, tmp_path: Path):
         runner = CliRunner()
@@ -2324,13 +2327,13 @@ class TestSampleOptionOnVcf:
     def multisample_vcf(self):
         from pathlib import Path
 
-        return Path("tests/fixtures/mock_multisample.vcf")
+        return Path(__file__).resolve().parent.joinpath("fixtures/mock_multisample.vcf")
 
     @pytest.fixture
     def single_sample_vcf(self):
         from pathlib import Path
 
-        return Path("tests/fixtures/mock_vcf.vcf")
+        return Path(__file__).resolve().parent.joinpath("fixtures/mock_vcf.vcf")
 
     def test_analyze_multisample_without_sample_fails(self, multisample_vcf):
         runner = CliRunner()
@@ -2424,7 +2427,7 @@ class TestExtractSampleOnVcf:
     def multisample_vcf(self):
         from pathlib import Path
 
-        return Path("tests/fixtures/mock_multisample.vcf")
+        return Path(__file__).resolve().parent.joinpath("fixtures/mock_multisample.vcf")
 
     def test_multisample_without_sample_fails(self, multisample_vcf):
         runner = CliRunner()
@@ -2458,7 +2461,7 @@ class TestExtractSampleOnVcf:
             main,
             [
                 "extract",
-                str(Path("tests/fixtures/mock_vcf.vcf")),
+                str(Path(__file__).resolve().parent.joinpath("fixtures/mock_vcf.vcf")),
                 "--snps",
                 "rs1801133,rs4680",
             ],
@@ -2509,7 +2512,7 @@ class TestSampleOnUtilityCommands:
     def multisample_vcf(self):
         from pathlib import Path
 
-        return Path("tests/fixtures/mock_multisample.vcf")
+        return Path(__file__).resolve().parent.joinpath("fixtures/mock_multisample.vcf")
 
     def test_stats_without_sample_fails_on_multisample(self, multisample_vcf):
         runner = CliRunner()

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Allelix
-"""A chip D/I call is not interpreted by any source (the owner's D/I decision).
+"""A chip D/I call is not interpreted by any source (ADR-0070).
 
 An array writes a deletion or insertion as ``D`` or ``I``. No per-probe
 specification available to Allelix establishes which allele each letter

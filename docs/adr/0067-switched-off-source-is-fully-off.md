@@ -15,7 +15,7 @@ The report said "skipped" while the source changed results. On a real file (user
 
 ## Decision
 
-Owner decision D3 (2026-10-29), option A: a switched-off source is fully off. It is never annotated and never consulted as a dependency. Dependents take their existing unavailable path, and say so.
+Decided 2026-10-29: a switched-off source is fully off. It is never annotated and never consulted as a dependency. Dependents take their existing unavailable path, and say so.
 
 - **Choices come first.** `analyze` and the focused reports compute the user's choices before any source is prepared, refreshed or wired. A switched-off source is not prepared (`prepare_cache`), not refreshed, and not passed to another source.
 - **Stand-ins equal absence.** Every other source is wired to a stand-in (`switched_off_stand_in`) for a switched-off ClinVar, gnomAD or identity table.
@@ -25,7 +25,7 @@ Owner decision D3 (2026-10-29), option A: a switched-off source is fully off. It
 - **Other commands.** `stats`, `extract` (sequential and indexed) and `export plink` read ClinVar, gnomAD and the identity table through `configured_source`. A source switched off in the config is a stand-in there too.
 - **Disclosure.** When ClinVar, gnomAD or the identity table is switched off, the report carries a `report_warnings` entry `source_dependency_unavailable`, in the console, HTML and JSON. It names the source and what other sources ran without: the normal allele for ClinPGx and SNPedia, strand readings, rsID resolution. Provenance keeps the source as skipped with its reason.
 - **Startup.** In `analyze` and the focused reports, the automatic update step leaves a switched-off source's cache files untouched: no WAL conversion, no preparation. A switched-off cache also never decides whether the run can start, so the outcome is the same with that cache installed or absent.
-- **With every source on** (the default), nothing changes: the reviewer's default digests are byte-identical to dev before V6.
+- **With every source on** (the default), nothing changes: the default report digests are byte-identical to those before this change.
 
 `db update` is cache management, not annotation. Its explicit flags (`--only`, `--no-gnomad`, `--no-alphamissense`, `--cadd`) are unchanged. Its WAL conversion still covers every cache in the data directory (ADR-0048); only the automatic step of a report command leaves a switched-off source's files alone.
 

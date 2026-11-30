@@ -70,7 +70,7 @@ abstained. A rejected first record (filtered, low quality, missing) hid a
 usable duplicate. The high-value scan had the same gaps: it took ID matches
 anywhere, and any record covering the position.
 
-The decision now (supervisor ruling): panel coverage and the high-value scan
+The decision now: panel coverage and the high-value scan
 use one predicate, `allelix.attribution`.
 
 - **With a placement.** A VCF record speaks for an rsID when its chromosome

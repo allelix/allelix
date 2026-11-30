@@ -1,0 +1,5379 @@
+{
+ "cases": [
+  {
+   "alt": "A",
+   "amino_acids": "M/-",
+   "chrom": "MT",
+   "class": "a",
+   "codons": "ATG/-",
+   "edited_codon_one": "AAC",
+   "expected": {
+    "consequence_terms": [
+     "inframe_deletion",
+     "start_lost"
+    ],
+    "hgvsc": "ENST00000361899.2:c.2_4del",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "a-MT-ATP6-AATG-A",
+   "pos": 8526,
+   "ref": "AATG",
+   "reply_id": "s0",
+   "transcript": "ENST00000361899.2",
+   "vep": {
+    "consequence_terms": [
+     "inframe_deletion"
+    ],
+    "hgvsc": "ENST00000361899.2:c.2_4del",
+    "hgvsp": "ENSP00000354632.2:p.Met1del",
+    "impact": "MODERATE"
+   }
+  },
+  {
+   "alt": "AAAA",
+   "amino_acids": "M/KM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aAAAtg",
+   "edited_codon_one": "AAA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361899.2:c.1_2insAAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ATP6-A-AAAA",
+   "pos": 8527,
+   "ref": "A",
+   "reply_id": "s1",
+   "transcript": "ENST00000361899.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361899.2:c.1_2insAAA",
+    "hgvsp": "ENSP00000354632.2:p.Thr0_Thr1insLys",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AACA",
+   "amino_acids": "M/NM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aACAtg",
+   "edited_codon_one": "AAC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361899.2:c.1_2insACA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ATP6-A-AACA",
+   "pos": 8527,
+   "ref": "A",
+   "reply_id": "s2",
+   "transcript": "ENST00000361899.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361899.2:c.1_2insACA",
+    "hgvsp": "ENSP00000354632.2:p.Thr0_Thr1insAsn",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AAGA",
+   "amino_acids": "M/KM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aAGAtg",
+   "edited_codon_one": "AAG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361899.2:c.1_2insAGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ATP6-A-AAGA",
+   "pos": 8527,
+   "ref": "A",
+   "reply_id": "s3",
+   "transcript": "ENST00000361899.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361899.2:c.1_2insAGA",
+    "hgvsp": "ENSP00000354632.2:p.Thr0_Thr1insLys",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AATA",
+   "amino_acids": "M/NM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aATAtg",
+   "edited_codon_one": "AAT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361899.2:c.1_2insATA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ATP6-A-AATA",
+   "pos": 8527,
+   "ref": "A",
+   "reply_id": "s4",
+   "transcript": "ENST00000361899.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361899.2:c.1_2insATA",
+    "hgvsp": "ENSP00000354632.2:p.Thr0_Thr1insAsn",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACAA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCAAtg",
+   "edited_codon_one": "ACA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361899.2:c.1_2insCAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ATP6-A-ACAA",
+   "pos": 8527,
+   "ref": "A",
+   "reply_id": "s5",
+   "transcript": "ENST00000361899.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361899.2:c.1_2insCAA",
+    "hgvsp": "ENSP00000354632.2:p.Thr0_Thr1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACCA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCCAtg",
+   "edited_codon_one": "ACC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361899.2:c.1_2insCCA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ATP6-A-ACCA",
+   "pos": 8527,
+   "ref": "A",
+   "reply_id": "s6",
+   "transcript": "ENST00000361899.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361899.2:c.1_2insCCA",
+    "hgvsp": "ENSP00000354632.2:p.Thr0_Thr1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACGA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCGAtg",
+   "edited_codon_one": "ACG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361899.2:c.1_2insCGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ATP6-A-ACGA",
+   "pos": 8527,
+   "ref": "A",
+   "reply_id": "s7",
+   "transcript": "ENST00000361899.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361899.2:c.1_2insCGA",
+    "hgvsp": "ENSP00000354632.2:p.Thr0_Thr1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACTA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCTAtg",
+   "edited_codon_one": "ACT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361899.2:c.1_2insCTA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ATP6-A-ACTA",
+   "pos": 8527,
+   "ref": "A",
+   "reply_id": "s8",
+   "transcript": "ENST00000361899.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361899.2:c.1_2insCTA",
+    "hgvsp": "ENSP00000354632.2:p.Thr0_Thr1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AGAA",
+   "amino_acids": "M/*M",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGAAtg",
+   "edited_codon_one": "AGA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361899.2:c.1_2insGAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ATP6-A-AGAA",
+   "pos": 8527,
+   "ref": "A",
+   "reply_id": "s9",
+   "transcript": "ENST00000361899.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361899.2:c.1_2insGAA",
+    "hgvsp": "ENSP00000354632.2:p.Thr0_Thr1insTer",
+    "impact": "HIGH"
+   }
+  },
+  {
+   "alt": "AGCA",
+   "amino_acids": "M/SM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGCAtg",
+   "edited_codon_one": "AGC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361899.2:c.1_2insGCA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ATP6-A-AGCA",
+   "pos": 8527,
+   "ref": "A",
+   "reply_id": "s10",
+   "transcript": "ENST00000361899.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361899.2:c.1_2insGCA",
+    "hgvsp": "ENSP00000354632.2:p.Thr0_Thr1insSer",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AGGA",
+   "amino_acids": "M/*M",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGGAtg",
+   "edited_codon_one": "AGG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361899.2:c.1_2insGGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ATP6-A-AGGA",
+   "pos": 8527,
+   "ref": "A",
+   "reply_id": "s11",
+   "transcript": "ENST00000361899.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361899.2:c.1_2insGGA",
+    "hgvsp": "ENSP00000354632.2:p.Thr0_Thr1insTer",
+    "impact": "HIGH"
+   }
+  },
+  {
+   "alt": "AGTA",
+   "amino_acids": "M/SM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGTAtg",
+   "edited_codon_one": "AGT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361899.2:c.1_2insGTA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ATP6-A-AGTA",
+   "pos": 8527,
+   "ref": "A",
+   "reply_id": "s12",
+   "transcript": "ENST00000361899.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361899.2:c.1_2insGTA",
+    "hgvsp": "ENSP00000354632.2:p.Thr0_Thr1insSer",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "A",
+   "amino_acids": "M/-",
+   "chrom": "MT",
+   "class": "a",
+   "codons": "ATG/-",
+   "edited_codon_one": "CCC",
+   "expected": {
+    "consequence_terms": [
+     "inframe_deletion",
+     "start_lost"
+    ],
+    "hgvsc": "ENST00000361851.1:c.1_3del",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "a-MT-ATP8-AATG-A",
+   "pos": 8365,
+   "ref": "AATG",
+   "reply_id": "s13",
+   "transcript": "ENST00000361851.1",
+   "vep": {
+    "consequence_terms": [
+     "inframe_deletion"
+    ],
+    "hgvsc": "ENST00000361851.1:c.1_3del",
+    "hgvsp": "ENSP00000355265.1:p.Met1del",
+    "impact": "MODERATE"
+   }
+  },
+  {
+   "alt": "AAAA",
+   "amino_acids": "M/KM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aAAAtg",
+   "edited_codon_one": "AAA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361851.1:c.1_2insAAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ATP8-A-AAAA",
+   "pos": 8366,
+   "ref": "A",
+   "reply_id": "s14",
+   "transcript": "ENST00000361851.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361851.1:c.1_2insAAA",
+    "hgvsp": "ENSP00000355265.1:p.Ser0_Ser1insLys",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AACA",
+   "amino_acids": "M/NM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aACAtg",
+   "edited_codon_one": "AAC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361851.1:c.1_2insACA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ATP8-A-AACA",
+   "pos": 8366,
+   "ref": "A",
+   "reply_id": "s15",
+   "transcript": "ENST00000361851.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361851.1:c.1_2insACA",
+    "hgvsp": "ENSP00000355265.1:p.Ser0_Ser1insAsn",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AAGA",
+   "amino_acids": "M/KM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aAGAtg",
+   "edited_codon_one": "AAG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361851.1:c.1_2insAGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ATP8-A-AAGA",
+   "pos": 8366,
+   "ref": "A",
+   "reply_id": "s16",
+   "transcript": "ENST00000361851.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361851.1:c.1_2insAGA",
+    "hgvsp": "ENSP00000355265.1:p.Ser0_Ser1insLys",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AATA",
+   "amino_acids": "M/NM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aATAtg",
+   "edited_codon_one": "AAT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361851.1:c.1_2insATA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ATP8-A-AATA",
+   "pos": 8366,
+   "ref": "A",
+   "reply_id": "s17",
+   "transcript": "ENST00000361851.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361851.1:c.1_2insATA",
+    "hgvsp": "ENSP00000355265.1:p.Ser0_Ser1insAsn",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACAA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCAAtg",
+   "edited_codon_one": "ACA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361851.1:c.1_2insCAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ATP8-A-ACAA",
+   "pos": 8366,
+   "ref": "A",
+   "reply_id": "s18",
+   "transcript": "ENST00000361851.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361851.1:c.1_2insCAA",
+    "hgvsp": "ENSP00000355265.1:p.Ser0_Ser1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACCA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCCAtg",
+   "edited_codon_one": "ACC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361851.1:c.1_2insCCA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ATP8-A-ACCA",
+   "pos": 8366,
+   "ref": "A",
+   "reply_id": "s19",
+   "transcript": "ENST00000361851.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361851.1:c.1_2insCCA",
+    "hgvsp": "ENSP00000355265.1:p.Ser0_Ser1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACGA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCGAtg",
+   "edited_codon_one": "ACG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361851.1:c.1_2insCGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ATP8-A-ACGA",
+   "pos": 8366,
+   "ref": "A",
+   "reply_id": "s20",
+   "transcript": "ENST00000361851.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361851.1:c.1_2insCGA",
+    "hgvsp": "ENSP00000355265.1:p.Ser0_Ser1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACTA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCTAtg",
+   "edited_codon_one": "ACT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361851.1:c.1_2insCTA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ATP8-A-ACTA",
+   "pos": 8366,
+   "ref": "A",
+   "reply_id": "s21",
+   "transcript": "ENST00000361851.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361851.1:c.1_2insCTA",
+    "hgvsp": "ENSP00000355265.1:p.Ser0_Ser1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AGAA",
+   "amino_acids": "M/*M",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGAAtg",
+   "edited_codon_one": "AGA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361851.1:c.1_2insGAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ATP8-A-AGAA",
+   "pos": 8366,
+   "ref": "A",
+   "reply_id": "s22",
+   "transcript": "ENST00000361851.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361851.1:c.1_2insGAA",
+    "hgvsp": "ENSP00000355265.1:p.Ser0_Ser1insTer",
+    "impact": "HIGH"
+   }
+  },
+  {
+   "alt": "AGCA",
+   "amino_acids": "M/SM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGCAtg",
+   "edited_codon_one": "AGC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361851.1:c.1_2insGCA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ATP8-A-AGCA",
+   "pos": 8366,
+   "ref": "A",
+   "reply_id": "s23",
+   "transcript": "ENST00000361851.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361851.1:c.1_2insGCA",
+    "hgvsp": "ENSP00000355265.1:p.Ser0_Ser1insSer",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AGGA",
+   "amino_acids": "M/*M",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGGAtg",
+   "edited_codon_one": "AGG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361851.1:c.1_2insGGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ATP8-A-AGGA",
+   "pos": 8366,
+   "ref": "A",
+   "reply_id": "s24",
+   "transcript": "ENST00000361851.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361851.1:c.1_2insGGA",
+    "hgvsp": "ENSP00000355265.1:p.Ser0_Ser1insTer",
+    "impact": "HIGH"
+   }
+  },
+  {
+   "alt": "AGTA",
+   "amino_acids": "M/SM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGTAtg",
+   "edited_codon_one": "AGT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361851.1:c.1_2insGTA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ATP8-A-AGTA",
+   "pos": 8366,
+   "ref": "A",
+   "reply_id": "s25",
+   "transcript": "ENST00000361851.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361851.1:c.1_2insGTA",
+    "hgvsp": "ENSP00000355265.1:p.Ser0_Ser1insSer",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "G",
+   "amino_acids": "M/-",
+   "chrom": "MT",
+   "class": "a",
+   "codons": "ATG/-",
+   "edited_codon_one": "TTC",
+   "expected": {
+    "consequence_terms": [
+     "inframe_deletion",
+     "start_lost"
+    ],
+    "hgvsc": "ENST00000361624.2:c.1_3del",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "a-MT-CO1-GATG-G",
+   "pos": 5903,
+   "ref": "GATG",
+   "reply_id": "s26",
+   "transcript": "ENST00000361624.2",
+   "vep": {
+    "consequence_terms": [
+     "inframe_deletion"
+    ],
+    "hgvsc": "ENST00000361624.2:c.1_3del",
+    "hgvsp": "ENSP00000354499.2:p.Met1del",
+    "impact": "MODERATE"
+   }
+  },
+  {
+   "alt": "AAAA",
+   "amino_acids": "M/KM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aAAAtg",
+   "edited_codon_one": "AAA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361624.2:c.1_2insAAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO1-A-AAAA",
+   "pos": 5904,
+   "ref": "A",
+   "reply_id": "s27",
+   "transcript": "ENST00000361624.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361624.2:c.1_2insAAA",
+    "hgvsp": "ENSP00000354499.2:p.Ser0_Ser1insLys",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AACA",
+   "amino_acids": "M/NM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aACAtg",
+   "edited_codon_one": "AAC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361624.2:c.1_2insACA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO1-A-AACA",
+   "pos": 5904,
+   "ref": "A",
+   "reply_id": "s28",
+   "transcript": "ENST00000361624.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361624.2:c.1_2insACA",
+    "hgvsp": "ENSP00000354499.2:p.Ser0_Ser1insAsn",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AAGA",
+   "amino_acids": "M/KM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aAGAtg",
+   "edited_codon_one": "AAG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361624.2:c.1_2insAGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO1-A-AAGA",
+   "pos": 5904,
+   "ref": "A",
+   "reply_id": "s29",
+   "transcript": "ENST00000361624.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361624.2:c.1_2insAGA",
+    "hgvsp": "ENSP00000354499.2:p.Ser0_Ser1insLys",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AATA",
+   "amino_acids": "M/NM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aATAtg",
+   "edited_codon_one": "AAT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361624.2:c.1_2insATA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO1-A-AATA",
+   "pos": 5904,
+   "ref": "A",
+   "reply_id": "s30",
+   "transcript": "ENST00000361624.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361624.2:c.1_2insATA",
+    "hgvsp": "ENSP00000354499.2:p.Ser0_Ser1insAsn",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACAA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCAAtg",
+   "edited_codon_one": "ACA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361624.2:c.1_2insCAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO1-A-ACAA",
+   "pos": 5904,
+   "ref": "A",
+   "reply_id": "s31",
+   "transcript": "ENST00000361624.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361624.2:c.1_2insCAA",
+    "hgvsp": "ENSP00000354499.2:p.Ser0_Ser1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACCA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCCAtg",
+   "edited_codon_one": "ACC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361624.2:c.1_2insCCA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO1-A-ACCA",
+   "pos": 5904,
+   "ref": "A",
+   "reply_id": "s32",
+   "transcript": "ENST00000361624.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361624.2:c.1_2insCCA",
+    "hgvsp": "ENSP00000354499.2:p.Ser0_Ser1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACGA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCGAtg",
+   "edited_codon_one": "ACG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361624.2:c.1_2insCGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO1-A-ACGA",
+   "pos": 5904,
+   "ref": "A",
+   "reply_id": "s33",
+   "transcript": "ENST00000361624.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361624.2:c.1_2insCGA",
+    "hgvsp": "ENSP00000354499.2:p.Ser0_Ser1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACTA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCTAtg",
+   "edited_codon_one": "ACT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361624.2:c.1_2insCTA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO1-A-ACTA",
+   "pos": 5904,
+   "ref": "A",
+   "reply_id": "s34",
+   "transcript": "ENST00000361624.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361624.2:c.1_2insCTA",
+    "hgvsp": "ENSP00000354499.2:p.Ser0_Ser1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AGAA",
+   "amino_acids": "M/*M",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGAAtg",
+   "edited_codon_one": "AGA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361624.2:c.1_2insGAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO1-A-AGAA",
+   "pos": 5904,
+   "ref": "A",
+   "reply_id": "s35",
+   "transcript": "ENST00000361624.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361624.2:c.1_2insGAA",
+    "hgvsp": "ENSP00000354499.2:p.Ser0_Ser1insTer",
+    "impact": "HIGH"
+   }
+  },
+  {
+   "alt": "AGCA",
+   "amino_acids": "M/SM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGCAtg",
+   "edited_codon_one": "AGC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361624.2:c.1_2insGCA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO1-A-AGCA",
+   "pos": 5904,
+   "ref": "A",
+   "reply_id": "s36",
+   "transcript": "ENST00000361624.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361624.2:c.1_2insGCA",
+    "hgvsp": "ENSP00000354499.2:p.Ser0_Ser1insSer",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AGGA",
+   "amino_acids": "M/*M",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGGAtg",
+   "edited_codon_one": "AGG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361624.2:c.1_2insGGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO1-A-AGGA",
+   "pos": 5904,
+   "ref": "A",
+   "reply_id": "s37",
+   "transcript": "ENST00000361624.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361624.2:c.1_2insGGA",
+    "hgvsp": "ENSP00000354499.2:p.Ser0_Ser1insTer",
+    "impact": "HIGH"
+   }
+  },
+  {
+   "alt": "AGTA",
+   "amino_acids": "M/SM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGTAtg",
+   "edited_codon_one": "AGT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361624.2:c.1_2insGTA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO1-A-AGTA",
+   "pos": 5904,
+   "ref": "A",
+   "reply_id": "s38",
+   "transcript": "ENST00000361624.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361624.2:c.1_2insGTA",
+    "hgvsp": "ENSP00000354499.2:p.Ser0_Ser1insSer",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "A",
+   "amino_acids": "M/-",
+   "chrom": "MT",
+   "class": "a",
+   "codons": "ATG/-",
+   "edited_codon_one": "GCA",
+   "expected": {
+    "consequence_terms": [
+     "inframe_deletion",
+     "start_lost"
+    ],
+    "hgvsc": "ENST00000361739.1:c.1_3del",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "a-MT-CO2-AATG-A",
+   "pos": 7585,
+   "ref": "AATG",
+   "reply_id": "s39",
+   "transcript": "ENST00000361739.1",
+   "vep": {
+    "consequence_terms": [
+     "inframe_deletion"
+    ],
+    "hgvsc": "ENST00000361739.1:c.1_3del",
+    "hgvsp": "ENSP00000354876.1:p.Met1del",
+    "impact": "MODERATE"
+   }
+  },
+  {
+   "alt": "AAAA",
+   "amino_acids": "M/KM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aAAAtg",
+   "edited_codon_one": "AAA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361739.1:c.1_2insAAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO2-A-AAAA",
+   "pos": 7586,
+   "ref": "A",
+   "reply_id": "s40",
+   "transcript": "ENST00000361739.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361739.1:c.1_2insAAA",
+    "hgvsp": "ENSP00000354876.1:p.Leu0_Leu1insLys",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AACA",
+   "amino_acids": "M/NM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aACAtg",
+   "edited_codon_one": "AAC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361739.1:c.1_2insACA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO2-A-AACA",
+   "pos": 7586,
+   "ref": "A",
+   "reply_id": "s41",
+   "transcript": "ENST00000361739.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361739.1:c.1_2insACA",
+    "hgvsp": "ENSP00000354876.1:p.Leu0_Leu1insAsn",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AAGA",
+   "amino_acids": "M/KM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aAGAtg",
+   "edited_codon_one": "AAG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361739.1:c.1_2insAGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO2-A-AAGA",
+   "pos": 7586,
+   "ref": "A",
+   "reply_id": "s42",
+   "transcript": "ENST00000361739.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361739.1:c.1_2insAGA",
+    "hgvsp": "ENSP00000354876.1:p.Leu0_Leu1insLys",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AATA",
+   "amino_acids": "M/NM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aATAtg",
+   "edited_codon_one": "AAT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361739.1:c.1_2insATA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO2-A-AATA",
+   "pos": 7586,
+   "ref": "A",
+   "reply_id": "s43",
+   "transcript": "ENST00000361739.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361739.1:c.1_2insATA",
+    "hgvsp": "ENSP00000354876.1:p.Leu0_Leu1insAsn",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACAA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCAAtg",
+   "edited_codon_one": "ACA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361739.1:c.1_2insCAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO2-A-ACAA",
+   "pos": 7586,
+   "ref": "A",
+   "reply_id": "s44",
+   "transcript": "ENST00000361739.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361739.1:c.1_2insCAA",
+    "hgvsp": "ENSP00000354876.1:p.Leu0_Leu1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACCA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCCAtg",
+   "edited_codon_one": "ACC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361739.1:c.1_2insCCA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO2-A-ACCA",
+   "pos": 7586,
+   "ref": "A",
+   "reply_id": "s45",
+   "transcript": "ENST00000361739.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361739.1:c.1_2insCCA",
+    "hgvsp": "ENSP00000354876.1:p.Leu0_Leu1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACGA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCGAtg",
+   "edited_codon_one": "ACG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361739.1:c.1_2insCGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO2-A-ACGA",
+   "pos": 7586,
+   "ref": "A",
+   "reply_id": "s46",
+   "transcript": "ENST00000361739.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361739.1:c.1_2insCGA",
+    "hgvsp": "ENSP00000354876.1:p.Leu0_Leu1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACTA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCTAtg",
+   "edited_codon_one": "ACT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361739.1:c.1_2insCTA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO2-A-ACTA",
+   "pos": 7586,
+   "ref": "A",
+   "reply_id": "s47",
+   "transcript": "ENST00000361739.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361739.1:c.1_2insCTA",
+    "hgvsp": "ENSP00000354876.1:p.Leu0_Leu1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AGAA",
+   "amino_acids": "M/*M",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGAAtg",
+   "edited_codon_one": "AGA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361739.1:c.1_2insGAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO2-A-AGAA",
+   "pos": 7586,
+   "ref": "A",
+   "reply_id": "s48",
+   "transcript": "ENST00000361739.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361739.1:c.1_2insGAA",
+    "hgvsp": "ENSP00000354876.1:p.Leu0_Leu1insTer",
+    "impact": "HIGH"
+   }
+  },
+  {
+   "alt": "AGCA",
+   "amino_acids": "M/SM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGCAtg",
+   "edited_codon_one": "AGC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361739.1:c.1_2insGCA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO2-A-AGCA",
+   "pos": 7586,
+   "ref": "A",
+   "reply_id": "s49",
+   "transcript": "ENST00000361739.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361739.1:c.1_2insGCA",
+    "hgvsp": "ENSP00000354876.1:p.Leu0_Leu1insSer",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AGGA",
+   "amino_acids": "M/*M",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGGAtg",
+   "edited_codon_one": "AGG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361739.1:c.1_2insGGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO2-A-AGGA",
+   "pos": 7586,
+   "ref": "A",
+   "reply_id": "s50",
+   "transcript": "ENST00000361739.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361739.1:c.1_2insGGA",
+    "hgvsp": "ENSP00000354876.1:p.Leu0_Leu1insTer",
+    "impact": "HIGH"
+   }
+  },
+  {
+   "alt": "AGTA",
+   "amino_acids": "M/SM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGTAtg",
+   "edited_codon_one": "AGT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361739.1:c.1_2insGTA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO2-A-AGTA",
+   "pos": 7586,
+   "ref": "A",
+   "reply_id": "s51",
+   "transcript": "ENST00000361739.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361739.1:c.1_2insGTA",
+    "hgvsp": "ENSP00000354876.1:p.Leu0_Leu1insSer",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "A",
+   "amino_acids": "M/-",
+   "chrom": "MT",
+   "class": "a",
+   "codons": "ATG/-",
+   "edited_codon_one": "ACC",
+   "expected": {
+    "consequence_terms": [
+     "inframe_deletion",
+     "start_lost"
+    ],
+    "hgvsc": "ENST00000362079.2:c.2_4del",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "a-MT-CO3-AATG-A",
+   "pos": 9206,
+   "ref": "AATG",
+   "reply_id": "s52",
+   "transcript": "ENST00000362079.2",
+   "vep": {
+    "consequence_terms": [
+     "inframe_deletion"
+    ],
+    "hgvsc": "ENST00000362079.2:c.2_4del",
+    "hgvsp": "ENSP00000354982.2:p.Met1del",
+    "impact": "MODERATE"
+   }
+  },
+  {
+   "alt": "AAAA",
+   "amino_acids": "M/KM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aAAAtg",
+   "edited_codon_one": "AAA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000362079.2:c.1_2insAAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO3-A-AAAA",
+   "pos": 9207,
+   "ref": "A",
+   "reply_id": "s53",
+   "transcript": "ENST00000362079.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000362079.2:c.1_2insAAA",
+    "hgvsp": "ENSP00000354982.2:p.Ser0_Ser1insLys",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AACA",
+   "amino_acids": "M/NM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aACAtg",
+   "edited_codon_one": "AAC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000362079.2:c.1_2insACA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO3-A-AACA",
+   "pos": 9207,
+   "ref": "A",
+   "reply_id": "s54",
+   "transcript": "ENST00000362079.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000362079.2:c.1_2insACA",
+    "hgvsp": "ENSP00000354982.2:p.Ser0_Ser1insAsn",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AAGA",
+   "amino_acids": "M/KM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aAGAtg",
+   "edited_codon_one": "AAG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000362079.2:c.1_2insAGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO3-A-AAGA",
+   "pos": 9207,
+   "ref": "A",
+   "reply_id": "s55",
+   "transcript": "ENST00000362079.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000362079.2:c.1_2insAGA",
+    "hgvsp": "ENSP00000354982.2:p.Ser0_Ser1insLys",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AATA",
+   "amino_acids": "M/NM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aATAtg",
+   "edited_codon_one": "AAT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000362079.2:c.1_2insATA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO3-A-AATA",
+   "pos": 9207,
+   "ref": "A",
+   "reply_id": "s56",
+   "transcript": "ENST00000362079.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000362079.2:c.1_2insATA",
+    "hgvsp": "ENSP00000354982.2:p.Ser0_Ser1insAsn",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACAA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCAAtg",
+   "edited_codon_one": "ACA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000362079.2:c.1_2insCAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO3-A-ACAA",
+   "pos": 9207,
+   "ref": "A",
+   "reply_id": "s57",
+   "transcript": "ENST00000362079.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000362079.2:c.1_2insCAA",
+    "hgvsp": "ENSP00000354982.2:p.Ser0_Ser1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACCA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCCAtg",
+   "edited_codon_one": "ACC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000362079.2:c.1_2insCCA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO3-A-ACCA",
+   "pos": 9207,
+   "ref": "A",
+   "reply_id": "s58",
+   "transcript": "ENST00000362079.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000362079.2:c.1_2insCCA",
+    "hgvsp": "ENSP00000354982.2:p.Ser0_Ser1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACGA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCGAtg",
+   "edited_codon_one": "ACG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000362079.2:c.1_2insCGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO3-A-ACGA",
+   "pos": 9207,
+   "ref": "A",
+   "reply_id": "s59",
+   "transcript": "ENST00000362079.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000362079.2:c.1_2insCGA",
+    "hgvsp": "ENSP00000354982.2:p.Ser0_Ser1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACTA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCTAtg",
+   "edited_codon_one": "ACT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000362079.2:c.1_2insCTA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO3-A-ACTA",
+   "pos": 9207,
+   "ref": "A",
+   "reply_id": "s60",
+   "transcript": "ENST00000362079.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000362079.2:c.1_2insCTA",
+    "hgvsp": "ENSP00000354982.2:p.Ser0_Ser1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AGAA",
+   "amino_acids": "M/*M",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGAAtg",
+   "edited_codon_one": "AGA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000362079.2:c.1_2insGAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO3-A-AGAA",
+   "pos": 9207,
+   "ref": "A",
+   "reply_id": "s61",
+   "transcript": "ENST00000362079.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000362079.2:c.1_2insGAA",
+    "hgvsp": "ENSP00000354982.2:p.Ser0_Ser1insTer",
+    "impact": "HIGH"
+   }
+  },
+  {
+   "alt": "AGCA",
+   "amino_acids": "M/SM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGCAtg",
+   "edited_codon_one": "AGC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000362079.2:c.1_2insGCA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO3-A-AGCA",
+   "pos": 9207,
+   "ref": "A",
+   "reply_id": "s62",
+   "transcript": "ENST00000362079.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000362079.2:c.1_2insGCA",
+    "hgvsp": "ENSP00000354982.2:p.Ser0_Ser1insSer",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AGGA",
+   "amino_acids": "M/*M",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGGAtg",
+   "edited_codon_one": "AGG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000362079.2:c.1_2insGGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO3-A-AGGA",
+   "pos": 9207,
+   "ref": "A",
+   "reply_id": "s63",
+   "transcript": "ENST00000362079.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000362079.2:c.1_2insGGA",
+    "hgvsp": "ENSP00000354982.2:p.Ser0_Ser1insTer",
+    "impact": "HIGH"
+   }
+  },
+  {
+   "alt": "AGTA",
+   "amino_acids": "M/SM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGTAtg",
+   "edited_codon_one": "AGT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000362079.2:c.1_2insGTA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CO3-A-AGTA",
+   "pos": 9207,
+   "ref": "A",
+   "reply_id": "s64",
+   "transcript": "ENST00000362079.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000362079.2:c.1_2insGTA",
+    "hgvsp": "ENSP00000354982.2:p.Ser0_Ser1insSer",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "A",
+   "amino_acids": "M/-",
+   "chrom": "MT",
+   "class": "a",
+   "codons": "ATG/-",
+   "edited_codon_one": "ACC",
+   "expected": {
+    "consequence_terms": [
+     "inframe_deletion",
+     "start_lost"
+    ],
+    "hgvsc": "ENST00000361789.2:c.2_4del",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "a-MT-CYB-AATG-A",
+   "pos": 14746,
+   "ref": "AATG",
+   "reply_id": "s119",
+   "transcript": "ENST00000361789.2",
+   "vep": {
+    "consequence_terms": [
+     "inframe_deletion"
+    ],
+    "hgvsc": "ENST00000361789.2:c.2_4del",
+    "hgvsp": "ENSP00000354554.2:p.Met1del",
+    "impact": "MODERATE"
+   }
+  },
+  {
+   "alt": "AAAA",
+   "amino_acids": "M/KM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aAAAtg",
+   "edited_codon_one": "AAA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361789.2:c.1_2insAAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CYB-A-AAAA",
+   "pos": 14747,
+   "ref": "A",
+   "reply_id": "s120",
+   "transcript": "ENST00000361789.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361789.2:c.1_2insAAA",
+    "hgvsp": "ENSP00000354554.2:p.Ala0_Ala1insLys",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AACA",
+   "amino_acids": "M/NM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aACAtg",
+   "edited_codon_one": "AAC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361789.2:c.1_2insACA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CYB-A-AACA",
+   "pos": 14747,
+   "ref": "A",
+   "reply_id": "s121",
+   "transcript": "ENST00000361789.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361789.2:c.1_2insACA",
+    "hgvsp": "ENSP00000354554.2:p.Ala0_Ala1insAsn",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AAGA",
+   "amino_acids": "M/KM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aAGAtg",
+   "edited_codon_one": "AAG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361789.2:c.1_2insAGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CYB-A-AAGA",
+   "pos": 14747,
+   "ref": "A",
+   "reply_id": "s122",
+   "transcript": "ENST00000361789.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361789.2:c.1_2insAGA",
+    "hgvsp": "ENSP00000354554.2:p.Ala0_Ala1insLys",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AATA",
+   "amino_acids": "M/NM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aATAtg",
+   "edited_codon_one": "AAT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361789.2:c.1_2insATA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CYB-A-AATA",
+   "pos": 14747,
+   "ref": "A",
+   "reply_id": "s123",
+   "transcript": "ENST00000361789.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361789.2:c.1_2insATA",
+    "hgvsp": "ENSP00000354554.2:p.Ala0_Ala1insAsn",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACAA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCAAtg",
+   "edited_codon_one": "ACA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361789.2:c.1_2insCAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CYB-A-ACAA",
+   "pos": 14747,
+   "ref": "A",
+   "reply_id": "s124",
+   "transcript": "ENST00000361789.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361789.2:c.1_2insCAA",
+    "hgvsp": "ENSP00000354554.2:p.Ala0_Ala1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACCA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCCAtg",
+   "edited_codon_one": "ACC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361789.2:c.1_2insCCA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CYB-A-ACCA",
+   "pos": 14747,
+   "ref": "A",
+   "reply_id": "s125",
+   "transcript": "ENST00000361789.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361789.2:c.1_2insCCA",
+    "hgvsp": "ENSP00000354554.2:p.Ala0_Ala1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACGA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCGAtg",
+   "edited_codon_one": "ACG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361789.2:c.1_2insCGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CYB-A-ACGA",
+   "pos": 14747,
+   "ref": "A",
+   "reply_id": "s126",
+   "transcript": "ENST00000361789.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361789.2:c.1_2insCGA",
+    "hgvsp": "ENSP00000354554.2:p.Ala0_Ala1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACTA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCTAtg",
+   "edited_codon_one": "ACT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361789.2:c.1_2insCTA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CYB-A-ACTA",
+   "pos": 14747,
+   "ref": "A",
+   "reply_id": "s127",
+   "transcript": "ENST00000361789.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361789.2:c.1_2insCTA",
+    "hgvsp": "ENSP00000354554.2:p.Ala0_Ala1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AGAA",
+   "amino_acids": "M/*M",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGAAtg",
+   "edited_codon_one": "AGA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361789.2:c.1_2insGAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CYB-A-AGAA",
+   "pos": 14747,
+   "ref": "A",
+   "reply_id": "s128",
+   "transcript": "ENST00000361789.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361789.2:c.1_2insGAA",
+    "hgvsp": "ENSP00000354554.2:p.Ala0_Ala1insTer",
+    "impact": "HIGH"
+   }
+  },
+  {
+   "alt": "AGCA",
+   "amino_acids": "M/SM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGCAtg",
+   "edited_codon_one": "AGC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361789.2:c.1_2insGCA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CYB-A-AGCA",
+   "pos": 14747,
+   "ref": "A",
+   "reply_id": "s129",
+   "transcript": "ENST00000361789.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361789.2:c.1_2insGCA",
+    "hgvsp": "ENSP00000354554.2:p.Ala0_Ala1insSer",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AGGA",
+   "amino_acids": "M/*M",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGGAtg",
+   "edited_codon_one": "AGG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361789.2:c.1_2insGGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CYB-A-AGGA",
+   "pos": 14747,
+   "ref": "A",
+   "reply_id": "s130",
+   "transcript": "ENST00000361789.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361789.2:c.1_2insGGA",
+    "hgvsp": "ENSP00000354554.2:p.Ala0_Ala1insTer",
+    "impact": "HIGH"
+   }
+  },
+  {
+   "alt": "AGTA",
+   "amino_acids": "M/SM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGTAtg",
+   "edited_codon_one": "AGT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361789.2:c.1_2insGTA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-CYB-A-AGTA",
+   "pos": 14747,
+   "ref": "A",
+   "reply_id": "s131",
+   "transcript": "ENST00000361789.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361789.2:c.1_2insGTA",
+    "hgvsp": "ENSP00000354554.2:p.Ala0_Ala1insSer",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "C",
+   "amino_acids": "M/-",
+   "chrom": "MT",
+   "class": "a",
+   "codons": "ATA/-",
+   "edited_codon_one": "CCC",
+   "expected": {
+    "consequence_terms": [
+     "inframe_deletion",
+     "start_lost"
+    ],
+    "hgvsc": "ENST00000361390.2:c.1_3del",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "a-MT-ND1-CATA-C",
+   "pos": 3306,
+   "ref": "CATA",
+   "reply_id": "s186",
+   "transcript": "ENST00000361390.2",
+   "vep": {
+    "consequence_terms": [
+     "inframe_deletion"
+    ],
+    "hgvsc": "ENST00000361390.2:c.1_3del",
+    "hgvsp": "ENSP00000354687.2:p.Met1del",
+    "impact": "MODERATE"
+   }
+  },
+  {
+   "alt": "AAAA",
+   "amino_acids": "M/KM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aAAAta",
+   "edited_codon_one": "AAA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361390.2:c.1_2insAAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND1-A-AAAA",
+   "pos": 3307,
+   "ref": "A",
+   "reply_id": "s187",
+   "transcript": "ENST00000361390.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361390.2:c.1_2insAAA",
+    "hgvsp": "ENSP00000354687.2:p.Thr0_Thr1insLys",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AACA",
+   "amino_acids": "M/NM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aACAta",
+   "edited_codon_one": "AAC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361390.2:c.1_2insACA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND1-A-AACA",
+   "pos": 3307,
+   "ref": "A",
+   "reply_id": "s188",
+   "transcript": "ENST00000361390.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361390.2:c.1_2insACA",
+    "hgvsp": "ENSP00000354687.2:p.Thr0_Thr1insAsn",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AAGA",
+   "amino_acids": "M/KM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aAGAta",
+   "edited_codon_one": "AAG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361390.2:c.1_2insAGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND1-A-AAGA",
+   "pos": 3307,
+   "ref": "A",
+   "reply_id": "s189",
+   "transcript": "ENST00000361390.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361390.2:c.1_2insAGA",
+    "hgvsp": "ENSP00000354687.2:p.Thr0_Thr1insLys",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AATA",
+   "amino_acids": "M/NM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aATAta",
+   "edited_codon_one": "AAT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361390.2:c.1_2insATA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND1-A-AATA",
+   "pos": 3307,
+   "ref": "A",
+   "reply_id": "s190",
+   "transcript": "ENST00000361390.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361390.2:c.1_2insATA",
+    "hgvsp": "ENSP00000354687.2:p.Thr0_Thr1insAsn",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACAA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aCAAta",
+   "edited_codon_one": "ACA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361390.2:c.1_2insCAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND1-A-ACAA",
+   "pos": 3307,
+   "ref": "A",
+   "reply_id": "s191",
+   "transcript": "ENST00000361390.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361390.2:c.1_2insCAA",
+    "hgvsp": "ENSP00000354687.2:p.Thr0_Thr1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACCA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aCCAta",
+   "edited_codon_one": "ACC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361390.2:c.1_2insCCA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND1-A-ACCA",
+   "pos": 3307,
+   "ref": "A",
+   "reply_id": "s192",
+   "transcript": "ENST00000361390.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361390.2:c.1_2insCCA",
+    "hgvsp": "ENSP00000354687.2:p.Thr0_Thr1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACGA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aCGAta",
+   "edited_codon_one": "ACG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361390.2:c.1_2insCGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND1-A-ACGA",
+   "pos": 3307,
+   "ref": "A",
+   "reply_id": "s193",
+   "transcript": "ENST00000361390.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361390.2:c.1_2insCGA",
+    "hgvsp": "ENSP00000354687.2:p.Thr0_Thr1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACTA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aCTAta",
+   "edited_codon_one": "ACT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361390.2:c.1_2insCTA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND1-A-ACTA",
+   "pos": 3307,
+   "ref": "A",
+   "reply_id": "s194",
+   "transcript": "ENST00000361390.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361390.2:c.1_2insCTA",
+    "hgvsp": "ENSP00000354687.2:p.Thr0_Thr1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AGAA",
+   "amino_acids": "M/*M",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aGAAta",
+   "edited_codon_one": "AGA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361390.2:c.1_2insGAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND1-A-AGAA",
+   "pos": 3307,
+   "ref": "A",
+   "reply_id": "s195",
+   "transcript": "ENST00000361390.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361390.2:c.1_2insGAA",
+    "hgvsp": "ENSP00000354687.2:p.Thr0_Thr1insTer",
+    "impact": "HIGH"
+   }
+  },
+  {
+   "alt": "AGCA",
+   "amino_acids": "M/SM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aGCAta",
+   "edited_codon_one": "AGC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361390.2:c.1_2insGCA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND1-A-AGCA",
+   "pos": 3307,
+   "ref": "A",
+   "reply_id": "s196",
+   "transcript": "ENST00000361390.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361390.2:c.1_2insGCA",
+    "hgvsp": "ENSP00000354687.2:p.Thr0_Thr1insSer",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AGGA",
+   "amino_acids": "M/*M",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aGGAta",
+   "edited_codon_one": "AGG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361390.2:c.1_2insGGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND1-A-AGGA",
+   "pos": 3307,
+   "ref": "A",
+   "reply_id": "s197",
+   "transcript": "ENST00000361390.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361390.2:c.1_2insGGA",
+    "hgvsp": "ENSP00000354687.2:p.Thr0_Thr1insTer",
+    "impact": "HIGH"
+   }
+  },
+  {
+   "alt": "AGTA",
+   "amino_acids": "M/SM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aGTAta",
+   "edited_codon_one": "AGT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361390.2:c.1_2insGTA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND1-A-AGTA",
+   "pos": 3307,
+   "ref": "A",
+   "reply_id": "s198",
+   "transcript": "ENST00000361390.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361390.2:c.1_2insGTA",
+    "hgvsp": "ENSP00000354687.2:p.Thr0_Thr1insSer",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "A",
+   "amino_acids": "M/-",
+   "chrom": "MT",
+   "class": "a",
+   "codons": "ATT/-",
+   "edited_codon_one": "AAT",
+   "expected": {
+    "consequence_terms": [
+     "inframe_deletion",
+     "start_lost"
+    ],
+    "hgvsc": "ENST00000361453.3:c.2_4del",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "a-MT-ND2-AATT-A",
+   "pos": 4469,
+   "ref": "AATT",
+   "reply_id": "s261",
+   "transcript": "ENST00000361453.3",
+   "vep": {
+    "consequence_terms": [
+     "inframe_deletion"
+    ],
+    "hgvsc": "ENST00000361453.3:c.2_4del",
+    "hgvsp": "ENSP00000355046.4:p.Met1del",
+    "impact": "MODERATE"
+   }
+  },
+  {
+   "alt": "A",
+   "amino_acids": "M/-",
+   "chrom": "MT",
+   "class": "a",
+   "codons": "ATA/-",
+   "edited_codon_one": "AAC",
+   "expected": {
+    "consequence_terms": [
+     "inframe_deletion",
+     "start_lost"
+    ],
+    "hgvsc": "ENST00000361227.2:c.2_4del",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "a-MT-ND3-AATA-A",
+   "pos": 10058,
+   "ref": "AATA",
+   "reply_id": "s302",
+   "transcript": "ENST00000361227.2",
+   "vep": {
+    "consequence_terms": [
+     "inframe_deletion"
+    ],
+    "hgvsc": "ENST00000361227.2:c.2_4del",
+    "hgvsp": "ENSP00000355206.2:p.Met1del",
+    "impact": "MODERATE"
+   }
+  },
+  {
+   "alt": "AAAA",
+   "amino_acids": "M/KM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aAAAta",
+   "edited_codon_one": "AAA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361227.2:c.1_2insAAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND3-A-AAAA",
+   "pos": 10059,
+   "ref": "A",
+   "reply_id": "s303",
+   "transcript": "ENST00000361227.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361227.2:c.1_2insAAA",
+    "hgvsp": "ENSP00000355206.2:p.Glu0_Glu1insLys",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AACA",
+   "amino_acids": "M/NM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aACAta",
+   "edited_codon_one": "AAC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361227.2:c.1_2insACA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND3-A-AACA",
+   "pos": 10059,
+   "ref": "A",
+   "reply_id": "s304",
+   "transcript": "ENST00000361227.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361227.2:c.1_2insACA",
+    "hgvsp": "ENSP00000355206.2:p.Glu0_Glu1insAsn",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AAGA",
+   "amino_acids": "M/KM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aAGAta",
+   "edited_codon_one": "AAG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361227.2:c.1_2insAGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND3-A-AAGA",
+   "pos": 10059,
+   "ref": "A",
+   "reply_id": "s305",
+   "transcript": "ENST00000361227.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361227.2:c.1_2insAGA",
+    "hgvsp": "ENSP00000355206.2:p.Glu0_Glu1insLys",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AATA",
+   "amino_acids": "M/NM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aATAta",
+   "edited_codon_one": "AAT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361227.2:c.1_2insATA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND3-A-AATA",
+   "pos": 10059,
+   "ref": "A",
+   "reply_id": "s306",
+   "transcript": "ENST00000361227.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361227.2:c.1_2insATA",
+    "hgvsp": "ENSP00000355206.2:p.Glu0_Glu1insAsn",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACAA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aCAAta",
+   "edited_codon_one": "ACA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361227.2:c.1_2insCAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND3-A-ACAA",
+   "pos": 10059,
+   "ref": "A",
+   "reply_id": "s307",
+   "transcript": "ENST00000361227.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361227.2:c.1_2insCAA",
+    "hgvsp": "ENSP00000355206.2:p.Glu0_Glu1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACCA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aCCAta",
+   "edited_codon_one": "ACC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361227.2:c.1_2insCCA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND3-A-ACCA",
+   "pos": 10059,
+   "ref": "A",
+   "reply_id": "s308",
+   "transcript": "ENST00000361227.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361227.2:c.1_2insCCA",
+    "hgvsp": "ENSP00000355206.2:p.Glu0_Glu1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACGA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aCGAta",
+   "edited_codon_one": "ACG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361227.2:c.1_2insCGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND3-A-ACGA",
+   "pos": 10059,
+   "ref": "A",
+   "reply_id": "s309",
+   "transcript": "ENST00000361227.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361227.2:c.1_2insCGA",
+    "hgvsp": "ENSP00000355206.2:p.Glu0_Glu1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACTA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aCTAta",
+   "edited_codon_one": "ACT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361227.2:c.1_2insCTA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND3-A-ACTA",
+   "pos": 10059,
+   "ref": "A",
+   "reply_id": "s310",
+   "transcript": "ENST00000361227.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361227.2:c.1_2insCTA",
+    "hgvsp": "ENSP00000355206.2:p.Glu0_Glu1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AGAA",
+   "amino_acids": "M/*M",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aGAAta",
+   "edited_codon_one": "AGA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361227.2:c.1_2insGAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND3-A-AGAA",
+   "pos": 10059,
+   "ref": "A",
+   "reply_id": "s311",
+   "transcript": "ENST00000361227.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361227.2:c.1_2insGAA",
+    "hgvsp": "ENSP00000355206.2:p.Glu0_Glu1insTer",
+    "impact": "HIGH"
+   }
+  },
+  {
+   "alt": "AGCA",
+   "amino_acids": "M/SM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aGCAta",
+   "edited_codon_one": "AGC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361227.2:c.1_2insGCA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND3-A-AGCA",
+   "pos": 10059,
+   "ref": "A",
+   "reply_id": "s312",
+   "transcript": "ENST00000361227.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361227.2:c.1_2insGCA",
+    "hgvsp": "ENSP00000355206.2:p.Glu0_Glu1insSer",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AGGA",
+   "amino_acids": "M/*M",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aGGAta",
+   "edited_codon_one": "AGG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361227.2:c.1_2insGGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND3-A-AGGA",
+   "pos": 10059,
+   "ref": "A",
+   "reply_id": "s313",
+   "transcript": "ENST00000361227.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361227.2:c.1_2insGGA",
+    "hgvsp": "ENSP00000355206.2:p.Glu0_Glu1insTer",
+    "impact": "HIGH"
+   }
+  },
+  {
+   "alt": "AGTA",
+   "amino_acids": "M/SM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aGTAta",
+   "edited_codon_one": "AGT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361227.2:c.1_2insGTA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND3-A-AGTA",
+   "pos": 10059,
+   "ref": "A",
+   "reply_id": "s314",
+   "transcript": "ENST00000361227.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361227.2:c.1_2insGTA",
+    "hgvsp": "ENSP00000355206.2:p.Glu0_Glu1insSer",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "A",
+   "amino_acids": "M/-",
+   "chrom": "MT",
+   "class": "a",
+   "codons": "ATG/-",
+   "edited_codon_one": "CCC",
+   "expected": {
+    "consequence_terms": [
+     "inframe_deletion",
+     "start_lost"
+    ],
+    "hgvsc": "ENST00000361335.1:c.1_3del",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "a-MT-ND4L-AATG-A",
+   "pos": 10469,
+   "ref": "AATG",
+   "reply_id": "s363",
+   "transcript": "ENST00000361335.1",
+   "vep": {
+    "consequence_terms": [
+     "inframe_deletion"
+    ],
+    "hgvsc": "ENST00000361335.1:c.1_3del",
+    "hgvsp": "ENSP00000354728.1:p.Met1del",
+    "impact": "MODERATE"
+   }
+  },
+  {
+   "alt": "AAAA",
+   "amino_acids": "M/KM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aAAAtg",
+   "edited_codon_one": "AAA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361335.1:c.1_2insAAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND4L-A-AAAA",
+   "pos": 10470,
+   "ref": "A",
+   "reply_id": "s364",
+   "transcript": "ENST00000361335.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361335.1:c.1_2insAAA",
+    "hgvsp": "ENSP00000354728.1:p.Cys0_Cys1insLys",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AACA",
+   "amino_acids": "M/NM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aACAtg",
+   "edited_codon_one": "AAC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361335.1:c.1_2insACA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND4L-A-AACA",
+   "pos": 10470,
+   "ref": "A",
+   "reply_id": "s365",
+   "transcript": "ENST00000361335.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361335.1:c.1_2insACA",
+    "hgvsp": "ENSP00000354728.1:p.Cys0_Cys1insAsn",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AAGA",
+   "amino_acids": "M/KM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aAGAtg",
+   "edited_codon_one": "AAG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361335.1:c.1_2insAGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND4L-A-AAGA",
+   "pos": 10470,
+   "ref": "A",
+   "reply_id": "s366",
+   "transcript": "ENST00000361335.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361335.1:c.1_2insAGA",
+    "hgvsp": "ENSP00000354728.1:p.Cys0_Cys1insLys",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AATA",
+   "amino_acids": "M/NM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aATAtg",
+   "edited_codon_one": "AAT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361335.1:c.1_2insATA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND4L-A-AATA",
+   "pos": 10470,
+   "ref": "A",
+   "reply_id": "s367",
+   "transcript": "ENST00000361335.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361335.1:c.1_2insATA",
+    "hgvsp": "ENSP00000354728.1:p.Cys0_Cys1insAsn",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACAA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCAAtg",
+   "edited_codon_one": "ACA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361335.1:c.1_2insCAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND4L-A-ACAA",
+   "pos": 10470,
+   "ref": "A",
+   "reply_id": "s368",
+   "transcript": "ENST00000361335.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361335.1:c.1_2insCAA",
+    "hgvsp": "ENSP00000354728.1:p.Cys0_Cys1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACCA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCCAtg",
+   "edited_codon_one": "ACC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361335.1:c.1_2insCCA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND4L-A-ACCA",
+   "pos": 10470,
+   "ref": "A",
+   "reply_id": "s369",
+   "transcript": "ENST00000361335.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361335.1:c.1_2insCCA",
+    "hgvsp": "ENSP00000354728.1:p.Cys0_Cys1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACGA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCGAtg",
+   "edited_codon_one": "ACG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361335.1:c.1_2insCGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND4L-A-ACGA",
+   "pos": 10470,
+   "ref": "A",
+   "reply_id": "s370",
+   "transcript": "ENST00000361335.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361335.1:c.1_2insCGA",
+    "hgvsp": "ENSP00000354728.1:p.Cys0_Cys1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACTA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCTAtg",
+   "edited_codon_one": "ACT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361335.1:c.1_2insCTA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND4L-A-ACTA",
+   "pos": 10470,
+   "ref": "A",
+   "reply_id": "s371",
+   "transcript": "ENST00000361335.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361335.1:c.1_2insCTA",
+    "hgvsp": "ENSP00000354728.1:p.Cys0_Cys1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AGAA",
+   "amino_acids": "M/*M",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGAAtg",
+   "edited_codon_one": "AGA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361335.1:c.1_2insGAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND4L-A-AGAA",
+   "pos": 10470,
+   "ref": "A",
+   "reply_id": "s372",
+   "transcript": "ENST00000361335.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361335.1:c.1_2insGAA",
+    "hgvsp": "ENSP00000354728.1:p.Cys0_Cys1insTer",
+    "impact": "HIGH"
+   }
+  },
+  {
+   "alt": "AGCA",
+   "amino_acids": "M/SM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGCAtg",
+   "edited_codon_one": "AGC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361335.1:c.1_2insGCA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND4L-A-AGCA",
+   "pos": 10470,
+   "ref": "A",
+   "reply_id": "s373",
+   "transcript": "ENST00000361335.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361335.1:c.1_2insGCA",
+    "hgvsp": "ENSP00000354728.1:p.Cys0_Cys1insSer",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AGGA",
+   "amino_acids": "M/*M",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGGAtg",
+   "edited_codon_one": "AGG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361335.1:c.1_2insGGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND4L-A-AGGA",
+   "pos": 10470,
+   "ref": "A",
+   "reply_id": "s374",
+   "transcript": "ENST00000361335.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361335.1:c.1_2insGGA",
+    "hgvsp": "ENSP00000354728.1:p.Cys0_Cys1insTer",
+    "impact": "HIGH"
+   }
+  },
+  {
+   "alt": "AGTA",
+   "amino_acids": "M/SM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGTAtg",
+   "edited_codon_one": "AGT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361335.1:c.1_2insGTA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND4L-A-AGTA",
+   "pos": 10470,
+   "ref": "A",
+   "reply_id": "s375",
+   "transcript": "ENST00000361335.1",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361335.1:c.1_2insGTA",
+    "hgvsp": "ENSP00000354728.1:p.Cys0_Cys1insSer",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "A",
+   "amino_acids": "M/-",
+   "chrom": "MT",
+   "class": "a",
+   "codons": "ATG/-",
+   "edited_codon_one": "CTA",
+   "expected": {
+    "consequence_terms": [
+     "inframe_deletion",
+     "start_lost"
+    ],
+    "hgvsc": "ENST00000361381.2:c.1_3del",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "a-MT-ND4-AATG-A",
+   "pos": 10759,
+   "ref": "AATG",
+   "reply_id": "s376",
+   "transcript": "ENST00000361381.2",
+   "vep": {
+    "consequence_terms": [
+     "inframe_deletion"
+    ],
+    "hgvsc": "ENST00000361381.2:c.1_3del",
+    "hgvsp": "ENSP00000354961.2:p.Met1del",
+    "impact": "MODERATE"
+   }
+  },
+  {
+   "alt": "AAAA",
+   "amino_acids": "M/KM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aAAAtg",
+   "edited_codon_one": "AAA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361381.2:c.1_2insAAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND4-A-AAAA",
+   "pos": 10760,
+   "ref": "A",
+   "reply_id": "s377",
+   "transcript": "ENST00000361381.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361381.2:c.1_2insAAA",
+    "hgvsp": "ENSP00000354961.2:p.Ser0_Ser1insLys",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AACA",
+   "amino_acids": "M/NM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aACAtg",
+   "edited_codon_one": "AAC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361381.2:c.1_2insACA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND4-A-AACA",
+   "pos": 10760,
+   "ref": "A",
+   "reply_id": "s378",
+   "transcript": "ENST00000361381.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361381.2:c.1_2insACA",
+    "hgvsp": "ENSP00000354961.2:p.Ser0_Ser1insAsn",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AAGA",
+   "amino_acids": "M/KM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aAGAtg",
+   "edited_codon_one": "AAG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361381.2:c.1_2insAGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND4-A-AAGA",
+   "pos": 10760,
+   "ref": "A",
+   "reply_id": "s379",
+   "transcript": "ENST00000361381.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361381.2:c.1_2insAGA",
+    "hgvsp": "ENSP00000354961.2:p.Ser0_Ser1insLys",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AATA",
+   "amino_acids": "M/NM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aATAtg",
+   "edited_codon_one": "AAT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361381.2:c.1_2insATA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND4-A-AATA",
+   "pos": 10760,
+   "ref": "A",
+   "reply_id": "s380",
+   "transcript": "ENST00000361381.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361381.2:c.1_2insATA",
+    "hgvsp": "ENSP00000354961.2:p.Ser0_Ser1insAsn",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACAA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCAAtg",
+   "edited_codon_one": "ACA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361381.2:c.1_2insCAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND4-A-ACAA",
+   "pos": 10760,
+   "ref": "A",
+   "reply_id": "s381",
+   "transcript": "ENST00000361381.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361381.2:c.1_2insCAA",
+    "hgvsp": "ENSP00000354961.2:p.Ser0_Ser1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACCA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCCAtg",
+   "edited_codon_one": "ACC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361381.2:c.1_2insCCA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND4-A-ACCA",
+   "pos": 10760,
+   "ref": "A",
+   "reply_id": "s382",
+   "transcript": "ENST00000361381.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361381.2:c.1_2insCCA",
+    "hgvsp": "ENSP00000354961.2:p.Ser0_Ser1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACGA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCGAtg",
+   "edited_codon_one": "ACG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361381.2:c.1_2insCGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND4-A-ACGA",
+   "pos": 10760,
+   "ref": "A",
+   "reply_id": "s383",
+   "transcript": "ENST00000361381.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361381.2:c.1_2insCGA",
+    "hgvsp": "ENSP00000354961.2:p.Ser0_Ser1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACTA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCTAtg",
+   "edited_codon_one": "ACT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361381.2:c.1_2insCTA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND4-A-ACTA",
+   "pos": 10760,
+   "ref": "A",
+   "reply_id": "s384",
+   "transcript": "ENST00000361381.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361381.2:c.1_2insCTA",
+    "hgvsp": "ENSP00000354961.2:p.Ser0_Ser1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AGAA",
+   "amino_acids": "M/*M",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGAAtg",
+   "edited_codon_one": "AGA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361381.2:c.1_2insGAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND4-A-AGAA",
+   "pos": 10760,
+   "ref": "A",
+   "reply_id": "s385",
+   "transcript": "ENST00000361381.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361381.2:c.1_2insGAA",
+    "hgvsp": "ENSP00000354961.2:p.Ser0_Ser1insTer",
+    "impact": "HIGH"
+   }
+  },
+  {
+   "alt": "AGCA",
+   "amino_acids": "M/SM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGCAtg",
+   "edited_codon_one": "AGC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361381.2:c.1_2insGCA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND4-A-AGCA",
+   "pos": 10760,
+   "ref": "A",
+   "reply_id": "s386",
+   "transcript": "ENST00000361381.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361381.2:c.1_2insGCA",
+    "hgvsp": "ENSP00000354961.2:p.Ser0_Ser1insSer",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AGGA",
+   "amino_acids": "M/*M",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGGAtg",
+   "edited_codon_one": "AGG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361381.2:c.1_2insGGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND4-A-AGGA",
+   "pos": 10760,
+   "ref": "A",
+   "reply_id": "s387",
+   "transcript": "ENST00000361381.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361381.2:c.1_2insGGA",
+    "hgvsp": "ENSP00000354961.2:p.Ser0_Ser1insTer",
+    "impact": "HIGH"
+   }
+  },
+  {
+   "alt": "AGTA",
+   "amino_acids": "M/SM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGTAtg",
+   "edited_codon_one": "AGT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361381.2:c.1_2insGTA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND4-A-AGTA",
+   "pos": 10760,
+   "ref": "A",
+   "reply_id": "s388",
+   "transcript": "ENST00000361381.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361381.2:c.1_2insGTA",
+    "hgvsp": "ENSP00000354961.2:p.Ser0_Ser1insSer",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "A",
+   "amino_acids": "M/-",
+   "chrom": "MT",
+   "class": "a",
+   "codons": "ATA/-",
+   "edited_codon_one": "ACC",
+   "expected": {
+    "consequence_terms": [
+     "inframe_deletion",
+     "start_lost"
+    ],
+    "hgvsc": "ENST00000361567.2:c.2_4del",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "a-MT-ND5-AATA-A",
+   "pos": 12336,
+   "ref": "AATA",
+   "reply_id": "s443",
+   "transcript": "ENST00000361567.2",
+   "vep": {
+    "consequence_terms": [
+     "inframe_deletion"
+    ],
+    "hgvsc": "ENST00000361567.2:c.2_4del",
+    "hgvsp": "ENSP00000354813.2:p.Met1del",
+    "impact": "MODERATE"
+   }
+  },
+  {
+   "alt": "AAAA",
+   "amino_acids": "M/KM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aAAAta",
+   "edited_codon_one": "AAA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361567.2:c.1_2insAAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND5-A-AAAA",
+   "pos": 12337,
+   "ref": "A",
+   "reply_id": "s444",
+   "transcript": "ENST00000361567.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361567.2:c.1_2insAAA",
+    "hgvsp": "ENSP00000354813.2:p.Thr0_Thr1insLys",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AACA",
+   "amino_acids": "M/NM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aACAta",
+   "edited_codon_one": "AAC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361567.2:c.1_2insACA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND5-A-AACA",
+   "pos": 12337,
+   "ref": "A",
+   "reply_id": "s445",
+   "transcript": "ENST00000361567.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361567.2:c.1_2insACA",
+    "hgvsp": "ENSP00000354813.2:p.Thr0_Thr1insAsn",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AAGA",
+   "amino_acids": "M/KM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aAGAta",
+   "edited_codon_one": "AAG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361567.2:c.1_2insAGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND5-A-AAGA",
+   "pos": 12337,
+   "ref": "A",
+   "reply_id": "s446",
+   "transcript": "ENST00000361567.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361567.2:c.1_2insAGA",
+    "hgvsp": "ENSP00000354813.2:p.Thr0_Thr1insLys",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AATA",
+   "amino_acids": "M/NM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aATAta",
+   "edited_codon_one": "AAT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361567.2:c.1_2insATA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND5-A-AATA",
+   "pos": 12337,
+   "ref": "A",
+   "reply_id": "s447",
+   "transcript": "ENST00000361567.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361567.2:c.1_2insATA",
+    "hgvsp": "ENSP00000354813.2:p.Thr0_Thr1insAsn",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACAA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aCAAta",
+   "edited_codon_one": "ACA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361567.2:c.1_2insCAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND5-A-ACAA",
+   "pos": 12337,
+   "ref": "A",
+   "reply_id": "s448",
+   "transcript": "ENST00000361567.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361567.2:c.1_2insCAA",
+    "hgvsp": "ENSP00000354813.2:p.Thr0_Thr1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACCA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aCCAta",
+   "edited_codon_one": "ACC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361567.2:c.1_2insCCA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND5-A-ACCA",
+   "pos": 12337,
+   "ref": "A",
+   "reply_id": "s449",
+   "transcript": "ENST00000361567.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361567.2:c.1_2insCCA",
+    "hgvsp": "ENSP00000354813.2:p.Thr0_Thr1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACGA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aCGAta",
+   "edited_codon_one": "ACG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361567.2:c.1_2insCGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND5-A-ACGA",
+   "pos": 12337,
+   "ref": "A",
+   "reply_id": "s450",
+   "transcript": "ENST00000361567.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361567.2:c.1_2insCGA",
+    "hgvsp": "ENSP00000354813.2:p.Thr0_Thr1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ACTA",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aCTAta",
+   "edited_codon_one": "ACT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361567.2:c.1_2insCTA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND5-A-ACTA",
+   "pos": 12337,
+   "ref": "A",
+   "reply_id": "s451",
+   "transcript": "ENST00000361567.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361567.2:c.1_2insCTA",
+    "hgvsp": "ENSP00000354813.2:p.Thr0_Thr1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AGAA",
+   "amino_acids": "M/*M",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aGAAta",
+   "edited_codon_one": "AGA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361567.2:c.1_2insGAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND5-A-AGAA",
+   "pos": 12337,
+   "ref": "A",
+   "reply_id": "s452",
+   "transcript": "ENST00000361567.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361567.2:c.1_2insGAA",
+    "hgvsp": "ENSP00000354813.2:p.Thr0_Thr1insTer",
+    "impact": "HIGH"
+   }
+  },
+  {
+   "alt": "AGCA",
+   "amino_acids": "M/SM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aGCAta",
+   "edited_codon_one": "AGC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361567.2:c.1_2insGCA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND5-A-AGCA",
+   "pos": 12337,
+   "ref": "A",
+   "reply_id": "s453",
+   "transcript": "ENST00000361567.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361567.2:c.1_2insGCA",
+    "hgvsp": "ENSP00000354813.2:p.Thr0_Thr1insSer",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "AGGA",
+   "amino_acids": "M/*M",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aGGAta",
+   "edited_codon_one": "AGG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361567.2:c.1_2insGGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND5-A-AGGA",
+   "pos": 12337,
+   "ref": "A",
+   "reply_id": "s454",
+   "transcript": "ENST00000361567.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361567.2:c.1_2insGGA",
+    "hgvsp": "ENSP00000354813.2:p.Thr0_Thr1insTer",
+    "impact": "HIGH"
+   }
+  },
+  {
+   "alt": "AGTA",
+   "amino_acids": "M/SM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "ata/aGTAta",
+   "edited_codon_one": "AGT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361567.2:c.1_2insGTA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND5-A-AGTA",
+   "pos": 12337,
+   "ref": "A",
+   "reply_id": "s455",
+   "transcript": "ENST00000361567.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361567.2:c.1_2insGTA",
+    "hgvsp": "ENSP00000354813.2:p.Thr0_Thr1insSer",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "T",
+   "amino_acids": "M/-",
+   "chrom": "MT",
+   "class": "a",
+   "codons": "ATG/-",
+   "edited_codon_one": "ATG",
+   "expected": {
+    "consequence_terms": [
+     "inframe_deletion"
+    ],
+    "hgvsc": "ENST00000361681.2:c.4_6del",
+    "hgvsp": "ENSP00000354665.2:p.Met2del",
+    "impact": "MODERATE"
+   },
+   "family": "mt_codon_one_start",
+   "label": "a-MT-ND6-TCAT-T",
+   "pos": 14670,
+   "ref": "TCAT",
+   "reply_id": "s456",
+   "transcript": "ENST00000361681.2",
+   "vep": {
+    "consequence_terms": [
+     "inframe_deletion"
+    ],
+    "hgvsc": "ENST00000361681.2:c.4_6del",
+    "hgvsp": "ENSP00000354665.2:p.Met2del",
+    "impact": "MODERATE"
+   }
+  },
+  {
+   "alt": "ATAC",
+   "amino_acids": "M/SM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGTAtg",
+   "edited_codon_one": "AGT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361681.2:c.1_2insGTA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND6-A-ATAC",
+   "pos": 14672,
+   "ref": "A",
+   "reply_id": "s457",
+   "transcript": "ENST00000361681.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361681.2:c.1_2insGTA",
+    "hgvsp": "ENSP00000354665.2:p.Asn0_Asn1insSer",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ATAG",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCTAtg",
+   "edited_codon_one": "ACT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361681.2:c.1_2insCTA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND6-A-ATAG",
+   "pos": 14672,
+   "ref": "A",
+   "reply_id": "s458",
+   "transcript": "ENST00000361681.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361681.2:c.1_2insCTA",
+    "hgvsp": "ENSP00000354665.2:p.Asn0_Asn1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ATAT",
+   "amino_acids": "M/NM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aATAtg",
+   "edited_codon_one": "AAT",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361681.2:c.1_2insATA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND6-A-ATAT",
+   "pos": 14672,
+   "ref": "A",
+   "reply_id": "s459",
+   "transcript": "ENST00000361681.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361681.2:c.1_2insATA",
+    "hgvsp": "ENSP00000354665.2:p.Asn0_Asn1insAsn",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ATCC",
+   "amino_acids": "M/*M",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGGAtg",
+   "edited_codon_one": "AGG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361681.2:c.1_2insGGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND6-A-ATCC",
+   "pos": 14672,
+   "ref": "A",
+   "reply_id": "s460",
+   "transcript": "ENST00000361681.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361681.2:c.1_2insGGA",
+    "hgvsp": "ENSP00000354665.2:p.Asn0_Asn1insTer",
+    "impact": "HIGH"
+   }
+  },
+  {
+   "alt": "ATCG",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCGAtg",
+   "edited_codon_one": "ACG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361681.2:c.1_2insCGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND6-A-ATCG",
+   "pos": 14672,
+   "ref": "A",
+   "reply_id": "s461",
+   "transcript": "ENST00000361681.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361681.2:c.1_2insCGA",
+    "hgvsp": "ENSP00000354665.2:p.Asn0_Asn1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ATCT",
+   "amino_acids": "M/KM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aAGAtg",
+   "edited_codon_one": "AAG",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361681.2:c.1_2insAGA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND6-A-ATCT",
+   "pos": 14672,
+   "ref": "A",
+   "reply_id": "s462",
+   "transcript": "ENST00000361681.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361681.2:c.1_2insAGA",
+    "hgvsp": "ENSP00000354665.2:p.Asn0_Asn1insLys",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ATGC",
+   "amino_acids": "M/SM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGCAtg",
+   "edited_codon_one": "AGC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361681.2:c.1_2insGCA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND6-A-ATGC",
+   "pos": 14672,
+   "ref": "A",
+   "reply_id": "s463",
+   "transcript": "ENST00000361681.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361681.2:c.1_2insGCA",
+    "hgvsp": "ENSP00000354665.2:p.Asn0_Asn1insSer",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ATGG",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCCAtg",
+   "edited_codon_one": "ACC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361681.2:c.1_2insCCA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND6-A-ATGG",
+   "pos": 14672,
+   "ref": "A",
+   "reply_id": "s464",
+   "transcript": "ENST00000361681.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361681.2:c.1_2insCCA",
+    "hgvsp": "ENSP00000354665.2:p.Asn0_Asn1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ATGT",
+   "amino_acids": "M/NM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aACAtg",
+   "edited_codon_one": "AAC",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361681.2:c.1_2insACA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND6-A-ATGT",
+   "pos": 14672,
+   "ref": "A",
+   "reply_id": "s465",
+   "transcript": "ENST00000361681.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361681.2:c.1_2insACA",
+    "hgvsp": "ENSP00000354665.2:p.Asn0_Asn1insAsn",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ATTC",
+   "amino_acids": "M/*M",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aGAAtg",
+   "edited_codon_one": "AGA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361681.2:c.1_2insGAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND6-A-ATTC",
+   "pos": 14672,
+   "ref": "A",
+   "reply_id": "s466",
+   "transcript": "ENST00000361681.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant",
+     "stop_gained"
+    ],
+    "hgvsc": "ENST00000361681.2:c.1_2insGAA",
+    "hgvsp": "ENSP00000354665.2:p.Asn0_Asn1insTer",
+    "impact": "HIGH"
+   }
+  },
+  {
+   "alt": "ATTG",
+   "amino_acids": "M/TM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aCAAtg",
+   "edited_codon_one": "ACA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361681.2:c.1_2insCAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND6-A-ATTG",
+   "pos": 14672,
+   "ref": "A",
+   "reply_id": "s467",
+   "transcript": "ENST00000361681.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361681.2:c.1_2insCAA",
+    "hgvsp": "ENSP00000354665.2:p.Asn0_Asn1insThr",
+    "impact": "LOW"
+   }
+  },
+  {
+   "alt": "ATTT",
+   "amino_acids": "M/KM",
+   "chrom": "MT",
+   "class": "b",
+   "codons": "atg/aAAAtg",
+   "edited_codon_one": "AAA",
+   "expected": {
+    "consequence_terms": [
+     "start_lost",
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361681.2:c.1_2insAAA",
+    "hgvsp": "",
+    "impact": "HIGH"
+   },
+   "family": "mt_codon_one_start",
+   "label": "b-MT-ND6-A-ATTT",
+   "pos": 14672,
+   "ref": "A",
+   "reply_id": "s468",
+   "transcript": "ENST00000361681.2",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "hgvsc": "ENST00000361681.2:c.1_2insAAA",
+    "hgvsp": "ENSP00000354665.2:p.Asn0_Asn1insLys",
+    "impact": "LOW"
+   }
+  }
+ ],
+ "models": {
+  "ENST00000361227.2": {
+   "model": {
+    "biotype": "protein_coding",
+    "cds_end": 10404,
+    "cds_start": 10059,
+    "chrom": "MT",
+    "codon_table": 2,
+    "exons": [
+     {
+      "end": 10404,
+      "number": 1,
+      "start": 10059
+     }
+    ],
+    "flags": [
+     "incomplete_stop"
+    ],
+    "gene_id": "ENSG00000198840.2",
+    "hgnc_id": "HGNC:7458",
+    "mane_status": "none",
+    "protein": "ENSP00000355206.2",
+    "refseq": "",
+    "selenocysteine": [],
+    "strand": 1,
+    "symbol": "MT-ND3",
+    "transcript": "ENST00000361227.2",
+    "transcript_set": "Ensembl 116 MT"
+   },
+   "windows": [
+    [
+     10009,
+     10454,
+     "GTACCGTTAACTTCCAATTAACTAGTTTTGACAACATTCAAAAAAGAGTAATAAACTTCGCCTTAATTTTAATAATCAACACCCTCCTAGCCTTACTACTAATAATTATTACATTTTGACTACCACAACTCAACGGCTACATAGAAAAATCCACCCCTTACGAGTGCGGCTTCGACCCTATATCCCCCGCCCGCGTCCCTTTCTCCATAAAATTCTTCTTAGTAGCTATTACCTTCTTATTATTTGATCTAGAAATTGCCCTCCTTTTACCCCTACCATGAGCCCTACAAACAACTAACCTGCCACTAATAGTTATGTCATCCCTCTTATTAATCATCATCCTAGCCCTAAGTCTGGCCTATGAGTGACTACAAAAAGGATTAGACTGAACCGAATTGGTATATAGTTTAAACAAAACGAATGATTTCGACTCATTAAATTATGAT"
+    ]
+   ]
+  },
+  "ENST00000361335.1": {
+   "model": {
+    "biotype": "protein_coding",
+    "cds_end": 10766,
+    "cds_start": 10470,
+    "chrom": "MT",
+    "codon_table": 2,
+    "exons": [
+     {
+      "end": 10766,
+      "number": 1,
+      "start": 10470
+     }
+    ],
+    "flags": [],
+    "gene_id": "ENSG00000212907.2",
+    "hgnc_id": "HGNC:7460",
+    "mane_status": "none",
+    "protein": "ENSP00000354728.1",
+    "refseq": "",
+    "selenocysteine": [],
+    "strand": 1,
+    "symbol": "MT-ND4L",
+    "transcript": "ENST00000361335.1",
+    "transcript_set": "Ensembl 116 MT"
+   },
+   "windows": [
+    [
+     10420,
+     10816,
+     "ACAAAACGAATGATTTCGACTCATTAAATTATGATAATCATATTTACCAAATGCCCCTCATTTACATAAATATTATACTAGCATTTACCATCTCACTTCTAGGAATACTAGTATATCGCTCACACCTCATATCCTCCCTACTATGCCTAGAAGGAATAATACTATCGCTGTTCATTATAGCTACTCTCATAACCCTCAACACCCACTCCCTCTTAGCCAATATTGTGCCTATTGCCATACTAGTCTTTGCCGCCTGCGAAGCAGCGGTGGGCCTAGCCCTACTAGTCTCAATCTCCAACACATATGGCCTAGACTACGTACATAACCTAAACCTACTCCAATGCTAAAACTAATCGTCCCAACAATTATATTACTACCACTGACATGACTTTCCAAA"
+    ]
+   ]
+  },
+  "ENST00000361381.2": {
+   "model": {
+    "biotype": "protein_coding",
+    "cds_end": 12137,
+    "cds_start": 10760,
+    "chrom": "MT",
+    "codon_table": 2,
+    "exons": [
+     {
+      "end": 12137,
+      "number": 1,
+      "start": 10760
+     }
+    ],
+    "flags": [
+     "incomplete_stop"
+    ],
+    "gene_id": "ENSG00000198886.2",
+    "hgnc_id": "HGNC:7459",
+    "mane_status": "none",
+    "protein": "ENSP00000354961.2",
+    "refseq": "",
+    "selenocysteine": [],
+    "strand": 1,
+    "symbol": "MT-ND4",
+    "transcript": "ENST00000361381.2",
+    "transcript_set": "Ensembl 116 MT"
+   },
+   "windows": [
+    [
+     10710,
+     12187,
+     "ATCTCCAACACATATGGCCTAGACTACGTACATAACCTAAACCTACTCCAATGCTAAAACTAATCGTCCCAACAATTATATTACTACCACTGACATGACTTTCCAAAAAACACATAATTTGAATCAACACAACCACCCACAGCCTAATTATTAGCATCATCCCTCTACTATTTTTTAACCAAATCAACAACAACCTATTTAGCTGTTCCCCAACCTTTTCCTCCGACCCCCTAACAACCCCCCTCCTAATACTAACTACCTGACTCCTACCCCTCACAATCATGGCAAGCCAACGCCACTTATCCAGTGAACCACTATCACGAAAAAAACTCTACCTCTCTATACTAATCTCCCTACAAATCTCCTTAATTATAACATTCACAGCCACAGAACTAATCATATTTTATATCTTCTTCGAAACCACACTTATCCCCACCTTGGCTATCATCACCCGATGAGGCAACCAGCCAGAACGCCTGAACGCAGGCACATACTTCCTATTCTACACCCTAGTAGGCTCCCTTCCCCTACTCATCGCACTAATTTACACTCACAACACCCTAGGCTCACTAAACATTCTACTACTCACTCTCACTGCCCAAGAACTATCAAACTCCTGAGCCAACAACTTAATATGACTAGCTTACACAATAGCTTTTATAGTAAAGATACCTCTTTACGGACTCCACTTATGACTCCCTAAAGCCCATGTCGAAGCCCCCATCGCTGGGTCAATAGTACTTGCCGCAGTACTCTTAAAACTAGGCGGCTATGGTATAATACGCCTCACACTCATTCTCAACCCCCTGACAAAACACATAGCCTACCCCTTCCTTGTACTATCCCTATGAGGCATAATTATAACAAGCTCCATCTGCCTACGACAAACAGACCTAAAATCGCTCATTGCATACTCTTCAATCAGCCACATAGCCCTCGTAGTAACAGCCATTCTCATCCAAACCCCCTGAAGCTTCACCGGCGCAGTCATTCTCATAATCGCCCACGGGCTTACATCCTCATTACTATTCTGCCTAGCAAACTCAAACTACGAACGCACTCACAGTCGCATCATAATCCTCTCTCAAGGACTTCAAACTCTACTCCCACTAATAGCTTTTTGATGACTTCTAGCAAGCCTCGCTAACCTCGCCTTACCCCCCACTATTAACCTACTGGGAGAACTCTCTGTGCTAGTAACCACGTTCTCCTGATCAAATATCACTCTCCTACTTACAGGACTCAACATACTAGTCACAGCCCTATACTCCCTCTACATATTTACCACAACACAATGGGGCTCACTCACCCACCACATTAACAACATAAAACCCTCATTCACACGAGAAAACACCCTCATGTTCATACACCTATCCCCCATTCTCCTCCTATCCCTCAACCCCGACATCATTACCGGGTTTTCCTCTTGTAAATATAGTTTAACCAAAACATCAGATTGTGAATCTGACAACAGAGGC"
+    ]
+   ]
+  },
+  "ENST00000361390.2": {
+   "model": {
+    "biotype": "protein_coding",
+    "cds_end": 4262,
+    "cds_start": 3307,
+    "chrom": "MT",
+    "codon_table": 2,
+    "exons": [
+     {
+      "end": 4262,
+      "number": 1,
+      "start": 3307
+     }
+    ],
+    "flags": [
+     "incomplete_stop"
+    ],
+    "gene_id": "ENSG00000198888.2",
+    "hgnc_id": "HGNC:7455",
+    "mane_status": "none",
+    "protein": "ENSP00000354687.2",
+    "refseq": "",
+    "selenocysteine": [],
+    "strand": 1,
+    "symbol": "MT-ND1",
+    "transcript": "ENST00000361390.2",
+    "transcript_set": "Ensembl 116 MT"
+   },
+   "windows": [
+    [
+     3257,
+     4312,
+     "ATAAAACTTAAAACTTTACAGTCAGAGGTTCAATTCCTCTTCTTAACAACATACCCATGGCCAACCTCCTACTCCTCATTGTACCCATTCTAATCGCAATGGCATTCCTAATGCTTACCGAACGAAAAATTCTAGGCTATATACAACTACGCAAAGGCCCCAACGTTGTAGGCCCCTACGGGCTACTACAACCCTTCGCTGACGCCATAAAACTCTTCACCAAAGAGCCCCTAAAACCCGCCACATCTACCATCACCCTCTACATCACCGCCCCGACCTTAGCTCTCACCATCGCTCTTCTACTATGAACCCCCCTCCCCATACCCAACCCCCTGGTCAACCTCAACCTAGGCCTCCTATTTATTCTAGCCACCTCTAGCCTAGCCGTTTACTCAATCCTCTGATCAGGGTGAGCATCAAACTCAAACTACGCCCTGATCGGCGCACTGCGAGCAGTAGCCCAAACAATCTCATATGAAGTCACCCTAGCCATCATTCTACTATCAACATTACTAATAAGTGGCTCCTTTAACCTCTCCACCCTTATCACAACACAAGAACACCTCTGATTACTCCTGCCATCATGACCCTTGGCCATAATATGATTTATCTCCACACTAGCAGAGACCAACCGAACCCCCTTCGACCTTGCCGAAGGGGAGTCCGAACTAGTCTCAGGCTTCAACATCGAATACGCCGCAGGCCCCTTCGCCCTATTCTTCATAGCCGAATACACAAACATTATTATAATAAACACCCTCACCACTACAATCTTCCTAGGAACAACATATGACGCACTCTCCCCTGAACTCTACACAACATATTTTGTCACCAAGACCCTACTTCTAACCTCCCTGTTCTTATGAATTCGAACAGCATACCCCCGATTCCGCTACGACCAACTCATACACCTCCTATGAAAAAACTTCCTACCACTCACCCTAGCATTACTTATATGATATGTCTCCATACCCATTACAATCTCCAGCATTCCCCCTCAAACCTAAGAAATATGTCTGATAAAAGAGTTACTTTGATAGAGTAAATAATAGGAGC"
+    ]
+   ]
+  },
+  "ENST00000361453.3": {
+   "model": {
+    "biotype": "protein_coding",
+    "cds_end": 5511,
+    "cds_start": 4470,
+    "chrom": "MT",
+    "codon_table": 2,
+    "exons": [
+     {
+      "end": 5511,
+      "number": 1,
+      "start": 4470
+     }
+    ],
+    "flags": [
+     "incomplete_stop"
+    ],
+    "gene_id": "ENSG00000198763.3",
+    "hgnc_id": "HGNC:7456",
+    "mane_status": "none",
+    "protein": "ENSP00000355046.4",
+    "refseq": "",
+    "selenocysteine": [],
+    "strand": 1,
+    "symbol": "MT-ND2",
+    "transcript": "ENST00000361453.3",
+    "transcript_set": "Ensembl 116 MT"
+   },
+   "windows": [
+    [
+     4420,
+     5561,
+     "AGCTATCGGGCCCATACCCCGAAAATGTTGGTTATACCCTTCCCGTACTAATTAATCCCCTGGCCCAACCCGTCATCTACTCTACCATCTTTGCAGGCACACTCATCACAGCGCTAAGCTCGCACTGATTTTTTACCTGAGTAGGCCTAGAAATAAACATGCTAGCTTTTATTCCAGTTCTAACCAAAAAAATAAACCCTCGTTCCACAGAAGCTGCCATCAAGTATTTCCTCACGCAAGCAACCGCATCCATAATCCTTCTAATAGCTATCCTCTTCAACAATATACTCTCCGGACAATGAACCATAACCAATACTACCAATCAATACTCATCATTAATAATCATAATAGCTATAGCAATAAAACTAGGAATAGCCCCCTTTCACTTCTGAGTCCCAGAGGTTACCCAAGGCACCCCTCTGACATCCGGCCTGCTTCTTCTCACATGACAAAAACTAGCCCCCATCTCAATCATATACCAAATCTCTCCCTCACTAAACGTAAGCCTTCTCCTCACTCTCTCAATCTTATCCATCATAGCAGGCAGTTGAGGTGGATTAAACCAAACCCAGCTACGCAAAATCTTAGCATACTCCTCAATTACCCACATAGGATGAATAATAGCAGTTCTACCGTACAACCCTAACATAACCATTCTTAATTTAACTATTTATATTATCCTAACTACTACCGCATTCCTACTACTCAACTTAAACTCCAGCACCACGACCCTACTACTATCTCGCACCTGAAACAAGCTAACATGACTAACACCCTTAATTCCATCCACCCTCCTCTCCCTAGGAGGCCTGCCCCCGCTAACCGGCTTTTTGCCCAAATGGGCCATTATCGAAGAATTCACAAAAAACAATAGCCTCATCATCCCCACCATCATAGCCACCATCACCCTCCTTAACCTCTACTTCTACCTACGCCTAATCTACTCCACCTCAATCACACTACTCCCCATATCTAACAACGTAAAAATAAAATGACAGTTTGAACATACAAAACCCACCCCATTCCTCCCCACACTCATCGCCCTTACCACGCTACTCCTACCTATCTCCCCTTTTATACTAATAATCTTATAGAAATTTAGGTTAAATACAGACCAAGAGCCTTCAAAGCCCTCAGTAAGT"
+    ]
+   ]
+  },
+  "ENST00000361567.2": {
+   "model": {
+    "biotype": "protein_coding",
+    "cds_end": 14148,
+    "cds_start": 12337,
+    "chrom": "MT",
+    "codon_table": 2,
+    "exons": [
+     {
+      "end": 14148,
+      "number": 1,
+      "start": 12337
+     }
+    ],
+    "flags": [],
+    "gene_id": "ENSG00000198786.2",
+    "hgnc_id": "HGNC:7461",
+    "mane_status": "none",
+    "protein": "ENSP00000354813.2",
+    "refseq": "",
+    "selenocysteine": [],
+    "strand": 1,
+    "symbol": "MT-ND5",
+    "transcript": "ENST00000361567.2",
+    "transcript_set": "Ensembl 116 MT"
+   },
+   "windows": [
+    [
+     12287,
+     14198,
+     "TCCATTGGTCTTAGGCCCCAAAAATTTTGGTGCAACTCCAAATAAAAGTAATAACCATGCACACTACTATAACCACCCTAACCCTGACTTCCCTAATTCCCCCCATCCTTACCACCCTCGTTAACCCTAACAAAAAAAACTCATACCCCCATTATGTAAAATCCATTGTCGCATCCACCTTTATTATCAGTCTCTTCCCCACAACAATATTCATGTGCCTAGACCAAGAAGTTATTATCTCGAACTGACACTGAGCCACAACCCAAACAACCCAGCTCTCCCTAAGCTTCAAACTAGACTACTTCTCCATAATATTCATCCCTGTAGCATTGTTCGTTACATGGTCCATCATAGAATTCTCACTGTGATATATAAACTCAGACCCAAACATTAATCAGTTCTTCAAATATCTACTCATCTTCCTAATTACCATACTAATCTTAGTTACCGCTAACAACCTATTCCAACTGTTCATCGGCTGAGAGGGCGTAGGAATTATATCCTTCTTGCTCATCAGTTGATGATACGCCCGAGCAGATGCCAACACAGCAGCCATTCAAGCAATCCTATACAACCGTATCGGCGATATCGGTTTCATCCTCGCCTTAGCATGATTTATCCTACACTCCAACTCATGAGACCCACAACAAATAGCCCTTCTAAACGCTAATCCAAGCCTCACCCCACTACTAGGCCTCCTCCTAGCAGCAGCAGGCAAATCAGCCCAATTAGGTCTCCACCCCTGACTCCCCTCAGCCATAGAAGGCCCCACCCCAGTCTCAGCCCTACTCCACTCAAGCACTATAGTTGTAGCAGGAATCTTCTTACTCATCCGCTTCCACCCCCTAGCAGAAAATAGCCCACTAATCCAAACTCTAACACTATGCTTAGGCGCTATCACCACTCTGTTCGCAGCAGTCTGCGCCCTTACACAAAATGACATCAAAAAAATCGTAGCCTTCTCCACTTCAAGTCAACTAGGACTCATAATAGTTACAATCGGCATCAACCAACCACACCTAGCATTCCTGCACATCTGTACCCACGCCTTCTTCAAAGCCATACTATTTATGTGCTCCGGGTCCATCATCCACAACCTTAACAATGAACAAGATATTCGAAAAATAGGAGGACTACTCAAAACCATACCTCTCACTTCAACCTCCCTCACCATTGGCAGCCTAGCATTAGCAGGAATACCTTTCCTCACAGGTTTCTACTCCAAAGACCACATCATCGAAACCGCAAACATATCATACACAAACGCCTGAGCCCTATCTATTACTCTCATCGCTACCTCCCTGACAAGCGCCTATAGCACTCGAATAATTCTTCTCACCCTAACAGGTCAACCTCGCTTCCCCACCCTTACTAACATTAACGAAAATAACCCCACCCTACTAAACCCCATTAAACGCCTGGCAGCCGGAAGCCTATTCGCAGGATTTCTCATTACTAACAACATTTCCCCCGCATCCCCCTTCCAAACAACAATCCCCCTCTACCTAAAACTCACAGCCCTCGCTGTCACTTTCCTAGGACTTCTAACAGCCCTAGACCTCAACTACCTAACCAACAAACTTAAAATAAAATCCCCACTATGCACATTTTATTTCTCCAACATACTCGGATTCTACCCTAGCATCACACACCGCACAATCCCCTATCTAGGCCTTCTTACGAGCCAAAACCTGCCCCTACTCCTCCTAGACCTAACCTGACTAGAAAAGCTATTACCTAAAACAATTTCACAGCACCAAATCTCCACCTCCATCATCACCTCAACCCAAAAAGGCATAATTAAACTTTACTTCCTCTCTTTCTTCTTCCCACTCATCCTAACCCTACTCCTAATCACATAACCTATTCCCCCGAGCAATCTCAATTACAATATATACACCAACAAACAATG"
+    ]
+   ]
+  },
+  "ENST00000361624.2": {
+   "model": {
+    "biotype": "protein_coding",
+    "cds_end": 7445,
+    "cds_start": 5904,
+    "chrom": "MT",
+    "codon_table": 2,
+    "exons": [
+     {
+      "end": 7445,
+      "number": 1,
+      "start": 5904
+     }
+    ],
+    "flags": [],
+    "gene_id": "ENSG00000198804.2",
+    "hgnc_id": "HGNC:7419",
+    "mane_status": "none",
+    "protein": "ENSP00000354499.2",
+    "refseq": "",
+    "selenocysteine": [],
+    "strand": 1,
+    "symbol": "MT-CO1",
+    "transcript": "ENST00000361624.2",
+    "transcript_set": "Ensembl 116 MT"
+   },
+   "windows": [
+    [
+     5854,
+     7495,
+     "TAGATTTACAGTCCAATGCTTCACTCAGCCATTTTACCTCACCCCCACTGATGTTCGCCGACCGTTGACTATTCTCTACAAACCACAAAGACATTGGAACACTATACCTATTATTCGGCGCATGAGCTGGAGTCCTAGGCACAGCTCTAAGCCTCCTTATTCGAGCCGAGCTGGGCCAGCCAGGCAACCTTCTAGGTAACGACCACATCTACAACGTTATCGTCACAGCCCATGCATTTGTAATAATCTTCTTCATAGTAATACCCATCATAATCGGAGGCTTTGGCAACTGACTAGTTCCCCTAATAATCGGTGCCCCCGATATGGCGTTTCCCCGCATAAACAACATAAGCTTCTGACTCTTACCTCCCTCTCTCCTACTCCTGCTCGCATCTGCTATAGTGGAGGCCGGAGCAGGAACAGGTTGAACAGTCTACCCTCCCTTAGCAGGGAACTACTCCCACCCTGGAGCCTCCGTAGACCTAACCATCTTCTCCTTACACCTAGCAGGTGTCTCCTCTATCTTAGGGGCCATCAATTTCATCACAACAATTATCAATATAAAACCCCCTGCCATAACCCAATACCAAACGCCCCTCTTCGTCTGATCCGTCCTAATCACAGCAGTCCTACTTCTCCTATCTCTCCCAGTCCTAGCTGCTGGCATCACTATACTACTAACAGACCGCAACCTCAACACCACCTTCTTCGACCCCGCCGGAGGAGGAGACCCCATTCTATACCAACACCTATTCTGATTTTTCGGTCACCCTGAAGTTTATATTCTTATCCTACCAGGCTTCGGAATAATCTCCCATATTGTAACTTACTACTCCGGAAAAAAAGAACCATTTGGATACATAGGTATGGTCTGAGCTATGATATCAATTGGCTTCCTAGGGTTTATCGTGTGAGCACACCATATATTTACAGTAGGAATAGACGTAGACACACGAGCATATTTCACCTCCGCTACCATAATCATCGCTATCCCCACCGGCGTCAAAGTATTTAGCTGACTCGCCACACTCCACGGAAGCAATATGAAATGATCTGCTGCAGTGCTCTGAGCCCTAGGATTCATCTTTCTTTTCACCGTAGGTGGCCTGACTGGCATTGTATTAGCAAACTCATCACTAGACATCGTACTACACGACACGTACTACGTTGTAGCCCACTTCCACTATGTCCTATCAATAGGAGCTGTATTTGCCATCATAGGAGGCTTCATTCACTGATTTCCCCTATTCTCAGGCTACACCCTAGACCAAACCTACGCCAAAATCCATTTCACTATCATATTCATCGGCGTAAATCTAACTTTCTTCCCACAACACTTTCTCGGCCTATCCGGAATGCCCCGACGTTACTCGGACTACCCCGATGCATACACCACATGAAACATCCTATCATCTGTAGGCTCATTCATTTCTCTAACAGCAGTAATATTAATAATTTTCATGATTTGAGAAGCCTTCGCTTCGAAGCGAAAAGTCCTAATAGTAGAAGAACCCTCCATAAACCTGGAGTGACTATATGGATGCCCCCCACCCTACCACACATTCGAAGAACCCGTATACATAAAATCTAGACAAAAAAGGAAGGAATCGAACCCCCCAAAGCTGGTTTCAAGCCAACCCCA"
+    ]
+   ]
+  },
+  "ENST00000361681.2": {
+   "model": {
+    "biotype": "protein_coding",
+    "cds_end": 14673,
+    "cds_start": 14149,
+    "chrom": "MT",
+    "codon_table": 2,
+    "exons": [
+     {
+      "end": 14673,
+      "number": 1,
+      "start": 14149
+     }
+    ],
+    "flags": [],
+    "gene_id": "ENSG00000198695.2",
+    "hgnc_id": "HGNC:7462",
+    "mane_status": "none",
+    "protein": "ENSP00000354665.2",
+    "refseq": "",
+    "selenocysteine": [],
+    "strand": -1,
+    "symbol": "MT-ND6",
+    "transcript": "ENST00000361681.2",
+    "transcript_set": "Ensembl 116 MT"
+   },
+   "windows": [
+    [
+     14099,
+     14723,
+     "TCCTCTCTTTCTTCTTCCCACTCATCCTAACCCTACTCCTAATCACATAACCTATTCCCCCGAGCAATCTCAATTACAATATATACACCAACAAACAATGTTCAACCAGTAACTACTACTAATCAACGCCCATAATCATACAAAGCCCCCGCACCAATAGGATCCTCCCGAATCAACCCTGACCCCTCTCCTTCATAAATTATTCAGCTTCCTACACTATTAAAGTTTACCACAACCACCACCCCATCATACTCTTTCACCCACAGCACCAATCCTACCTCCATCGCTAACCCCACTAAAACACTCACCAAGACCTCAACCCCTGACCCCCATGCCTCAGGATACTCCTCAATAGCCATCGCTGTAGTATATCCAAAGACAACCATCATTCCCCCTAAATAAATTAAAAAAACTATTAAACCCATATAACCTCCCCCAAAATTCAGAATAATAACACACCCGACCACACCGCTAACAATCAATACTAAACCCCCATAAATAGGAGAAGGCTTAGAAGAAAACCCCACAAACCCCATTACTAAACCCACACTCAACAGAAACAAAGCATACATCATTATTCTCGCACGGACTACAACCACGACCAATGATATGAAAAACCATCGTT"
+    ]
+   ]
+  },
+  "ENST00000361739.1": {
+   "model": {
+    "biotype": "protein_coding",
+    "cds_end": 8269,
+    "cds_start": 7586,
+    "chrom": "MT",
+    "codon_table": 2,
+    "exons": [
+     {
+      "end": 8269,
+      "number": 1,
+      "start": 7586
+     }
+    ],
+    "flags": [],
+    "gene_id": "ENSG00000198712.1",
+    "hgnc_id": "HGNC:7421",
+    "mane_status": "none",
+    "protein": "ENSP00000354876.1",
+    "refseq": "",
+    "selenocysteine": [],
+    "strand": 1,
+    "symbol": "MT-CO2",
+    "transcript": "ENST00000361739.1",
+    "transcript_set": "Ensembl 116 MT"
+   },
+   "windows": [
+    [
+     7536,
+     8319,
+     "TTTCATAACTTTGTCAAAGTTAAATTATAGGCTAAATCCTATATATCTTAATGGCACATGCAGCGCAAGTAGGTCTACAAGACGCTACTTCCCCTATCATAGAAGAGCTTATCACCTTTCATGATCACGCCCTCATAATCATTTTCCTTATCTGCTTCCTAGTCCTGTATGCCCTTTTCCTAACACTCACAACAAAACTAACTAATACTAACATCTCAGACGCTCAGGAAATAGAAACCGTCTGAACTATCCTGCCCGCCATCATCCTAGTCCTCATCGCCCTCCCATCCCTACGCATCCTTTACATAACAGACGAGGTCAACGATCCCTCCCTTACCATCAAATCAATTGGCCACCAATGGTACTGAACCTACGAGTACACCGACTACGGCGGACTAATCTTCAACTCCTACATACTTCCCCCATTATTCCTAGAACCAGGCGACCTGCGACTCCTTGACGTTGACAATCGAGTAGTACTCCCGATTGAAGCCCCCATTCGTATAATAATTACATCACAAGACGTCTTGCACTCATGAGCTGTCCCCACATTAGGCTTAAAAACAGATGCAATTCCCGGACGTCTAAACCAAACCACTTTCACCGCTACACGACCGGGGGTATACTACGGTCAATGCTCTGAAATCTGTGGAGCAAACCACAGTTTCATGCCCATCGTCCTAGAATTAATTCCCCTAAAAATCTTTGAAATAGGGCCCGTATTTACCCTATAGCACCCCCTCTACCCCCTCTAGAGCCCACTGTAAAGCTAACTTAGCATTAA"
+    ]
+   ]
+  },
+  "ENST00000361789.2": {
+   "model": {
+    "biotype": "protein_coding",
+    "cds_end": 15887,
+    "cds_start": 14747,
+    "chrom": "MT",
+    "codon_table": 2,
+    "exons": [
+     {
+      "end": 15887,
+      "number": 1,
+      "start": 14747
+     }
+    ],
+    "flags": [
+     "incomplete_stop"
+    ],
+    "gene_id": "ENSG00000198727.2",
+    "hgnc_id": "HGNC:7427",
+    "mane_status": "none",
+    "protein": "ENSP00000354554.2",
+    "refseq": "",
+    "selenocysteine": [],
+    "strand": 1,
+    "symbol": "MT-CYB",
+    "transcript": "ENST00000361789.2",
+    "transcript_set": "Ensembl 116 MT"
+   },
+   "windows": [
+    [
+     14697,
+     15937,
+     "CGACCAATGATATGAAAAACCATCGTTGTATTTCAACTACAAGAACACCAATGACCCCAATACGCAAAACTAACCCCCTAATAAAATTAATTAACCACTCATTCATCGACCTCCCCACCCCATCCAACATCTCCGCATGATGAAACTTCGGCTCACTCCTTGGCGCCTGCCTGATCCTCCAAATCACCACAGGACTATTCCTAGCCATGCACTACTCACCAGACGCCTCAACCGCCTTTTCATCAATCGCCCACATCACTCGAGACGTAAATTATGGCTGAATCATCCGCTACCTTCACGCCAATGGCGCCTCAATATTCTTTATCTGCCTCTTCCTACACATCGGGCGAGGCCTATATTACGGATCATTTCTCTACTCAGAAACCTGAAACATCGGCATTATCCTCCTGCTTGCAACTATAGCAACAGCCTTCATAGGCTATGTCCTCCCGTGAGGCCAAATATCATTCTGAGGGGCCACAGTAATTACAAACTTACTATCCGCCATCCCATACATTGGGACAGACCTAGTTCAATGAATCTGAGGAGGCTACTCAGTAGACAGTCCCACCCTCACACGATTCTTTACCTTTCACTTCATCTTGCCCTTCATTATTGCAGCCCTAGCAACACTCCACCTCCTATTCTTGCACGAAACGGGATCAAACAACCCCCTAGGAATCACCTCCCATTCCGATAAAATCACCTTCCACCCTTACTACACAATCAAAGACGCCCTCGGCTTACTTCTCTTCCTTCTCTCCTTAATGACATTAACACTATTCTCACCAGACCTCCTAGGCGACCCAGACAATTATACCCTAGCCAACCCCTTAAACACCCCTCCCCACATCAAGCCCGAATGATATTTCCTATTCGCCTACACAATTCTCCGATCCGTCCCTAACAAACTAGGAGGCGTCCTTGCCCTATTACTATCCATCCTCATCCTAGCAATAATCCCCATCCTCCATATATCCAAACAACAAAGCATAATATTTCGCCCACTAAGCCAATCACTTTATTGACTCCTAGCCGCAGACCTCCTCATTCTAACCTGAATCGGAGGACAACCAGTAAGCTACCCTTTTACCATCATTGGACAAGTAGCATCCGTACTATACTTCACAACAATCCTAATCCTAATACCAACTATCTCCCTAATTGAAAACAAAATACTCAAATGGGCCTGTCCTTGTAGTATAAACTAATACACCAGTCTTGTAAACCGGAGATGAAAA"
+    ]
+   ]
+  },
+  "ENST00000361851.1": {
+   "model": {
+    "biotype": "protein_coding",
+    "cds_end": 8572,
+    "cds_start": 8366,
+    "chrom": "MT",
+    "codon_table": 2,
+    "exons": [
+     {
+      "end": 8572,
+      "number": 1,
+      "start": 8366
+     }
+    ],
+    "flags": [],
+    "gene_id": "ENSG00000228253.1",
+    "hgnc_id": "HGNC:7415",
+    "mane_status": "none",
+    "protein": "ENSP00000355265.1",
+    "refseq": "",
+    "selenocysteine": [],
+    "strand": 1,
+    "symbol": "MT-ATP8",
+    "transcript": "ENST00000361851.1",
+    "transcript_set": "Ensembl 116 MT"
+   },
+   "windows": [
+    [
+     8316,
+     8622,
+     "TTAACCTTTTAAGTTAAAGATTAAGAGAACCAACACCTCTTTACAGTGAAATGCCCCAACTAAATACTACCGTATGGCCCACCATAATTACCCCCATACTCCTTACACTATTCCTCATCACCCAACTAAAAATATTAAACACAAACTACCACCTACCTCCCTCACCAAAGCCCATAAAAATAAAAAATTATAACAAACCCTGAGAACCAAAATGAACGAAAATCTGTTCGCTTCATTCATTGCCCCCACAATCCTAGGCCTACCCGCCGCAGTACTGATCATTCTATTTCCCCCTCTATTGATCCCC"
+    ]
+   ]
+  },
+  "ENST00000361899.2": {
+   "model": {
+    "biotype": "protein_coding",
+    "cds_end": 9207,
+    "cds_start": 8527,
+    "chrom": "MT",
+    "codon_table": 2,
+    "exons": [
+     {
+      "end": 9207,
+      "number": 1,
+      "start": 8527
+     }
+    ],
+    "flags": [],
+    "gene_id": "ENSG00000198899.2",
+    "hgnc_id": "HGNC:7414",
+    "mane_status": "none",
+    "protein": "ENSP00000354632.2",
+    "refseq": "",
+    "selenocysteine": [],
+    "strand": 1,
+    "symbol": "MT-ATP6",
+    "transcript": "ENST00000361899.2",
+    "transcript_set": "Ensembl 116 MT"
+   },
+   "windows": [
+    [
+     8477,
+     9257,
+     "TCACCAAAGCCCATAAAAATAAAAAATTATAACAAACCCTGAGAACCAAAATGAACGAAAATCTGTTCGCTTCATTCATTGCCCCCACAATCCTAGGCCTACCCGCCGCAGTACTGATCATTCTATTTCCCCCTCTATTGATCCCCACCTCCAAATATCTCATCAACAACCGACTAATCACCACCCAACAATGACTAATCAAACTAACCTCAAAACAAATGATAACCATACACAACACTAAAGGACGAACCTGATCTCTTATACTAGTATCCTTAATCATTTTTATTGCCACAACTAACCTCCTCGGACTCCTGCCTCACTCATTTACACCAACCACCCAACTATCTATAAACCTAGCCATGGCCATCCCCTTATGAGCGGGCACAGTGATTATAGGCTTTCGCTCTAAGATTAAAAATGCCCTAGCCCACTTCTTACCACAAGGCACACCTACACCCCTTATCCCCATACTAGTTATTATCGAAACCATCAGCCTACTCATTCAACCAATAGCCCTGGCCGTACGCCTAACCGCTAACATTACTGCAGGCCACCTACTCATGCACCTAATTGGAAGCGCCACCCTAGCAATATCAACCATTAACCTTCCCTCTACACTTATCATCTTCACAATTCTAATTCTACTGACTATCCTAGAAATCGCTGTCGCCTTAATCCAAGCCTACGTTTTCACACTTCTAGTAAGCCTCTACCTGCACGACAACACATAATGACCCACCAATCACATGCCTATCATATAGTAAAACCCAGCCCATGACCC"
+    ]
+   ]
+  },
+  "ENST00000362079.2": {
+   "model": {
+    "biotype": "protein_coding",
+    "cds_end": 9990,
+    "cds_start": 9207,
+    "chrom": "MT",
+    "codon_table": 2,
+    "exons": [
+     {
+      "end": 9990,
+      "number": 1,
+      "start": 9207
+     }
+    ],
+    "flags": [
+     "incomplete_stop"
+    ],
+    "gene_id": "ENSG00000198938.2",
+    "hgnc_id": "HGNC:7422",
+    "mane_status": "none",
+    "protein": "ENSP00000354982.2",
+    "refseq": "",
+    "selenocysteine": [],
+    "strand": 1,
+    "symbol": "MT-CO3",
+    "transcript": "ENST00000362079.2",
+    "transcript_set": "Ensembl 116 MT"
+   },
+   "windows": [
+    [
+     9157,
+     10040,
+     "GCCTACGTTTTCACACTTCTAGTAAGCCTCTACCTGCACGACAACACATAATGACCCACCAATCACATGCCTATCATATAGTAAAACCCAGCCCATGACCCCTAACAGGGGCCCTCTCAGCCCTCCTAATGACCTCCGGCCTAGCCATGTGATTTCACTTCCACTCCATAACGCTCCTCATACTAGGCCTACTAACCAACACACTAACCATATACCAATGATGGCGCGATGTAACACGAGAAAGCACATACCAAGGCCACCACACACCACCTGTCCAAAAAGGCCTTCGATACGGGATAATCCTATTTATTACCTCAGAAGTTTTTTTCTTCGCAGGATTTTTCTGAGCCTTTTACCACTCCAGCCTAGCCCCTACCCCCCAATTAGGAGGGCACTGGCCCCCAACAGGCATCACCCCGCTAAATCCCCTAGAAGTCCCACTCCTAAACACATCCGTATTACTCGCATCAGGAGTATCAATCACCTGAGCTCACCATAGTCTAATAGAAAACAACCGAAACCAAATAATTCAAGCACTGCTTATTACAATTTTACTGGGTCTCTATTTTACCCTCCTACAAGCCTCAGAGTACTTCGAGTCTCCCTTCACCATTTCCGACGGCATCTACGGCTCAACATTTTTTGTAGCCACAGGCTTCCACGGACTTCACGTCATTATTGGCTCAACTTTCCTCACTATCTGCTTCATCCGCCAACTAATATTTCACTTTACATCCAAACATCACTTTGGCTTCGAAGCCGCCGCCTGATACTGGCATTTTGTAGATGTGGTTTGACTATTTCTGTATGTCTCCATCTATTGATGAGGGTCTTACTCTTTTAGTATAAATAGTACCGTTAACTTCCAATTAACTAGTTTTGAC"
+    ]
+   ]
+  }
+ },
+ "reply_sha256": {
+  "r0000.json.gz": "e0639733e3d969e0f1f3fd110f65457cc84e50cd04e8d43d8d4bc005bd880c2f",
+  "r0001.json.gz": "e69639d1dbb11ba9f447dab86ff8de01b6f9a3d9e9d3aac4ee12ce1d6db734df",
+  "r0002.json.gz": "2df734aabbc4883697e47f45d80c4417723f72cf432e103dbf9f87259636de2c"
+ }
+}

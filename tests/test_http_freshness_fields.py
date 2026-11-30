@@ -14,7 +14,6 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-import allelix
 from allelix.annotators import gwas, pharmgkb
 from allelix.cli import main
 from allelix.config import load_config
@@ -22,7 +21,7 @@ from allelix.databases import manager
 from allelix.databases.gwas_loader import load_gwas_tsv
 from allelix.databases.pharmgkb_loader import load_pharmgkb_tsv
 
-FIXTURES = Path(allelix.__file__).resolve().parent.parent / "tests/fixtures"
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
 LM = "Wed, 01 Jan 2020 00:00:00 GMT"
 NEW_LM = "Sat, 01 Feb 2020 00:00:00 GMT"
 ETAG = '"epoch-A"'

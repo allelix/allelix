@@ -128,6 +128,8 @@ Test-count floor by release:
 - v2.6.3: at least 14,091 collected
 - v2.7.0: at least 18,445 collected
 - v2.7.1: at least 19,959 collected
+- v2.8.0: at least 21,966 collected by the first run (21,962 with the 4
+  slow tests deselected), and 1 by the `-m bundle` run
 
 Check lint:
 
@@ -1061,7 +1063,7 @@ print(f\"ClinPGx attribution URL: {[x.get('source_url') for x in clinpgx]}\")
 "
 ```
 
-**Expected:** Schema version 15 for 2.7.1, which is also the
+**Expected:** Schema version 16 for 2.8.0, which is also the
 `SCHEMA_VERSION` constant in `allelix/reports/json_report.py` (ADR-0033
 governs schema bump policy). This is the
 GRCh38 `enrichment_check.json` produced in §7: multiple sources are
@@ -1821,7 +1823,7 @@ Verify:
     record-level `ALLELIX_CLINVAR_REF`, `ALLELIX_ORIGINAL_ID` and
     `ALLELIX_FILTER`, when present, are `Number=1`
   - [ ] Provenance block: `##ALLELIX_Version=<current version>`,
-    `##ALLELIX_VCF_SchemaVersion=0.7.0`,
+    `##ALLELIX_VCF_SchemaVersion=0.8.0`,
     `##ALLELIX_SkippedSources=` (each skipped source and its reason, or `none`),
     `##ALLELIX_InputMethod=<ID=array-imputed|vcf-imputed,Description="...">`
     (only for an imputed input; a measured input has none),
@@ -1980,7 +1982,7 @@ input file and the same database caches.
 Verify:
 
 - [ ] `##ALLELIX_Version` — Allelix version string
-- [ ] `##ALLELIX_VCF_SchemaVersion` — the output-contract version (0.7.0)
+- [ ] `##ALLELIX_VCF_SchemaVersion` — the output-contract version (0.8.0)
 - [ ] `##ALLELIX_InputMethod` — present only for an imputed input (absent for this mock VCF)
 - [ ] `##ALLELIX_SkippedSources` — each skipped source and its reason, or `none`
 - [ ] One `##ALLELIX_Database=<Name=X,Version=Y>` per annotator used
@@ -2044,6 +2046,54 @@ Verify:
   per ADR-0036)
 - [ ] Provenance block present in output header
 
+## Release-only checks
+
+Two checks run for a release only, beside this protocol:
+
+- **The two-version run.** The previous release and the release candidate
+  analyze the same inputs on one database release: the battery inputs of
+  this protocol, the split shapes, and the HG002 split corpus below. Their
+  outputs are compared. Every difference must belong to a class of change
+  the release declares in its CHANGELOG; any other difference is a
+  finding.
+- **The split-shape corpus.** It is built from the records of the GIAB
+  HG002 benchmark VCF on each build whose GT names two different ALTs
+  (`1/2`, `2/1`, `1|2` or `2|1`), written by a script in three synthetic
+  encodings; neither bcftools nor vt is run:
+  - merged: each record as the benchmark writes it, with INFO emptied;
+  - bcftools-style: each record as two records, one per ALT, in the
+    order of the haplotypes that carry them, with GT `1/0` and `0/1`
+    (`1|0` and `0|1` for a phased call), the encoding of
+    `bcftools norm -m-`;
+  - vt-style: the same two records with GT `1/.` and `./1` (`1|.` and
+    `.|1`), the encoding of `vt decompose`.
+
+  Every copy keeps the header and the CHROM to FILTER columns, the split
+  record's ALT being its one allele, and has INFO emptied. A split record
+  keeps only GT: FORMAT is `GT` and the sample column is the new GT.
+
+  The release corpus also includes, on both builds:
+  - pairs whose records write different trimmed REFs (deletions and
+    insertions);
+  - a heterozygote beside a vt-style REF-plus-missing sibling (`0/.` or
+    `./0`); for phased siblings in one phase set, both matching and
+    conflicting REF haplotypes, with unphased and different-phase-set
+    controls;
+  - records whose ID column lists several rsIDs: names placed on their
+    called ALT, several names placed on the same ALT, and names not placed
+    there, including a missing or switched-off identity table.
+
+  Each case runs in both record orders, with a repeated locus in an
+  unsorted file. Analyze and extract are compared, then the annotated VCF
+  is read again: findings, names, high-value no-call reasons, warnings and
+  per-record CSQ names must follow the documented rules, and every output
+  record must have a nonempty ID column. The evidence lists the case counts
+  and the expected result for each class. These are required release
+  checks, not optional extra inputs.
+
+These run in the maintainers' release tooling, outside the repository.
+Their aggregate results go with the release evidence.
+
 ## Pass criteria
 
 All of the following must be true:
@@ -2065,7 +2115,7 @@ All of the following must be true:
 - [ ] **ClinVar significance-sentinel ship-gate (§7b)**: post-`db update` sentinel scan returns 0 rows on both clinvar.GRCh37.sqlite and clinvar.GRCh38.sqlite — `LOWER(clinical_significance) IN ('-', '', 'not specified', 'no classification provided', 'other', 'association', 'association not found')` (case-insensitive, matching the loader's `.lower()` check) — and rs137854557 carries a real classification. Set MUST match `_CLINVAR_PLACEHOLDER_CLNSIGS` in `databases/manager.py` — never broaden one without broadening the other (`not provided` is intentionally excluded; it maps to 2.0 in `_CLNSIG_MAGNITUDE`, safe below the floor). v2.2.1 added the three non-classification curatorial terms. Denylist form is reactive; durable allowlist form lives in the CLNSIG drift test (`test_clinvar_clnsig_drift.py`)
 - [ ] **Terminal report**: bare-min columns only (`rsID | Gene? | Source | Significance | Mag | GT | Condition?`); Review Status / Zygosity / Freq / AM / CADD intentionally absent (still present in HTML/JSON)
 - [ ] HTML report renders correctly in a browser; "Annotators:" subtitle uses display names (ClinPGx, not pharmgkb); enrichment columns (Review Status, Zygosity, Freq, AM, CADD) are present, and populated on GRCh37 input wherever the rsID identity table translates the allele
-- [ ] JSON report has schema version 15, with `input.build_source` and `input.build_evidence`; `sources` lists all eight registered sources with a state, and `report_warnings` has no `clinvar_skipped` entry when ClinVar ran (other entries, such as `input_trailing_bytes` or `forced_format`, are checked on their own merits, §5n); the GRCh38 `enrichment_check.json` and the paired GRCh37 consumer report both have non-zero gnomAD + AM + CADD enrichment with provenance (GRCh37 through the rsID identity table); structured GWAS fields are populated (`annotation.trait` non-empty on GWAS rows, `p_value` parses as float when published, `phecode` populated when the upstream trait carried one); `panel_coverage` appears when `--filter-file` is used, as `{requested, counts, variants}` with the four counts (`annotated`, `typed_no_annotation`, `no_call`, `not_on_chip`) summing to `requested`; array reports have `input.array_quality` and, when ClinVar ran, `input.probe_classes` with `i_probes_at_plp_loci`, `di_calls_at_plp_rsids`, `foreign_allele_calls_at_plp_loci` and `unknown_allele_calls_at_plp_loci` (null for VCF input); `license_attributions[].source` shows "ClinPGx" with `source_url` `https://www.clinpgx.org`
+- [ ] JSON report has schema version 16, with `input.build_source` and `input.build_evidence`; `sources` lists all eight registered sources with a state, and `report_warnings` has no `clinvar_skipped` entry when ClinVar ran (other entries, such as `input_trailing_bytes` or `forced_format`, are checked on their own merits, §5n); the GRCh38 `enrichment_check.json` and the paired GRCh37 consumer report both have non-zero gnomAD + AM + CADD enrichment with provenance (GRCh37 through the rsID identity table); structured GWAS fields are populated (`annotation.trait` non-empty on GWAS rows, `p_value` parses as float when published, `phecode` populated when the upstream trait carried one); `panel_coverage` appears when `--filter-file` is used, as `{requested, counts, variants}` with the four counts (`annotated`, `typed_no_annotation`, `no_call`, `not_on_chip`) summing to `requested`; array reports have `input.array_quality` and, when ClinVar ran, `input.probe_classes` with `i_probes_at_plp_loci`, `di_calls_at_plp_rsids`, `foreign_allele_calls_at_plp_loci` and `unknown_allele_calls_at_plp_loci` (null for VCF input); `license_attributions[].source` shows "ClinPGx" with `source_url` `https://www.clinpgx.org`
 - [ ] **ClinVar forward-strand matching (ADR-0035)**: a call matches only when its REF equals ClinVar's at the same forward position and it carries the ALT; a complemented reading of the same het carrier gets no ClinVar annotation (counted as a REF mismatch on VCF input); on the step 7d fixture, whose site's reference does not carry a ClinVar allele, hom-ref on either strand produces zero annotations (at a reference-carried site such as F5 rs6025 on GRCh37, a `0/0` call is assessed for the allele the reference carries, docs/formats.md); a `variant.ref` that fits neither strand abstains (sanity check at step 7d)
 - [ ] Config system gates SNPedia on `license.commercial`: the commercial-mode report has no SNPedia provenance or rows, §5a's personal-mode report has SNPedia, and `license.commercial` is back to its previous value
 - [ ] GWAS effect-type gate: only positively identified bare odds ratios

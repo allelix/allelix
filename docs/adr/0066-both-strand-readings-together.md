@@ -198,11 +198,11 @@ stored, and the strand readings and their abstentions are unchanged. The
 reading happens when the table is read, so an installed cache needs no
 rebuild.
 
-## Amendment 2.7.0 RC2 (2026-11-10): ClinPGx reads a decided site one way
+## Amendment 2.7.0 (2026-11-10): ClinPGx reads a decided site one way
 
 The ClinPGx amendment above says ClinPGx's exact match holds "whatever the
 site reads", and that no row abstains that matched before. Both are
-replaced for 2.7.0 (ADR-0035, amendment 2.7.0 RC2). Where this reading of
+replaced for 2.7.0 (ADR-0035, amendment 2.7.0). Where this reading of
 the rsID's ClinPGx genotypes at the call's site is `direct`, only the
 exact match counts; where it is `complement`, only the complement does.
 Elsewhere, a call that one genotype meets as written and another as its

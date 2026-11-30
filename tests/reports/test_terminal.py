@@ -339,10 +339,15 @@ class TestRenderTerminalDiff:
         assert "Review Status" not in out
         assert "criteria_provided" not in out
 
-    def test_render_terminal_diff_changed_only(self, capsys):
+    def test_render_terminal_diff_changed_only(self, capsys, monkeypatch):
         """Changed table keeps Old Sig / New Sig / Old Mag / New Mag (those
         are the whole point of the diff). Review Status is still axed."""
         from allelix.reports.diff import ChangedAnnotation, DiffResult
+
+        # the console's own terminal, not the one the suite inherits (TERM=dumb narrows it)
+        monkeypatch.setenv("TERM", "xterm-256color")
+        monkeypatch.delenv("COLUMNS", raising=False)
+        monkeypatch.delenv("NO_COLOR", raising=False)
 
         diff = DiffResult(
             changed=[
@@ -354,7 +359,9 @@ class TestRenderTerminalDiff:
             ],
             previous_generated_at="2026-05-01T00:00:00",
         )
-        render_terminal_diff(diff, Console(force_terminal=True, width=200))
+        render_terminal_diff(
+            diff, Console(force_terminal=True, width=200, color_system="truecolor")
+        )
         out = capsys.readouterr().out
         assert "Changed Annotations (1)" in out
         # Significance prefixes are stripped (source = clinvar):

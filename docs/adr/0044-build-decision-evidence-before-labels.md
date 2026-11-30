@@ -264,8 +264,8 @@ decision's parser settings (the UCSC-named mitochondrion on GRCh37) came
 too late to apply, MT records under an hg19-length chrM were never left
 out, and the chrM note had no counts. So excluded mitochondrial calls
 entered the overlap, concordance and chromosome breakdown, including calls
-on two different mitochondrial references. Found by the outside review of
-RC3.
+on two different mitochondrial references. Found by a pre-release
+review.
 
 `compare` now decides each file's build first, as `stats`, `extract` and
 `export plink` do, and reads the records through `with_effective_build`:

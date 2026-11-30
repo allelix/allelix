@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "allelix"
-version = "2.7.1"
+version = "2.8.0"
 description = "Open-source genotype analysis toolkit. Format-agnostic ingestion, database-agnostic annotation, offline-first."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -86,23 +86,22 @@ ignore = ["D203", "D213"]
 [tool.ruff.lint.per-file-ignores]
 "tests/**/*.py" = ["D", "ANN"]
 "tests/generate_mock_data.py" = ["D", "ANN"]
-# The outside review of 2.6.1 RC1 (reviewer B), committed unchanged.
-"tests/test_outside_review_rc1_b.py" = ["TC003"]
-# The outside review of 2.6.1 RC2 (reviewer B), committed unchanged.
-"tests/test_outside_review_rc2_b.py" = ["TC003", "E501"]
-# The outside review of 2.6.1 RC3 (reviewer B), committed unchanged.
-"tests/test_outside_review_rc3_b.py" = ["TC003"]
-# The outside review of 2.6.1 RC3b (reviewer B), committed unchanged.
-"tests/test_outside_review_rc3b_b.py" = ["TC003"]
-# The outside review of 2.6.2 RC1 (reviewers A and B): the tests for the RC2
-# fixes, each with its file's shared helpers. Reviewer A's file keeps only its
-# A-01 and A-03 tests, each unchanged; reviewer B's keeps its B-02 test.
-"tests/test_outside_review_262rc1_a.py" = ["I001", "F401", "E501"]
-"tests/test_outside_review_262rc1_b.py" = ["F401", "E501"]
+# Kept as first written: a type-only import outside a TYPE_CHECKING block.
+"tests/test_chip_identity_and_di_probe_naming.py" = ["TC003"]
+# Kept as first written: a type-only import, and lines over the length limit.
+"tests/test_probe_naming_insertions_and_long_indels.py" = ["TC003", "E501"]
+# Kept as first written: a type-only import outside a TYPE_CHECKING block.
+"tests/test_benign_rsid_di_call_gene_naming.py" = ["TC003"]
+# Kept as first written: a type-only import outside a TYPE_CHECKING block.
+"tests/test_slack_call_coverage_wording.py" = ["TC003"]
+# Kept as first written, each with its file's shared helpers: imports not sorted
+# or not all used by the tests kept, and lines over the length limit.
+"tests/test_backslash_text_and_ascii_console_note.py" = ["I001", "F401", "E501"]
+"tests/test_plausibility_at_or_below_explanation.py" = ["F401", "E501"]
 
 [tool.ruff.format]
-# Tests from the outside reviews of 2.6.1 RC2 and 2.6.2 RC1, kept in their reviewers' format.
-exclude = ["tests/test_outside_review_rc2_b.py", "tests/test_outside_review_262rc1_a.py"]
+# Two test files kept in the format they were first written in.
+exclude = ["tests/test_probe_naming_insertions_and_long_indels.py", "tests/test_backslash_text_and_ascii_console_note.py"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"

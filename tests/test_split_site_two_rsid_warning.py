@@ -1,11 +1,11 @@
-"""The split-site warning names a site split because its ALTs belong to two rsIDs (2.7.1, B-07).
+"""The split-site warning names a site split because its ALTs belong to two rsIDs (2.7.1).
 
 Two records that are one exact complementary pair (G>A 1/0 + G>C 0/1) give
 the person's genotype, AC. When their ALTs belong to two different rsIDs,
 written on the records or found by position, the alleles are assessed apart,
-as half calls, but the genotype is known. RC2's one warning said for every
+as half calls, but the genotype is known. The one earlier warning said for every
 counted site that "the person's genotype there cannot be told from them".
-SUP's ruling: such a site gets its own sentence; the "cannot be told"
+The rule: such a site gets its own sentence; the "cannot be told"
 sentence stays for the sites that really are not one genotype.
 """
 
@@ -59,15 +59,14 @@ def _surfaces(tmp_path, data, rows, build, name):
 
 @pytest.mark.parametrize("build", BUILDS)
 @pytest.mark.parametrize("ids", ["position", "written"])
-def test_a_pair_split_by_two_rsids_is_a_known_genotype(tmp_path, build, ids):
+def test_a_two_rsid_pair_gives_no_split_site_warning(tmp_path, build, ids):
+    # 2.8: a two-rsID pair is one full call, so it is no split-site record at all.
     data = _two_rsid_data(tmp_path / "data")
     rows = _pair((".", ".") if ids == "position" else (RSID, OTHER))
     report, console, page = _surfaces(tmp_path, data, rows, build, "pair")
-    warning = _split_message(report)
-    assert warning["count"] == 2
-    for surface, text in (("json", warning["message"]), ("terminal", console), ("html", page)):
-        assert SEPARATE.search(text) and KNOWN.search(text), (surface, text)
-        assert UNKNOWABLE not in text, (surface, "The two-ALT genotype is known here")
+    assert not [w for w in report["report_warnings"] if w["code"] == "split_site_calls"]
+    for surface, text in (("terminal", console), ("html", page)):
+        assert UNKNOWABLE not in text and not SEPARATE.search(text), (surface, text)
 
 
 @pytest.mark.parametrize("build", BUILDS)
@@ -83,7 +82,7 @@ def test_records_that_only_agree_keep_the_cannot_be_told_sentence(tmp_path, buil
 
 
 @pytest.mark.parametrize("build", BUILDS)
-def test_both_kinds_in_one_file_give_both_sentences_with_their_counts(tmp_path, build):
+def test_only_the_agreeing_site_is_counted_beside_a_two_rsid_pair(tmp_path, build):
     data = _two_rsid_data(tmp_path / "data")
     pair = _pair((RSID, OTHER))
     probe = write_vcf(tmp_path / "probe.vcf", build, pair)
@@ -91,6 +90,6 @@ def test_both_kinds_in_one_file_give_both_sentences_with_their_counts(tmp_path, 
     agree = [record(alt, "0/1", rsid=".", pos=elsewhere) for alt in "AC"]
     report, _console, _page = _surfaces(tmp_path, data, pair + agree, build, "both")
     message = _split_message(report)["message"]
-    assert _split_message(report)["count"] == 4
-    assert SEPARATE.search(message) and KNOWN.search(message) and UNKNOWABLE in message
-    assert re.search(r"\b2\b[^.]*belong to two different rsIDs", message), message
+    # 2.8: the pair is one full call; only the agreeing site's records are counted.
+    assert _split_message(report)["count"] == 2
+    assert UNKNOWABLE in message and not SEPARATE.search(message) and not KNOWN.search(message)

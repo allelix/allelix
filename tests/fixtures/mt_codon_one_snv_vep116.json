@@ -1,0 +1,2373 @@
+{
+ "source": "VEP 116 REST replies, GRCh38 MT (stored with the chrM replay)",
+ "reply_sha256": {
+  "mt-049.json.gz": "f1840a8980778ae0d1b6200fbb1cb74a03654829f16bfcd424b198b9fc018279",
+  "mt-067.json.gz": "a7d461f9c93e3861813d5425cec458f9af13d2a4d44e05204059f03f8f67ca93",
+  "mt-088.json.gz": "dc8ec2c1249ab3a16c3664e6195cc8995b0420857ac1277ce35179917e171b8e",
+  "mt-113.json.gz": "9578c1c0a1a6d59d970e8a050f3b3db08e8329ff5e685a8dabe7b344f7b7eeeb",
+  "mt-125.json.gz": "123140810b112dd2527b404fabef2fd9c05bb3a467cd40e93d07859ab11a5b55",
+  "mt-127.json.gz": "e30d392d23d0f3e3e337aa7b7b76d91e5c5c7fb5c1f626970c0bd6ed7f972269",
+  "mt-138.json.gz": "c5d766578ca0ad19afbd6725fe7d2fc30f75abc842746bc6ec1d2cfedbfedb58",
+  "mt-150.json.gz": "5c21bcefa5ad4cca03e09930d632e51923f2abff82cb4697cf1d5fbaef4737b1",
+  "mt-157.json.gz": "6187e32897f2c61e0001864ea7156f6490696fb0b01ca6beba11148e5ca1fe56",
+  "mt-161.json.gz": "085ba9825cd074c002a6e046270cf470238fc679427cd7802b78960cc2e34268",
+  "mt-185.json.gz": "faf33927d637f2f5ab4e6ba34b8a413fe29e506a7c524f404eb5d0302dcf38c2",
+  "mt-220.json.gz": "56ee59aea4ae80cf2c63f23b9a205c53c1184379fb354e81d6d6db63825a7806",
+  "mt-221.json.gz": "ec7a11dfbcdb942787f2f4a4497981da7901a34b6c0fa860236b897173f8ebb1"
+ },
+ "models_from": "mt_codon_one_start_vep116.json",
+ "cases": [
+  {
+   "label": "MT-ND3-10059A>C",
+   "chrom": "MT",
+   "pos": 10059,
+   "ref": "A",
+   "alt": "C",
+   "transcript": "ENST00000361227.2",
+   "reply_file": "mt-150.json.gz",
+   "reply_id": "m10059AC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361227.2:c.1A>C",
+    "hgvsp": "ENSP00000355206.2:p.Met1?",
+    "amino_acids": "M/L",
+    "codons": "Ata/Cta"
+   }
+  },
+  {
+   "label": "MT-ND3-10059A>G",
+   "chrom": "MT",
+   "pos": 10059,
+   "ref": "A",
+   "alt": "G",
+   "transcript": "ENST00000361227.2",
+   "reply_file": "mt-150.json.gz",
+   "reply_id": "m10059AG",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361227.2:c.1A>G",
+    "hgvsp": "ENSP00000355206.2:p.Met1?",
+    "amino_acids": "M/V",
+    "codons": "Ata/Gta"
+   }
+  },
+  {
+   "label": "MT-ND3-10059A>T",
+   "chrom": "MT",
+   "pos": 10059,
+   "ref": "A",
+   "alt": "T",
+   "transcript": "ENST00000361227.2",
+   "reply_file": "mt-150.json.gz",
+   "reply_id": "m10059AT",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361227.2:c.1A>T",
+    "hgvsp": "ENSP00000355206.2:p.Met1?",
+    "amino_acids": "M/L",
+    "codons": "Ata/Tta"
+   }
+  },
+  {
+   "label": "MT-ND3-10060T>A",
+   "chrom": "MT",
+   "pos": 10060,
+   "ref": "T",
+   "alt": "A",
+   "transcript": "ENST00000361227.2",
+   "reply_file": "mt-150.json.gz",
+   "reply_id": "m10060TA",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361227.2:c.2T>A",
+    "hgvsp": "ENSP00000355206.2:p.Met1?",
+    "amino_acids": "M/K",
+    "codons": "aTa/aAa"
+   }
+  },
+  {
+   "label": "MT-ND3-10060T>C",
+   "chrom": "MT",
+   "pos": 10060,
+   "ref": "T",
+   "alt": "C",
+   "transcript": "ENST00000361227.2",
+   "reply_file": "mt-150.json.gz",
+   "reply_id": "m10060TC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361227.2:c.2T>C",
+    "hgvsp": "ENSP00000355206.2:p.Met1?",
+    "amino_acids": "M/T",
+    "codons": "aTa/aCa"
+   }
+  },
+  {
+   "label": "MT-ND3-10060T>G",
+   "chrom": "MT",
+   "pos": 10060,
+   "ref": "T",
+   "alt": "G",
+   "transcript": "ENST00000361227.2",
+   "reply_file": "mt-150.json.gz",
+   "reply_id": "m10060TG",
+   "vep": {
+    "consequence_terms": [
+     "stop_gained",
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361227.2:c.2T>G",
+    "hgvsp": "ENSP00000355206.2:p.Met1?",
+    "amino_acids": "M/*",
+    "codons": "aTa/aGa"
+   }
+  },
+  {
+   "label": "MT-ND3-10061A>C",
+   "chrom": "MT",
+   "pos": 10061,
+   "ref": "A",
+   "alt": "C",
+   "transcript": "ENST00000361227.2",
+   "reply_file": "mt-150.json.gz",
+   "reply_id": "m10061AC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361227.2:c.3A>C",
+    "hgvsp": "ENSP00000355206.2:p.Met1?",
+    "amino_acids": "M/I",
+    "codons": "atA/atC"
+   }
+  },
+  {
+   "label": "MT-ND3-10061A>G",
+   "chrom": "MT",
+   "pos": 10061,
+   "ref": "A",
+   "alt": "G",
+   "transcript": "ENST00000361227.2",
+   "reply_file": "mt-150.json.gz",
+   "reply_id": "m10061AG",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "impact": "LOW",
+    "hgvsc": "ENST00000361227.2:c.3A>G",
+    "hgvsp": "ENSP00000355206.2:p.Met1=",
+    "amino_acids": "M",
+    "codons": "atA/atG"
+   }
+  },
+  {
+   "label": "MT-ND3-10061A>T",
+   "chrom": "MT",
+   "pos": 10061,
+   "ref": "A",
+   "alt": "T",
+   "transcript": "ENST00000361227.2",
+   "reply_file": "mt-150.json.gz",
+   "reply_id": "m10061AT",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361227.2:c.3A>T",
+    "hgvsp": "ENSP00000355206.2:p.Met1?",
+    "amino_acids": "M/I",
+    "codons": "atA/atT"
+   }
+  },
+  {
+   "label": "MT-ND4L-10470A>C",
+   "chrom": "MT",
+   "pos": 10470,
+   "ref": "A",
+   "alt": "C",
+   "transcript": "ENST00000361335.1",
+   "reply_file": "mt-157.json.gz",
+   "reply_id": "m10470AC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361335.1:c.1A>C",
+    "hgvsp": "ENSP00000354728.1:p.Met1?",
+    "amino_acids": "M/L",
+    "codons": "Atg/Ctg"
+   }
+  },
+  {
+   "label": "MT-ND4L-10470A>G",
+   "chrom": "MT",
+   "pos": 10470,
+   "ref": "A",
+   "alt": "G",
+   "transcript": "ENST00000361335.1",
+   "reply_file": "mt-157.json.gz",
+   "reply_id": "m10470AG",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361335.1:c.1A>G",
+    "hgvsp": "ENSP00000354728.1:p.Met1?",
+    "amino_acids": "M/V",
+    "codons": "Atg/Gtg"
+   }
+  },
+  {
+   "label": "MT-ND4L-10470A>T",
+   "chrom": "MT",
+   "pos": 10470,
+   "ref": "A",
+   "alt": "T",
+   "transcript": "ENST00000361335.1",
+   "reply_file": "mt-157.json.gz",
+   "reply_id": "m10470AT",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361335.1:c.1A>T",
+    "hgvsp": "ENSP00000354728.1:p.Met1?",
+    "amino_acids": "M/L",
+    "codons": "Atg/Ttg"
+   }
+  },
+  {
+   "label": "MT-ND4L-10471T>A",
+   "chrom": "MT",
+   "pos": 10471,
+   "ref": "T",
+   "alt": "A",
+   "transcript": "ENST00000361335.1",
+   "reply_file": "mt-157.json.gz",
+   "reply_id": "m10471TA",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361335.1:c.2T>A",
+    "hgvsp": "ENSP00000354728.1:p.Met1?",
+    "amino_acids": "M/K",
+    "codons": "aTg/aAg"
+   }
+  },
+  {
+   "label": "MT-ND4L-10471T>C",
+   "chrom": "MT",
+   "pos": 10471,
+   "ref": "T",
+   "alt": "C",
+   "transcript": "ENST00000361335.1",
+   "reply_file": "mt-157.json.gz",
+   "reply_id": "m10471TC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361335.1:c.2T>C",
+    "hgvsp": "ENSP00000354728.1:p.Met1?",
+    "amino_acids": "M/T",
+    "codons": "aTg/aCg"
+   }
+  },
+  {
+   "label": "MT-ND4L-10471T>G",
+   "chrom": "MT",
+   "pos": 10471,
+   "ref": "T",
+   "alt": "G",
+   "transcript": "ENST00000361335.1",
+   "reply_file": "mt-157.json.gz",
+   "reply_id": "m10471TG",
+   "vep": {
+    "consequence_terms": [
+     "stop_gained",
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361335.1:c.2T>G",
+    "hgvsp": "ENSP00000354728.1:p.Met1?",
+    "amino_acids": "M/*",
+    "codons": "aTg/aGg"
+   }
+  },
+  {
+   "label": "MT-ND4L-10472G>A",
+   "chrom": "MT",
+   "pos": 10472,
+   "ref": "G",
+   "alt": "A",
+   "transcript": "ENST00000361335.1",
+   "reply_file": "mt-157.json.gz",
+   "reply_id": "m10472GA",
+   "vep": {
+    "consequence_terms": [
+     "synonymous_variant"
+    ],
+    "impact": "LOW",
+    "hgvsc": "ENST00000361335.1:c.3G>A",
+    "hgvsp": "ENSP00000354728.1:p.Met1=",
+    "amino_acids": "M",
+    "codons": "atG/atA"
+   }
+  },
+  {
+   "label": "MT-ND4L-10472G>C",
+   "chrom": "MT",
+   "pos": 10472,
+   "ref": "G",
+   "alt": "C",
+   "transcript": "ENST00000361335.1",
+   "reply_file": "mt-157.json.gz",
+   "reply_id": "m10472GC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361335.1:c.3G>C",
+    "hgvsp": "ENSP00000354728.1:p.Met1?",
+    "amino_acids": "M/I",
+    "codons": "atG/atC"
+   }
+  },
+  {
+   "label": "MT-ND4L-10472G>T",
+   "chrom": "MT",
+   "pos": 10472,
+   "ref": "G",
+   "alt": "T",
+   "transcript": "ENST00000361335.1",
+   "reply_file": "mt-157.json.gz",
+   "reply_id": "m10472GT",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361335.1:c.3G>T",
+    "hgvsp": "ENSP00000354728.1:p.Met1?",
+    "amino_acids": "M/I",
+    "codons": "atG/atT"
+   }
+  },
+  {
+   "label": "MT-ND4-10760A>C",
+   "chrom": "MT",
+   "pos": 10760,
+   "ref": "A",
+   "alt": "C",
+   "transcript": "ENST00000361381.2",
+   "reply_file": "mt-161.json.gz",
+   "reply_id": "m10760AC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361381.2:c.1A>C",
+    "hgvsp": "ENSP00000354961.2:p.Met1?",
+    "amino_acids": "M/L",
+    "codons": "Atg/Ctg"
+   }
+  },
+  {
+   "label": "MT-ND4-10760A>G",
+   "chrom": "MT",
+   "pos": 10760,
+   "ref": "A",
+   "alt": "G",
+   "transcript": "ENST00000361381.2",
+   "reply_file": "mt-161.json.gz",
+   "reply_id": "m10760AG",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361381.2:c.1A>G",
+    "hgvsp": "ENSP00000354961.2:p.Met1?",
+    "amino_acids": "M/V",
+    "codons": "Atg/Gtg"
+   }
+  },
+  {
+   "label": "MT-ND4-10760A>T",
+   "chrom": "MT",
+   "pos": 10760,
+   "ref": "A",
+   "alt": "T",
+   "transcript": "ENST00000361381.2",
+   "reply_file": "mt-161.json.gz",
+   "reply_id": "m10760AT",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361381.2:c.1A>T",
+    "hgvsp": "ENSP00000354961.2:p.Met1?",
+    "amino_acids": "M/L",
+    "codons": "Atg/Ttg"
+   }
+  },
+  {
+   "label": "MT-ND4-10761T>A",
+   "chrom": "MT",
+   "pos": 10761,
+   "ref": "T",
+   "alt": "A",
+   "transcript": "ENST00000361381.2",
+   "reply_file": "mt-161.json.gz",
+   "reply_id": "m10761TA",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361381.2:c.2T>A",
+    "hgvsp": "ENSP00000354961.2:p.Met1?",
+    "amino_acids": "M/K",
+    "codons": "aTg/aAg"
+   }
+  },
+  {
+   "label": "MT-ND4-10761T>C",
+   "chrom": "MT",
+   "pos": 10761,
+   "ref": "T",
+   "alt": "C",
+   "transcript": "ENST00000361381.2",
+   "reply_file": "mt-161.json.gz",
+   "reply_id": "m10761TC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361381.2:c.2T>C",
+    "hgvsp": "ENSP00000354961.2:p.Met1?",
+    "amino_acids": "M/T",
+    "codons": "aTg/aCg"
+   }
+  },
+  {
+   "label": "MT-ND4-10761T>G",
+   "chrom": "MT",
+   "pos": 10761,
+   "ref": "T",
+   "alt": "G",
+   "transcript": "ENST00000361381.2",
+   "reply_file": "mt-161.json.gz",
+   "reply_id": "m10761TG",
+   "vep": {
+    "consequence_terms": [
+     "stop_gained",
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361381.2:c.2T>G",
+    "hgvsp": "ENSP00000354961.2:p.Met1?",
+    "amino_acids": "M/*",
+    "codons": "aTg/aGg"
+   }
+  },
+  {
+   "label": "MT-ND4-10762G>A",
+   "chrom": "MT",
+   "pos": 10762,
+   "ref": "G",
+   "alt": "A",
+   "transcript": "ENST00000361381.2",
+   "reply_file": "mt-161.json.gz",
+   "reply_id": "m10762GA",
+   "vep": {
+    "consequence_terms": [
+     "synonymous_variant"
+    ],
+    "impact": "LOW",
+    "hgvsc": "ENST00000361381.2:c.3G>A",
+    "hgvsp": "ENSP00000354961.2:p.Met1=",
+    "amino_acids": "M",
+    "codons": "atG/atA"
+   }
+  },
+  {
+   "label": "MT-ND4-10762G>C",
+   "chrom": "MT",
+   "pos": 10762,
+   "ref": "G",
+   "alt": "C",
+   "transcript": "ENST00000361381.2",
+   "reply_file": "mt-161.json.gz",
+   "reply_id": "m10762GC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361381.2:c.3G>C",
+    "hgvsp": "ENSP00000354961.2:p.Met1?",
+    "amino_acids": "M/I",
+    "codons": "atG/atC"
+   }
+  },
+  {
+   "label": "MT-ND4-10762G>T",
+   "chrom": "MT",
+   "pos": 10762,
+   "ref": "G",
+   "alt": "T",
+   "transcript": "ENST00000361381.2",
+   "reply_file": "mt-161.json.gz",
+   "reply_id": "m10762GT",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361381.2:c.3G>T",
+    "hgvsp": "ENSP00000354961.2:p.Met1?",
+    "amino_acids": "M/I",
+    "codons": "atG/atT"
+   }
+  },
+  {
+   "label": "MT-ND1-3307A>C",
+   "chrom": "MT",
+   "pos": 3307,
+   "ref": "A",
+   "alt": "C",
+   "transcript": "ENST00000361390.2",
+   "reply_file": "mt-049.json.gz",
+   "reply_id": "m3307AC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361390.2:c.1A>C",
+    "hgvsp": "ENSP00000354687.2:p.Met1?",
+    "amino_acids": "M/L",
+    "codons": "Ata/Cta"
+   }
+  },
+  {
+   "label": "MT-ND1-3307A>G",
+   "chrom": "MT",
+   "pos": 3307,
+   "ref": "A",
+   "alt": "G",
+   "transcript": "ENST00000361390.2",
+   "reply_file": "mt-049.json.gz",
+   "reply_id": "m3307AG",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361390.2:c.1A>G",
+    "hgvsp": "ENSP00000354687.2:p.Met1?",
+    "amino_acids": "M/V",
+    "codons": "Ata/Gta"
+   }
+  },
+  {
+   "label": "MT-ND1-3307A>T",
+   "chrom": "MT",
+   "pos": 3307,
+   "ref": "A",
+   "alt": "T",
+   "transcript": "ENST00000361390.2",
+   "reply_file": "mt-049.json.gz",
+   "reply_id": "m3307AT",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361390.2:c.1A>T",
+    "hgvsp": "ENSP00000354687.2:p.Met1?",
+    "amino_acids": "M/L",
+    "codons": "Ata/Tta"
+   }
+  },
+  {
+   "label": "MT-ND1-3308T>A",
+   "chrom": "MT",
+   "pos": 3308,
+   "ref": "T",
+   "alt": "A",
+   "transcript": "ENST00000361390.2",
+   "reply_file": "mt-049.json.gz",
+   "reply_id": "m3308TA",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361390.2:c.2T>A",
+    "hgvsp": "ENSP00000354687.2:p.Met1?",
+    "amino_acids": "M/K",
+    "codons": "aTa/aAa"
+   }
+  },
+  {
+   "label": "MT-ND1-3308T>C",
+   "chrom": "MT",
+   "pos": 3308,
+   "ref": "T",
+   "alt": "C",
+   "transcript": "ENST00000361390.2",
+   "reply_file": "mt-049.json.gz",
+   "reply_id": "m3308TC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361390.2:c.2T>C",
+    "hgvsp": "ENSP00000354687.2:p.Met1?",
+    "amino_acids": "M/T",
+    "codons": "aTa/aCa"
+   }
+  },
+  {
+   "label": "MT-ND1-3308T>G",
+   "chrom": "MT",
+   "pos": 3308,
+   "ref": "T",
+   "alt": "G",
+   "transcript": "ENST00000361390.2",
+   "reply_file": "mt-049.json.gz",
+   "reply_id": "m3308TG",
+   "vep": {
+    "consequence_terms": [
+     "stop_gained",
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361390.2:c.2T>G",
+    "hgvsp": "ENSP00000354687.2:p.Met1?",
+    "amino_acids": "M/*",
+    "codons": "aTa/aGa"
+   }
+  },
+  {
+   "label": "MT-ND1-3309A>C",
+   "chrom": "MT",
+   "pos": 3309,
+   "ref": "A",
+   "alt": "C",
+   "transcript": "ENST00000361390.2",
+   "reply_file": "mt-049.json.gz",
+   "reply_id": "m3309AC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361390.2:c.3A>C",
+    "hgvsp": "ENSP00000354687.2:p.Met1?",
+    "amino_acids": "M/I",
+    "codons": "atA/atC"
+   }
+  },
+  {
+   "label": "MT-ND1-3309A>G",
+   "chrom": "MT",
+   "pos": 3309,
+   "ref": "A",
+   "alt": "G",
+   "transcript": "ENST00000361390.2",
+   "reply_file": "mt-049.json.gz",
+   "reply_id": "m3309AG",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "impact": "LOW",
+    "hgvsc": "ENST00000361390.2:c.3A>G",
+    "hgvsp": "ENSP00000354687.2:p.Met1=",
+    "amino_acids": "M",
+    "codons": "atA/atG"
+   }
+  },
+  {
+   "label": "MT-ND1-3309A>T",
+   "chrom": "MT",
+   "pos": 3309,
+   "ref": "A",
+   "alt": "T",
+   "transcript": "ENST00000361390.2",
+   "reply_file": "mt-049.json.gz",
+   "reply_id": "m3309AT",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361390.2:c.3A>T",
+    "hgvsp": "ENSP00000354687.2:p.Met1?",
+    "amino_acids": "M/I",
+    "codons": "atA/atT"
+   }
+  },
+  {
+   "label": "MT-ND2-4470A>C",
+   "chrom": "MT",
+   "pos": 4470,
+   "ref": "A",
+   "alt": "C",
+   "transcript": "ENST00000361453.3",
+   "reply_file": "mt-067.json.gz",
+   "reply_id": "m4470AC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361453.3:c.1A>C",
+    "hgvsp": "ENSP00000355046.4:p.Met1?",
+    "amino_acids": "M/L",
+    "codons": "Att/Ctt"
+   }
+  },
+  {
+   "label": "MT-ND2-4470A>G",
+   "chrom": "MT",
+   "pos": 4470,
+   "ref": "A",
+   "alt": "G",
+   "transcript": "ENST00000361453.3",
+   "reply_file": "mt-067.json.gz",
+   "reply_id": "m4470AG",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361453.3:c.1A>G",
+    "hgvsp": "ENSP00000355046.4:p.Met1?",
+    "amino_acids": "M/V",
+    "codons": "Att/Gtt"
+   }
+  },
+  {
+   "label": "MT-ND2-4470A>T",
+   "chrom": "MT",
+   "pos": 4470,
+   "ref": "A",
+   "alt": "T",
+   "transcript": "ENST00000361453.3",
+   "reply_file": "mt-067.json.gz",
+   "reply_id": "m4470AT",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361453.3:c.1A>T",
+    "hgvsp": "ENSP00000355046.4:p.Met1?",
+    "amino_acids": "M/F",
+    "codons": "Att/Ttt"
+   }
+  },
+  {
+   "label": "MT-ND2-4471T>A",
+   "chrom": "MT",
+   "pos": 4471,
+   "ref": "T",
+   "alt": "A",
+   "transcript": "ENST00000361453.3",
+   "reply_file": "mt-067.json.gz",
+   "reply_id": "m4471TA",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361453.3:c.2T>A",
+    "hgvsp": "ENSP00000355046.4:p.Met1?",
+    "amino_acids": "M/N",
+    "codons": "aTt/aAt"
+   }
+  },
+  {
+   "label": "MT-ND2-4471T>C",
+   "chrom": "MT",
+   "pos": 4471,
+   "ref": "T",
+   "alt": "C",
+   "transcript": "ENST00000361453.3",
+   "reply_file": "mt-067.json.gz",
+   "reply_id": "m4471TC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361453.3:c.2T>C",
+    "hgvsp": "ENSP00000355046.4:p.Met1?",
+    "amino_acids": "M/T",
+    "codons": "aTt/aCt"
+   }
+  },
+  {
+   "label": "MT-ND2-4471T>G",
+   "chrom": "MT",
+   "pos": 4471,
+   "ref": "T",
+   "alt": "G",
+   "transcript": "ENST00000361453.3",
+   "reply_file": "mt-067.json.gz",
+   "reply_id": "m4471TG",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361453.3:c.2T>G",
+    "hgvsp": "ENSP00000355046.4:p.Met1?",
+    "amino_acids": "M/S",
+    "codons": "aTt/aGt"
+   }
+  },
+  {
+   "label": "MT-ND2-4472T>A",
+   "chrom": "MT",
+   "pos": 4472,
+   "ref": "T",
+   "alt": "A",
+   "transcript": "ENST00000361453.3",
+   "reply_file": "mt-067.json.gz",
+   "reply_id": "m4472TA",
+   "vep": {
+    "consequence_terms": [
+     "synonymous_variant"
+    ],
+    "impact": "LOW",
+    "hgvsc": "ENST00000361453.3:c.3T>A",
+    "hgvsp": "ENSP00000355046.4:p.Met1=",
+    "amino_acids": "M",
+    "codons": "atT/atA"
+   }
+  },
+  {
+   "label": "MT-ND2-4472T>C",
+   "chrom": "MT",
+   "pos": 4472,
+   "ref": "T",
+   "alt": "C",
+   "transcript": "ENST00000361453.3",
+   "reply_file": "mt-067.json.gz",
+   "reply_id": "m4472TC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361453.3:c.3T>C",
+    "hgvsp": "ENSP00000355046.4:p.Met1?",
+    "amino_acids": "M/I",
+    "codons": "atT/atC"
+   }
+  },
+  {
+   "label": "MT-ND2-4472T>G",
+   "chrom": "MT",
+   "pos": 4472,
+   "ref": "T",
+   "alt": "G",
+   "transcript": "ENST00000361453.3",
+   "reply_file": "mt-067.json.gz",
+   "reply_id": "m4472TG",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "impact": "LOW",
+    "hgvsc": "ENST00000361453.3:c.3T>G",
+    "hgvsp": "ENSP00000355046.4:p.Met1=",
+    "amino_acids": "M",
+    "codons": "atT/atG"
+   }
+  },
+  {
+   "label": "MT-ND5-12337A>C",
+   "chrom": "MT",
+   "pos": 12337,
+   "ref": "A",
+   "alt": "C",
+   "transcript": "ENST00000361567.2",
+   "reply_file": "mt-185.json.gz",
+   "reply_id": "m12337AC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361567.2:c.1A>C",
+    "hgvsp": "ENSP00000354813.2:p.Met1?",
+    "amino_acids": "M/L",
+    "codons": "Ata/Cta"
+   }
+  },
+  {
+   "label": "MT-ND5-12337A>G",
+   "chrom": "MT",
+   "pos": 12337,
+   "ref": "A",
+   "alt": "G",
+   "transcript": "ENST00000361567.2",
+   "reply_file": "mt-185.json.gz",
+   "reply_id": "m12337AG",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361567.2:c.1A>G",
+    "hgvsp": "ENSP00000354813.2:p.Met1?",
+    "amino_acids": "M/V",
+    "codons": "Ata/Gta"
+   }
+  },
+  {
+   "label": "MT-ND5-12337A>T",
+   "chrom": "MT",
+   "pos": 12337,
+   "ref": "A",
+   "alt": "T",
+   "transcript": "ENST00000361567.2",
+   "reply_file": "mt-185.json.gz",
+   "reply_id": "m12337AT",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361567.2:c.1A>T",
+    "hgvsp": "ENSP00000354813.2:p.Met1?",
+    "amino_acids": "M/L",
+    "codons": "Ata/Tta"
+   }
+  },
+  {
+   "label": "MT-ND5-12338T>A",
+   "chrom": "MT",
+   "pos": 12338,
+   "ref": "T",
+   "alt": "A",
+   "transcript": "ENST00000361567.2",
+   "reply_file": "mt-185.json.gz",
+   "reply_id": "m12338TA",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361567.2:c.2T>A",
+    "hgvsp": "ENSP00000354813.2:p.Met1?",
+    "amino_acids": "M/K",
+    "codons": "aTa/aAa"
+   }
+  },
+  {
+   "label": "MT-ND5-12338T>C",
+   "chrom": "MT",
+   "pos": 12338,
+   "ref": "T",
+   "alt": "C",
+   "transcript": "ENST00000361567.2",
+   "reply_file": "mt-185.json.gz",
+   "reply_id": "m12338TC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361567.2:c.2T>C",
+    "hgvsp": "ENSP00000354813.2:p.Met1?",
+    "amino_acids": "M/T",
+    "codons": "aTa/aCa"
+   }
+  },
+  {
+   "label": "MT-ND5-12338T>G",
+   "chrom": "MT",
+   "pos": 12338,
+   "ref": "T",
+   "alt": "G",
+   "transcript": "ENST00000361567.2",
+   "reply_file": "mt-185.json.gz",
+   "reply_id": "m12338TG",
+   "vep": {
+    "consequence_terms": [
+     "stop_gained",
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361567.2:c.2T>G",
+    "hgvsp": "ENSP00000354813.2:p.Met1?",
+    "amino_acids": "M/*",
+    "codons": "aTa/aGa"
+   }
+  },
+  {
+   "label": "MT-ND5-12339A>C",
+   "chrom": "MT",
+   "pos": 12339,
+   "ref": "A",
+   "alt": "C",
+   "transcript": "ENST00000361567.2",
+   "reply_file": "mt-185.json.gz",
+   "reply_id": "m12339AC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361567.2:c.3A>C",
+    "hgvsp": "ENSP00000354813.2:p.Met1?",
+    "amino_acids": "M/I",
+    "codons": "atA/atC"
+   }
+  },
+  {
+   "label": "MT-ND5-12339A>G",
+   "chrom": "MT",
+   "pos": 12339,
+   "ref": "A",
+   "alt": "G",
+   "transcript": "ENST00000361567.2",
+   "reply_file": "mt-185.json.gz",
+   "reply_id": "m12339AG",
+   "vep": {
+    "consequence_terms": [
+     "start_retained_variant"
+    ],
+    "impact": "LOW",
+    "hgvsc": "ENST00000361567.2:c.3A>G",
+    "hgvsp": "ENSP00000354813.2:p.Met1=",
+    "amino_acids": "M",
+    "codons": "atA/atG"
+   }
+  },
+  {
+   "label": "MT-ND5-12339A>T",
+   "chrom": "MT",
+   "pos": 12339,
+   "ref": "A",
+   "alt": "T",
+   "transcript": "ENST00000361567.2",
+   "reply_file": "mt-185.json.gz",
+   "reply_id": "m12339AT",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361567.2:c.3A>T",
+    "hgvsp": "ENSP00000354813.2:p.Met1?",
+    "amino_acids": "M/I",
+    "codons": "atA/atT"
+   }
+  },
+  {
+   "label": "MT-CO1-5904A>C",
+   "chrom": "MT",
+   "pos": 5904,
+   "ref": "A",
+   "alt": "C",
+   "transcript": "ENST00000361624.2",
+   "reply_file": "mt-088.json.gz",
+   "reply_id": "m5904AC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361624.2:c.1A>C",
+    "hgvsp": "ENSP00000354499.2:p.Met1?",
+    "amino_acids": "M/L",
+    "codons": "Atg/Ctg"
+   }
+  },
+  {
+   "label": "MT-CO1-5904A>G",
+   "chrom": "MT",
+   "pos": 5904,
+   "ref": "A",
+   "alt": "G",
+   "transcript": "ENST00000361624.2",
+   "reply_file": "mt-088.json.gz",
+   "reply_id": "m5904AG",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361624.2:c.1A>G",
+    "hgvsp": "ENSP00000354499.2:p.Met1?",
+    "amino_acids": "M/V",
+    "codons": "Atg/Gtg"
+   }
+  },
+  {
+   "label": "MT-CO1-5904A>T",
+   "chrom": "MT",
+   "pos": 5904,
+   "ref": "A",
+   "alt": "T",
+   "transcript": "ENST00000361624.2",
+   "reply_file": "mt-088.json.gz",
+   "reply_id": "m5904AT",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361624.2:c.1A>T",
+    "hgvsp": "ENSP00000354499.2:p.Met1?",
+    "amino_acids": "M/L",
+    "codons": "Atg/Ttg"
+   }
+  },
+  {
+   "label": "MT-CO1-5905T>A",
+   "chrom": "MT",
+   "pos": 5905,
+   "ref": "T",
+   "alt": "A",
+   "transcript": "ENST00000361624.2",
+   "reply_file": "mt-088.json.gz",
+   "reply_id": "m5905TA",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361624.2:c.2T>A",
+    "hgvsp": "ENSP00000354499.2:p.Met1?",
+    "amino_acids": "M/K",
+    "codons": "aTg/aAg"
+   }
+  },
+  {
+   "label": "MT-CO1-5905T>C",
+   "chrom": "MT",
+   "pos": 5905,
+   "ref": "T",
+   "alt": "C",
+   "transcript": "ENST00000361624.2",
+   "reply_file": "mt-088.json.gz",
+   "reply_id": "m5905TC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361624.2:c.2T>C",
+    "hgvsp": "ENSP00000354499.2:p.Met1?",
+    "amino_acids": "M/T",
+    "codons": "aTg/aCg"
+   }
+  },
+  {
+   "label": "MT-CO1-5905T>G",
+   "chrom": "MT",
+   "pos": 5905,
+   "ref": "T",
+   "alt": "G",
+   "transcript": "ENST00000361624.2",
+   "reply_file": "mt-088.json.gz",
+   "reply_id": "m5905TG",
+   "vep": {
+    "consequence_terms": [
+     "stop_gained",
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361624.2:c.2T>G",
+    "hgvsp": "ENSP00000354499.2:p.Met1?",
+    "amino_acids": "M/*",
+    "codons": "aTg/aGg"
+   }
+  },
+  {
+   "label": "MT-CO1-5906G>A",
+   "chrom": "MT",
+   "pos": 5906,
+   "ref": "G",
+   "alt": "A",
+   "transcript": "ENST00000361624.2",
+   "reply_file": "mt-088.json.gz",
+   "reply_id": "m5906GA",
+   "vep": {
+    "consequence_terms": [
+     "synonymous_variant"
+    ],
+    "impact": "LOW",
+    "hgvsc": "ENST00000361624.2:c.3G>A",
+    "hgvsp": "ENSP00000354499.2:p.Met1=",
+    "amino_acids": "M",
+    "codons": "atG/atA"
+   }
+  },
+  {
+   "label": "MT-CO1-5906G>C",
+   "chrom": "MT",
+   "pos": 5906,
+   "ref": "G",
+   "alt": "C",
+   "transcript": "ENST00000361624.2",
+   "reply_file": "mt-088.json.gz",
+   "reply_id": "m5906GC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361624.2:c.3G>C",
+    "hgvsp": "ENSP00000354499.2:p.Met1?",
+    "amino_acids": "M/I",
+    "codons": "atG/atC"
+   }
+  },
+  {
+   "label": "MT-CO1-5906G>T",
+   "chrom": "MT",
+   "pos": 5906,
+   "ref": "G",
+   "alt": "T",
+   "transcript": "ENST00000361624.2",
+   "reply_file": "mt-088.json.gz",
+   "reply_id": "m5906GT",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361624.2:c.3G>T",
+    "hgvsp": "ENSP00000354499.2:p.Met1?",
+    "amino_acids": "M/I",
+    "codons": "atG/atT"
+   }
+  },
+  {
+   "label": "MT-ND6-14671C>A",
+   "chrom": "MT",
+   "pos": 14671,
+   "ref": "C",
+   "alt": "A",
+   "transcript": "ENST00000361681.2",
+   "reply_file": "mt-220.json.gz",
+   "reply_id": "m14671CA",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361681.2:c.3G>T",
+    "hgvsp": "ENSP00000354665.2:p.Met1?",
+    "amino_acids": "M/I",
+    "codons": "atG/atT"
+   }
+  },
+  {
+   "label": "MT-ND6-14671C>G",
+   "chrom": "MT",
+   "pos": 14671,
+   "ref": "C",
+   "alt": "G",
+   "transcript": "ENST00000361681.2",
+   "reply_file": "mt-220.json.gz",
+   "reply_id": "m14671CG",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361681.2:c.3G>C",
+    "hgvsp": "ENSP00000354665.2:p.Met1?",
+    "amino_acids": "M/I",
+    "codons": "atG/atC"
+   }
+  },
+  {
+   "label": "MT-ND6-14671C>T",
+   "chrom": "MT",
+   "pos": 14671,
+   "ref": "C",
+   "alt": "T",
+   "transcript": "ENST00000361681.2",
+   "reply_file": "mt-220.json.gz",
+   "reply_id": "m14671CT",
+   "vep": {
+    "consequence_terms": [
+     "synonymous_variant"
+    ],
+    "impact": "LOW",
+    "hgvsc": "ENST00000361681.2:c.3G>A",
+    "hgvsp": "ENSP00000354665.2:p.Met1=",
+    "amino_acids": "M",
+    "codons": "atG/atA"
+   }
+  },
+  {
+   "label": "MT-ND6-14672A>C",
+   "chrom": "MT",
+   "pos": 14672,
+   "ref": "A",
+   "alt": "C",
+   "transcript": "ENST00000361681.2",
+   "reply_file": "mt-220.json.gz",
+   "reply_id": "m14672AC",
+   "vep": {
+    "consequence_terms": [
+     "stop_gained",
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361681.2:c.2T>G",
+    "hgvsp": "ENSP00000354665.2:p.Met1?",
+    "amino_acids": "M/*",
+    "codons": "aTg/aGg"
+   }
+  },
+  {
+   "label": "MT-ND6-14672A>G",
+   "chrom": "MT",
+   "pos": 14672,
+   "ref": "A",
+   "alt": "G",
+   "transcript": "ENST00000361681.2",
+   "reply_file": "mt-220.json.gz",
+   "reply_id": "m14672AG",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361681.2:c.2T>C",
+    "hgvsp": "ENSP00000354665.2:p.Met1?",
+    "amino_acids": "M/T",
+    "codons": "aTg/aCg"
+   }
+  },
+  {
+   "label": "MT-ND6-14672A>T",
+   "chrom": "MT",
+   "pos": 14672,
+   "ref": "A",
+   "alt": "T",
+   "transcript": "ENST00000361681.2",
+   "reply_file": "mt-220.json.gz",
+   "reply_id": "m14672AT",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361681.2:c.2T>A",
+    "hgvsp": "ENSP00000354665.2:p.Met1?",
+    "amino_acids": "M/K",
+    "codons": "aTg/aAg"
+   }
+  },
+  {
+   "label": "MT-ND6-14673T>A",
+   "chrom": "MT",
+   "pos": 14673,
+   "ref": "T",
+   "alt": "A",
+   "transcript": "ENST00000361681.2",
+   "reply_file": "mt-220.json.gz",
+   "reply_id": "m14673TA",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361681.2:c.1A>T",
+    "hgvsp": "ENSP00000354665.2:p.Met1?",
+    "amino_acids": "M/L",
+    "codons": "Atg/Ttg"
+   }
+  },
+  {
+   "label": "MT-ND6-14673T>C",
+   "chrom": "MT",
+   "pos": 14673,
+   "ref": "T",
+   "alt": "C",
+   "transcript": "ENST00000361681.2",
+   "reply_file": "mt-220.json.gz",
+   "reply_id": "m14673TC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361681.2:c.1A>G",
+    "hgvsp": "ENSP00000354665.2:p.Met1?",
+    "amino_acids": "M/V",
+    "codons": "Atg/Gtg"
+   }
+  },
+  {
+   "label": "MT-ND6-14673T>G",
+   "chrom": "MT",
+   "pos": 14673,
+   "ref": "T",
+   "alt": "G",
+   "transcript": "ENST00000361681.2",
+   "reply_file": "mt-220.json.gz",
+   "reply_id": "m14673TG",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361681.2:c.1A>C",
+    "hgvsp": "ENSP00000354665.2:p.Met1?",
+    "amino_acids": "M/L",
+    "codons": "Atg/Ctg"
+   }
+  },
+  {
+   "label": "MT-CO2-7586A>C",
+   "chrom": "MT",
+   "pos": 7586,
+   "ref": "A",
+   "alt": "C",
+   "transcript": "ENST00000361739.1",
+   "reply_file": "mt-113.json.gz",
+   "reply_id": "m7586AC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361739.1:c.1A>C",
+    "hgvsp": "ENSP00000354876.1:p.Met1?",
+    "amino_acids": "M/L",
+    "codons": "Atg/Ctg"
+   }
+  },
+  {
+   "label": "MT-CO2-7586A>G",
+   "chrom": "MT",
+   "pos": 7586,
+   "ref": "A",
+   "alt": "G",
+   "transcript": "ENST00000361739.1",
+   "reply_file": "mt-113.json.gz",
+   "reply_id": "m7586AG",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361739.1:c.1A>G",
+    "hgvsp": "ENSP00000354876.1:p.Met1?",
+    "amino_acids": "M/V",
+    "codons": "Atg/Gtg"
+   }
+  },
+  {
+   "label": "MT-CO2-7586A>T",
+   "chrom": "MT",
+   "pos": 7586,
+   "ref": "A",
+   "alt": "T",
+   "transcript": "ENST00000361739.1",
+   "reply_file": "mt-113.json.gz",
+   "reply_id": "m7586AT",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361739.1:c.1A>T",
+    "hgvsp": "ENSP00000354876.1:p.Met1?",
+    "amino_acids": "M/L",
+    "codons": "Atg/Ttg"
+   }
+  },
+  {
+   "label": "MT-CO2-7587T>A",
+   "chrom": "MT",
+   "pos": 7587,
+   "ref": "T",
+   "alt": "A",
+   "transcript": "ENST00000361739.1",
+   "reply_file": "mt-113.json.gz",
+   "reply_id": "m7587TA",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361739.1:c.2T>A",
+    "hgvsp": "ENSP00000354876.1:p.Met1?",
+    "amino_acids": "M/K",
+    "codons": "aTg/aAg"
+   }
+  },
+  {
+   "label": "MT-CO2-7587T>C",
+   "chrom": "MT",
+   "pos": 7587,
+   "ref": "T",
+   "alt": "C",
+   "transcript": "ENST00000361739.1",
+   "reply_file": "mt-113.json.gz",
+   "reply_id": "m7587TC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361739.1:c.2T>C",
+    "hgvsp": "ENSP00000354876.1:p.Met1?",
+    "amino_acids": "M/T",
+    "codons": "aTg/aCg"
+   }
+  },
+  {
+   "label": "MT-CO2-7587T>G",
+   "chrom": "MT",
+   "pos": 7587,
+   "ref": "T",
+   "alt": "G",
+   "transcript": "ENST00000361739.1",
+   "reply_file": "mt-113.json.gz",
+   "reply_id": "m7587TG",
+   "vep": {
+    "consequence_terms": [
+     "stop_gained",
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361739.1:c.2T>G",
+    "hgvsp": "ENSP00000354876.1:p.Met1?",
+    "amino_acids": "M/*",
+    "codons": "aTg/aGg"
+   }
+  },
+  {
+   "label": "MT-CO2-7588G>A",
+   "chrom": "MT",
+   "pos": 7588,
+   "ref": "G",
+   "alt": "A",
+   "transcript": "ENST00000361739.1",
+   "reply_file": "mt-113.json.gz",
+   "reply_id": "m7588GA",
+   "vep": {
+    "consequence_terms": [
+     "synonymous_variant"
+    ],
+    "impact": "LOW",
+    "hgvsc": "ENST00000361739.1:c.3G>A",
+    "hgvsp": "ENSP00000354876.1:p.Met1=",
+    "amino_acids": "M",
+    "codons": "atG/atA"
+   }
+  },
+  {
+   "label": "MT-CO2-7588G>C",
+   "chrom": "MT",
+   "pos": 7588,
+   "ref": "G",
+   "alt": "C",
+   "transcript": "ENST00000361739.1",
+   "reply_file": "mt-113.json.gz",
+   "reply_id": "m7588GC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361739.1:c.3G>C",
+    "hgvsp": "ENSP00000354876.1:p.Met1?",
+    "amino_acids": "M/I",
+    "codons": "atG/atC"
+   }
+  },
+  {
+   "label": "MT-CO2-7588G>T",
+   "chrom": "MT",
+   "pos": 7588,
+   "ref": "G",
+   "alt": "T",
+   "transcript": "ENST00000361739.1",
+   "reply_file": "mt-113.json.gz",
+   "reply_id": "m7588GT",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361739.1:c.3G>T",
+    "hgvsp": "ENSP00000354876.1:p.Met1?",
+    "amino_acids": "M/I",
+    "codons": "atG/atT"
+   }
+  },
+  {
+   "label": "MT-CYB-14747A>C",
+   "chrom": "MT",
+   "pos": 14747,
+   "ref": "A",
+   "alt": "C",
+   "transcript": "ENST00000361789.2",
+   "reply_file": "mt-221.json.gz",
+   "reply_id": "m14747AC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361789.2:c.1A>C",
+    "hgvsp": "ENSP00000354554.2:p.Met1?",
+    "amino_acids": "M/L",
+    "codons": "Atg/Ctg"
+   }
+  },
+  {
+   "label": "MT-CYB-14747A>G",
+   "chrom": "MT",
+   "pos": 14747,
+   "ref": "A",
+   "alt": "G",
+   "transcript": "ENST00000361789.2",
+   "reply_file": "mt-221.json.gz",
+   "reply_id": "m14747AG",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361789.2:c.1A>G",
+    "hgvsp": "ENSP00000354554.2:p.Met1?",
+    "amino_acids": "M/V",
+    "codons": "Atg/Gtg"
+   }
+  },
+  {
+   "label": "MT-CYB-14747A>T",
+   "chrom": "MT",
+   "pos": 14747,
+   "ref": "A",
+   "alt": "T",
+   "transcript": "ENST00000361789.2",
+   "reply_file": "mt-221.json.gz",
+   "reply_id": "m14747AT",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361789.2:c.1A>T",
+    "hgvsp": "ENSP00000354554.2:p.Met1?",
+    "amino_acids": "M/L",
+    "codons": "Atg/Ttg"
+   }
+  },
+  {
+   "label": "MT-CYB-14748T>A",
+   "chrom": "MT",
+   "pos": 14748,
+   "ref": "T",
+   "alt": "A",
+   "transcript": "ENST00000361789.2",
+   "reply_file": "mt-221.json.gz",
+   "reply_id": "m14748TA",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361789.2:c.2T>A",
+    "hgvsp": "ENSP00000354554.2:p.Met1?",
+    "amino_acids": "M/K",
+    "codons": "aTg/aAg"
+   }
+  },
+  {
+   "label": "MT-CYB-14748T>C",
+   "chrom": "MT",
+   "pos": 14748,
+   "ref": "T",
+   "alt": "C",
+   "transcript": "ENST00000361789.2",
+   "reply_file": "mt-221.json.gz",
+   "reply_id": "m14748TC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361789.2:c.2T>C",
+    "hgvsp": "ENSP00000354554.2:p.Met1?",
+    "amino_acids": "M/T",
+    "codons": "aTg/aCg"
+   }
+  },
+  {
+   "label": "MT-CYB-14748T>G",
+   "chrom": "MT",
+   "pos": 14748,
+   "ref": "T",
+   "alt": "G",
+   "transcript": "ENST00000361789.2",
+   "reply_file": "mt-221.json.gz",
+   "reply_id": "m14748TG",
+   "vep": {
+    "consequence_terms": [
+     "stop_gained",
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361789.2:c.2T>G",
+    "hgvsp": "ENSP00000354554.2:p.Met1?",
+    "amino_acids": "M/*",
+    "codons": "aTg/aGg"
+   }
+  },
+  {
+   "label": "MT-CYB-14749G>A",
+   "chrom": "MT",
+   "pos": 14749,
+   "ref": "G",
+   "alt": "A",
+   "transcript": "ENST00000361789.2",
+   "reply_file": "mt-221.json.gz",
+   "reply_id": "m14749GA",
+   "vep": {
+    "consequence_terms": [
+     "synonymous_variant"
+    ],
+    "impact": "LOW",
+    "hgvsc": "ENST00000361789.2:c.3G>A",
+    "hgvsp": "ENSP00000354554.2:p.Met1=",
+    "amino_acids": "M",
+    "codons": "atG/atA"
+   }
+  },
+  {
+   "label": "MT-CYB-14749G>C",
+   "chrom": "MT",
+   "pos": 14749,
+   "ref": "G",
+   "alt": "C",
+   "transcript": "ENST00000361789.2",
+   "reply_file": "mt-221.json.gz",
+   "reply_id": "m14749GC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361789.2:c.3G>C",
+    "hgvsp": "ENSP00000354554.2:p.Met1?",
+    "amino_acids": "M/I",
+    "codons": "atG/atC"
+   }
+  },
+  {
+   "label": "MT-CYB-14749G>T",
+   "chrom": "MT",
+   "pos": 14749,
+   "ref": "G",
+   "alt": "T",
+   "transcript": "ENST00000361789.2",
+   "reply_file": "mt-221.json.gz",
+   "reply_id": "m14749GT",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361789.2:c.3G>T",
+    "hgvsp": "ENSP00000354554.2:p.Met1?",
+    "amino_acids": "M/I",
+    "codons": "atG/atT"
+   }
+  },
+  {
+   "label": "MT-ATP8-8366A>C",
+   "chrom": "MT",
+   "pos": 8366,
+   "ref": "A",
+   "alt": "C",
+   "transcript": "ENST00000361851.1",
+   "reply_file": "mt-125.json.gz",
+   "reply_id": "m8366AC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361851.1:c.1A>C",
+    "hgvsp": "ENSP00000355265.1:p.Met1?",
+    "amino_acids": "M/L",
+    "codons": "Atg/Ctg"
+   }
+  },
+  {
+   "label": "MT-ATP8-8366A>G",
+   "chrom": "MT",
+   "pos": 8366,
+   "ref": "A",
+   "alt": "G",
+   "transcript": "ENST00000361851.1",
+   "reply_file": "mt-125.json.gz",
+   "reply_id": "m8366AG",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361851.1:c.1A>G",
+    "hgvsp": "ENSP00000355265.1:p.Met1?",
+    "amino_acids": "M/V",
+    "codons": "Atg/Gtg"
+   }
+  },
+  {
+   "label": "MT-ATP8-8366A>T",
+   "chrom": "MT",
+   "pos": 8366,
+   "ref": "A",
+   "alt": "T",
+   "transcript": "ENST00000361851.1",
+   "reply_file": "mt-125.json.gz",
+   "reply_id": "m8366AT",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361851.1:c.1A>T",
+    "hgvsp": "ENSP00000355265.1:p.Met1?",
+    "amino_acids": "M/L",
+    "codons": "Atg/Ttg"
+   }
+  },
+  {
+   "label": "MT-ATP8-8367T>A",
+   "chrom": "MT",
+   "pos": 8367,
+   "ref": "T",
+   "alt": "A",
+   "transcript": "ENST00000361851.1",
+   "reply_file": "mt-125.json.gz",
+   "reply_id": "m8367TA",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361851.1:c.2T>A",
+    "hgvsp": "ENSP00000355265.1:p.Met1?",
+    "amino_acids": "M/K",
+    "codons": "aTg/aAg"
+   }
+  },
+  {
+   "label": "MT-ATP8-8367T>C",
+   "chrom": "MT",
+   "pos": 8367,
+   "ref": "T",
+   "alt": "C",
+   "transcript": "ENST00000361851.1",
+   "reply_file": "mt-125.json.gz",
+   "reply_id": "m8367TC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361851.1:c.2T>C",
+    "hgvsp": "ENSP00000355265.1:p.Met1?",
+    "amino_acids": "M/T",
+    "codons": "aTg/aCg"
+   }
+  },
+  {
+   "label": "MT-ATP8-8367T>G",
+   "chrom": "MT",
+   "pos": 8367,
+   "ref": "T",
+   "alt": "G",
+   "transcript": "ENST00000361851.1",
+   "reply_file": "mt-125.json.gz",
+   "reply_id": "m8367TG",
+   "vep": {
+    "consequence_terms": [
+     "stop_gained",
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361851.1:c.2T>G",
+    "hgvsp": "ENSP00000355265.1:p.Met1?",
+    "amino_acids": "M/*",
+    "codons": "aTg/aGg"
+   }
+  },
+  {
+   "label": "MT-ATP8-8368G>A",
+   "chrom": "MT",
+   "pos": 8368,
+   "ref": "G",
+   "alt": "A",
+   "transcript": "ENST00000361851.1",
+   "reply_file": "mt-125.json.gz",
+   "reply_id": "m8368GA",
+   "vep": {
+    "consequence_terms": [
+     "synonymous_variant"
+    ],
+    "impact": "LOW",
+    "hgvsc": "ENST00000361851.1:c.3G>A",
+    "hgvsp": "ENSP00000355265.1:p.Met1=",
+    "amino_acids": "M",
+    "codons": "atG/atA"
+   }
+  },
+  {
+   "label": "MT-ATP8-8368G>C",
+   "chrom": "MT",
+   "pos": 8368,
+   "ref": "G",
+   "alt": "C",
+   "transcript": "ENST00000361851.1",
+   "reply_file": "mt-125.json.gz",
+   "reply_id": "m8368GC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361851.1:c.3G>C",
+    "hgvsp": "ENSP00000355265.1:p.Met1?",
+    "amino_acids": "M/I",
+    "codons": "atG/atC"
+   }
+  },
+  {
+   "label": "MT-ATP8-8368G>T",
+   "chrom": "MT",
+   "pos": 8368,
+   "ref": "G",
+   "alt": "T",
+   "transcript": "ENST00000361851.1",
+   "reply_file": "mt-125.json.gz",
+   "reply_id": "m8368GT",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361851.1:c.3G>T",
+    "hgvsp": "ENSP00000355265.1:p.Met1?",
+    "amino_acids": "M/I",
+    "codons": "atG/atT"
+   }
+  },
+  {
+   "label": "MT-ATP6-8527A>C",
+   "chrom": "MT",
+   "pos": 8527,
+   "ref": "A",
+   "alt": "C",
+   "transcript": "ENST00000361899.2",
+   "reply_file": "mt-127.json.gz",
+   "reply_id": "m8527AC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361899.2:c.1A>C",
+    "hgvsp": "ENSP00000354632.2:p.Met1?",
+    "amino_acids": "M/L",
+    "codons": "Atg/Ctg"
+   }
+  },
+  {
+   "label": "MT-ATP6-8527A>G",
+   "chrom": "MT",
+   "pos": 8527,
+   "ref": "A",
+   "alt": "G",
+   "transcript": "ENST00000361899.2",
+   "reply_file": "mt-127.json.gz",
+   "reply_id": "m8527AG",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361899.2:c.1A>G",
+    "hgvsp": "ENSP00000354632.2:p.Met1?",
+    "amino_acids": "M/V",
+    "codons": "Atg/Gtg"
+   }
+  },
+  {
+   "label": "MT-ATP6-8527A>T",
+   "chrom": "MT",
+   "pos": 8527,
+   "ref": "A",
+   "alt": "T",
+   "transcript": "ENST00000361899.2",
+   "reply_file": "mt-127.json.gz",
+   "reply_id": "m8527AT",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361899.2:c.1A>T",
+    "hgvsp": "ENSP00000354632.2:p.Met1?",
+    "amino_acids": "M/L",
+    "codons": "Atg/Ttg"
+   }
+  },
+  {
+   "label": "MT-ATP6-8528T>A",
+   "chrom": "MT",
+   "pos": 8528,
+   "ref": "T",
+   "alt": "A",
+   "transcript": "ENST00000361899.2",
+   "reply_file": "mt-127.json.gz",
+   "reply_id": "m8528TA",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361899.2:c.2T>A",
+    "hgvsp": "ENSP00000354632.2:p.Met1?",
+    "amino_acids": "M/K",
+    "codons": "aTg/aAg"
+   }
+  },
+  {
+   "label": "MT-ATP6-8528T>C",
+   "chrom": "MT",
+   "pos": 8528,
+   "ref": "T",
+   "alt": "C",
+   "transcript": "ENST00000361899.2",
+   "reply_file": "mt-127.json.gz",
+   "reply_id": "m8528TC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361899.2:c.2T>C",
+    "hgvsp": "ENSP00000354632.2:p.Met1?",
+    "amino_acids": "M/T",
+    "codons": "aTg/aCg"
+   }
+  },
+  {
+   "label": "MT-ATP6-8528T>G",
+   "chrom": "MT",
+   "pos": 8528,
+   "ref": "T",
+   "alt": "G",
+   "transcript": "ENST00000361899.2",
+   "reply_file": "mt-127.json.gz",
+   "reply_id": "m8528TG",
+   "vep": {
+    "consequence_terms": [
+     "stop_gained",
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361899.2:c.2T>G",
+    "hgvsp": "ENSP00000354632.2:p.Met1?",
+    "amino_acids": "M/*",
+    "codons": "aTg/aGg"
+   }
+  },
+  {
+   "label": "MT-ATP6-8529G>A",
+   "chrom": "MT",
+   "pos": 8529,
+   "ref": "G",
+   "alt": "A",
+   "transcript": "ENST00000361899.2",
+   "reply_file": "mt-127.json.gz",
+   "reply_id": "m8529GA",
+   "vep": {
+    "consequence_terms": [
+     "synonymous_variant"
+    ],
+    "impact": "LOW",
+    "hgvsc": "ENST00000361899.2:c.3G>A",
+    "hgvsp": "ENSP00000354632.2:p.Met1=",
+    "amino_acids": "M",
+    "codons": "atG/atA"
+   }
+  },
+  {
+   "label": "MT-ATP6-8529G>C",
+   "chrom": "MT",
+   "pos": 8529,
+   "ref": "G",
+   "alt": "C",
+   "transcript": "ENST00000361899.2",
+   "reply_file": "mt-127.json.gz",
+   "reply_id": "m8529GC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361899.2:c.3G>C",
+    "hgvsp": "ENSP00000354632.2:p.Met1?",
+    "amino_acids": "M/I",
+    "codons": "atG/atC"
+   }
+  },
+  {
+   "label": "MT-ATP6-8529G>T",
+   "chrom": "MT",
+   "pos": 8529,
+   "ref": "G",
+   "alt": "T",
+   "transcript": "ENST00000361899.2",
+   "reply_file": "mt-127.json.gz",
+   "reply_id": "m8529GT",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000361899.2:c.3G>T",
+    "hgvsp": "ENSP00000354632.2:p.Met1?",
+    "amino_acids": "M/I",
+    "codons": "atG/atT"
+   }
+  },
+  {
+   "label": "MT-CO3-9207A>C",
+   "chrom": "MT",
+   "pos": 9207,
+   "ref": "A",
+   "alt": "C",
+   "transcript": "ENST00000362079.2",
+   "reply_file": "mt-138.json.gz",
+   "reply_id": "m9207AC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000362079.2:c.1A>C",
+    "hgvsp": "ENSP00000354982.2:p.Met1?",
+    "amino_acids": "M/L",
+    "codons": "Atg/Ctg"
+   }
+  },
+  {
+   "label": "MT-CO3-9207A>G",
+   "chrom": "MT",
+   "pos": 9207,
+   "ref": "A",
+   "alt": "G",
+   "transcript": "ENST00000362079.2",
+   "reply_file": "mt-138.json.gz",
+   "reply_id": "m9207AG",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000362079.2:c.1A>G",
+    "hgvsp": "ENSP00000354982.2:p.Met1?",
+    "amino_acids": "M/V",
+    "codons": "Atg/Gtg"
+   }
+  },
+  {
+   "label": "MT-CO3-9207A>T",
+   "chrom": "MT",
+   "pos": 9207,
+   "ref": "A",
+   "alt": "T",
+   "transcript": "ENST00000362079.2",
+   "reply_file": "mt-138.json.gz",
+   "reply_id": "m9207AT",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000362079.2:c.1A>T",
+    "hgvsp": "ENSP00000354982.2:p.Met1?",
+    "amino_acids": "M/L",
+    "codons": "Atg/Ttg"
+   }
+  },
+  {
+   "label": "MT-CO3-9208T>A",
+   "chrom": "MT",
+   "pos": 9208,
+   "ref": "T",
+   "alt": "A",
+   "transcript": "ENST00000362079.2",
+   "reply_file": "mt-138.json.gz",
+   "reply_id": "m9208TA",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000362079.2:c.2T>A",
+    "hgvsp": "ENSP00000354982.2:p.Met1?",
+    "amino_acids": "M/K",
+    "codons": "aTg/aAg"
+   }
+  },
+  {
+   "label": "MT-CO3-9208T>C",
+   "chrom": "MT",
+   "pos": 9208,
+   "ref": "T",
+   "alt": "C",
+   "transcript": "ENST00000362079.2",
+   "reply_file": "mt-138.json.gz",
+   "reply_id": "m9208TC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000362079.2:c.2T>C",
+    "hgvsp": "ENSP00000354982.2:p.Met1?",
+    "amino_acids": "M/T",
+    "codons": "aTg/aCg"
+   }
+  },
+  {
+   "label": "MT-CO3-9208T>G",
+   "chrom": "MT",
+   "pos": 9208,
+   "ref": "T",
+   "alt": "G",
+   "transcript": "ENST00000362079.2",
+   "reply_file": "mt-138.json.gz",
+   "reply_id": "m9208TG",
+   "vep": {
+    "consequence_terms": [
+     "stop_gained",
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000362079.2:c.2T>G",
+    "hgvsp": "ENSP00000354982.2:p.Met1?",
+    "amino_acids": "M/*",
+    "codons": "aTg/aGg"
+   }
+  },
+  {
+   "label": "MT-CO3-9209G>A",
+   "chrom": "MT",
+   "pos": 9209,
+   "ref": "G",
+   "alt": "A",
+   "transcript": "ENST00000362079.2",
+   "reply_file": "mt-138.json.gz",
+   "reply_id": "m9209GA",
+   "vep": {
+    "consequence_terms": [
+     "synonymous_variant"
+    ],
+    "impact": "LOW",
+    "hgvsc": "ENST00000362079.2:c.3G>A",
+    "hgvsp": "ENSP00000354982.2:p.Met1=",
+    "amino_acids": "M",
+    "codons": "atG/atA"
+   }
+  },
+  {
+   "label": "MT-CO3-9209G>C",
+   "chrom": "MT",
+   "pos": 9209,
+   "ref": "G",
+   "alt": "C",
+   "transcript": "ENST00000362079.2",
+   "reply_file": "mt-138.json.gz",
+   "reply_id": "m9209GC",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000362079.2:c.3G>C",
+    "hgvsp": "ENSP00000354982.2:p.Met1?",
+    "amino_acids": "M/I",
+    "codons": "atG/atC"
+   }
+  },
+  {
+   "label": "MT-CO3-9209G>T",
+   "chrom": "MT",
+   "pos": 9209,
+   "ref": "G",
+   "alt": "T",
+   "transcript": "ENST00000362079.2",
+   "reply_file": "mt-138.json.gz",
+   "reply_id": "m9209GT",
+   "vep": {
+    "consequence_terms": [
+     "start_lost"
+    ],
+    "impact": "HIGH",
+    "hgvsc": "ENST00000362079.2:c.3G>T",
+    "hgvsp": "ENSP00000354982.2:p.Met1?",
+    "amino_acids": "M/I",
+    "codons": "atG/atT"
+   }
+  }
+ ]
+}

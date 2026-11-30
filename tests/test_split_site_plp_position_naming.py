@@ -1,6 +1,6 @@
 """A withheld split site is named by ClinVar's P/LP row at its position for a carried ALT.
 
-SUP's ruling for 2.7.1: named when high-value, or when ClinVar holds a
+The ruling for 2.7.1: named when high-value, or when ClinVar holds a
 Pathogenic or Likely pathogenic row at the position for an ALT the person's
 records carry, whatever rsIDs the records name. A P/LP row for an ALT the
 records do not carry does not count.

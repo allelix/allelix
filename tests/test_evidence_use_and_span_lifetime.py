@@ -14,7 +14,15 @@ import sqlite3
 import pytest
 from click.testing import CliRunner
 from test_allele_evidence_provider import _own_only
-from test_outside_review_rc1_b import BUILDS, POS_A, RSA, RSB, _chip, _clinvar, _config
+from test_chip_identity_and_di_probe_naming import (
+    BUILDS,
+    POS_A,
+    RSA,
+    RSB,
+    _chip,
+    _clinvar,
+    _config,
+)
 
 from allelix.annotators.clinvar import ClinVarAnnotator, clinvar_db_filename
 from allelix.annotators.gnomad import GnomadAnnotator

@@ -57,12 +57,15 @@ class TestSpanningDeletion:
         rsids = {v.rsid for v in VcfParser().parse(_vcf(tmp_path, _STAR_ROWS))}
         assert "rs900750002" not in rsids
 
-    def test_call_with_a_star_haplotype_is_dropped(self, tmp_path: Path) -> None:
-        """Same as a call on <NON_REF>: no Variant shape says "one allele,
-        other haplotype deleted", so nothing is claimed."""
-        rsids = {v.rsid for v in VcfParser().parse(_vcf(tmp_path, _STAR_ROWS))}
-        assert "rs900750001" not in rsids
-        assert "rs900750004" not in rsids
+    def test_call_with_a_star_haplotype_keeps_only_a_real_alt(self, tmp_path: Path) -> None:
+        """1/2 on G,*: the real G is kept as a half call, the deleted haplotype
+        unknown. 0/2 on T,*: REF beside a deletion names no ALT, so nothing is
+        claimed."""
+        by_rsid = {v.rsid: v for v in VcfParser().parse(_vcf(tmp_path, _STAR_ROWS))}
+        v = by_rsid["rs900750001"]
+        assert (v.allele1, v.allele2) == ("G", "-")
+        assert v.is_half_call
+        assert "rs900750004" not in by_rsid
 
     def test_uncalled_star_in_alt_list_is_harmless(self, tmp_path: Path) -> None:
         by_rsid = {v.rsid: v for v in VcfParser().parse(_vcf(tmp_path, _STAR_ROWS))}
@@ -455,7 +458,8 @@ class TestSpanningDeletionReporting:
         # both. All three are counted and listed (ADR-0047).
         assert parser.quality_stats.spanning_deletion_calls == 3
         assert (
-            "3 call(s) with a spanning deletion (*) were not assessed; the JSON report "
+            "3 call(s) with a spanning deletion (*): the star allele is not assessed; a "
+            "passing real ALT paired with it is assessed as a half call. The JSON report "
             "lists their positions." in vcf_quality_lines(parser.quality_stats)
         )
 

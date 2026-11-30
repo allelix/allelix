@@ -7,10 +7,10 @@ record (a 0/0 duplicate, or a 0/0 deletion whose REF covers the site) beside a
 call carrying REF gave no call of its own, so it borrows nothing
 (docs/formats.md, Annotated VCF; ADR-0036, ADR-0059, ADR-0062).
 
-The ``test_f1_*`` tests and the ``test_r1_lone_*`` control are reviewer A's
-(outside review of 2.6.0 RC4, finding F1), with the fixture builders they use
-from A's ``rc4_fixtures.py`` inlined, unchanged but for line wrapping. The
-``.``-ALT case is reviewer B's B-02. Synthetic data only.
+The two borrowing tests and the lone hom-ref control are kept as first
+written, with the fixture builders they use inlined, unchanged but for line
+wrapping. A further case writes the duplicate's ALT as ``.``. Synthetic data
+only.
 """
 
 from __future__ import annotations
@@ -149,7 +149,7 @@ GRCH37_CHR1 = "##contig=<ID=1,length=249250621>\n"
 F5 = "rs900006025"
 
 
-# ── F1 (P1): an explicit hom-ref record borrows another call's ALLELIX_CLINVAR_REF ──
+# ── An explicit hom-ref record must not borrow another call's ALLELIX_CLINVAR_REF ──
 
 
 def _f5_like_data(data: Path) -> None:
@@ -176,7 +176,7 @@ HOM_REF = f"1\t5000\t{F5}\tT\tC\t.\tPASS\t.\tGT\t0/0"
 
 @pytest.mark.parametrize("het_gt", ["0/1", "0/."])
 @pytest.mark.parametrize("hom_ref_first", [True, False])
-def test_f1_hom_ref_duplicate_does_not_borrow_the_het_calls_ref_finding(
+def test_hom_ref_duplicate_does_not_borrow_the_het_calls_ref_finding(
     tmp_path, het_gt, hom_ref_first
 ):
     """The analysis reads the site from the het call (one CT/half-call finding);
@@ -197,7 +197,7 @@ def test_f1_hom_ref_duplicate_does_not_borrow_the_het_calls_ref_finding(
     assert _ref_slot(by_gt["0/0"]) is None, by_gt["0/0"]
 
 
-def test_f1_overlapping_hom_ref_deletion_record_does_not_borrow_the_snv_finding(tmp_path):
+def test_overlapping_hom_ref_deletion_record_does_not_borrow_the_snv_finding(tmp_path):
     """A 0/0 deletion-site record whose REF covers the site is not the record the
     het SNV finding came from."""
     _f5_like_data(tmp_path / "data")
@@ -213,8 +213,8 @@ def test_f1_overlapping_hom_ref_deletion_record_does_not_borrow_the_snv_finding(
     assert _ref_slot(deletion) is None, deletion
 
 
-def test_r1_lone_hom_ref_record_keeps_its_reference_finding(tmp_path):
-    """Control for F1 (passes on RC4): a 0/0 record the analysis used is stamped (ADR-0059)."""
+def test_lone_hom_ref_record_keeps_its_reference_finding(tmp_path):
+    """Control, passing before the fix too: a 0/0 record the analysis used is stamped."""
     _f5_like_data(tmp_path / "data")
     vcf = write_vcf(tmp_path / "in.vcf", [HOM_REF], GRCH37_CHR1)
     r = analyze_cli(tmp_path / "data", vcf, tmp_path / "out")
@@ -224,8 +224,8 @@ def test_r1_lone_hom_ref_record_keeps_its_reference_finding(tmp_path):
     assert _ref_slot(r["vcf"][0]) == f"clinvar_pathogenic|{F5}|TEST"
 
 
-def test_b02_hom_ref_duplicate_with_dot_alt_borrows_nothing(tmp_path):
-    """Reviewer B's B-02 case: the 0/0 duplicate writes ALT as ".", not C."""
+def test_hom_ref_duplicate_with_dot_alt_borrows_nothing(tmp_path):
+    """The 0/0 duplicate writes ALT as ".", not C."""
     _f5_like_data(tmp_path / "data")
     rows = [
         f"1\t5000\t{F5}\tT\tC\t.\tPASS\t.\tGT\t0/1",

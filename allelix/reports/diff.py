@@ -48,7 +48,7 @@ if TYPE_CHECKING:
 
     from allelix.models import Annotation
 
-_SUPPORTED_SCHEMA_VERSIONS = {str(version) for version in range(1, 16)}
+_SUPPORTED_SCHEMA_VERSIONS = {str(version) for version in range(1, 17)}
 
 # magnitude comparison tolerance. Magnitudes are scored on a
 # 0-10 scale; representation noise from JSON round-tripping (e.g. 7.5
@@ -75,6 +75,8 @@ class ChangedAnnotation:
     # The finding is still there but below the report's display floor, so it
     # is not in the annotation list (2.5.2).
     below_display_floor: bool = False
+    # The baseline's gene effect (``consequence``), where it differs (2.8).
+    previous_consequence: dict | None = None
 
 
 @dataclass
@@ -85,6 +87,19 @@ class DiffResult:
     removed: list[dict] = field(default_factory=list)
     changed: list[ChangedAnnotation] = field(default_factory=list)
     previous_generated_at: str = ""
+    # Paired findings whose gene effects were not compared: one report has
+    # none for them (2.8).
+    consequence_uncompared: int = 0
+
+    @property
+    def notes(self) -> list[str]:
+        """Plain notes on what the diff did not compare."""
+        if not self.consequence_uncompared:
+            return []
+        return [
+            f"Gene effects not compared for {self.consequence_uncompared} findings: "
+            "one report has none."
+        ]
 
     @property
     def has_changes(self) -> bool:
@@ -341,6 +356,7 @@ def compute_diff(
         removed.extend(previous_left[len(current_left) :])
 
     changed: list[ChangedAnnotation] = []
+    uncompared = 0
     for c, p in pairs:
         prev_mag = p.get("magnitude")
         significance_changed = c.significance != p.get("significance")
@@ -356,13 +372,27 @@ def compute_diff(
         magnitude_changed = prev_mag is not None and not math.isclose(
             c.magnitude, prev_mag, abs_tol=_MAGNITUDE_TOLERANCE
         )
-        if significance_changed or magnitude_changed or genotype_changed or description_changed:
+        # The gene effect (terms and HGVSp) is compared only where both
+        # reports have one: a report without (an earlier schema, or no
+        # transcript caches) leaves it uncompared, not changed.
+        now, before = _effect(c.consequence), _effect(p.get("consequence"))
+        consequence_changed = now is not None and before is not None and now != before
+        if (now is None) != (before is None):
+            uncompared += 1
+        if (
+            significance_changed
+            or magnitude_changed
+            or genotype_changed
+            or description_changed
+            or consequence_changed
+        ):
             changed.append(
                 ChangedAnnotation(
                     current=c,
                     previous_significance=p.get("significance", ""),
                     previous_magnitude=prev_mag,
                     previous_genotype_match=p.get("genotype_match"),
+                    previous_consequence=p.get("consequence") if consequence_changed else None,
                     below_display_floor=(
                         id(c) in below_floor if below_floor is not None else id(c) not in shown
                     ),
@@ -379,6 +409,7 @@ def compute_diff(
         removed=removed,
         changed=changed,
         previous_generated_at=previous_generated_at,
+        consequence_uncompared=uncompared,
     )
 
 
@@ -464,6 +495,14 @@ def summarize_diff(diff: DiffResult) -> str:
     return f"Changes: {summary}."
 
 
+def _effect(consequence: object) -> tuple[tuple[str, ...], object] | None:
+    """A gene effect's compared fields: its terms and its HGVSp; None for none."""
+    if not isinstance(consequence, dict):
+        return None
+    terms = consequence.get("terms")
+    return (tuple(terms) if isinstance(terms, list) else (), consequence.get("hgvsp"))
+
+
 def diff_annotation_to_dict(a: ChangedAnnotation) -> dict:
     """Serialize a ChangedAnnotation for JSON output."""
     d = annotation_to_public_dict(a.current)
@@ -471,4 +510,6 @@ def diff_annotation_to_dict(a: ChangedAnnotation) -> dict:
     d["previous_magnitude"] = a.previous_magnitude
     d["previous_genotype_match"] = a.previous_genotype_match
     d["below_display_floor"] = a.below_display_floor
+    if a.previous_consequence is not None:
+        d["previous_consequence"] = a.previous_consequence
     return d

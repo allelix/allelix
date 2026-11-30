@@ -122,7 +122,7 @@ def test_variant_data_holds_no_lt_and_round_trips_the_text(tmp_path, field, payl
 
 
 # ---------------------------------------------------------------------------
-# Through the CLI (outside reviewer A's case): a ClinVar condition
+# Through the CLI: a ClinVar condition
 # "Foo <!--<script> bar" left one script element, no footer and no panel.
 # ---------------------------------------------------------------------------
 

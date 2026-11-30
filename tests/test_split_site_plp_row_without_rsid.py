@@ -1,4 +1,4 @@
-"""A withheld split site named by a ClinVar P/LP row that has no rsID says why (A-11).
+"""A withheld split site named by a ClinVar P/LP row that has no rsID says why.
 
 The P/LP row is evidence: with no rsID of its own it is named by its locus,
 and its gene stays in the evidence, never as the records' own gene. Records

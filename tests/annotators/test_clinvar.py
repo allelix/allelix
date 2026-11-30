@@ -221,7 +221,9 @@ class TestTsvSetupWiring:
         with a ``normal_allele`` column). 2.5.1's build-time integrity
         checks change nothing stored, so they keep iv:9. 2.7 bumps iv:9 -> iv:10:
         every placement of a VariationID on a build is kept, including both
-        X and Y placements of a pseudo-autosomal variant. Every cache-content
+        X and Y placements of a pseudo-autosomal variant. 2.8 bumps
+        iv:10 -> iv:11: every row stores ClinVar's aggregate review status
+        beside its own (an iv:10 cache lacks the column). Every cache-content
         change requires an interpreter-version bump; runtime changes do not.
 
         Pin the current value here so a future content-altering
@@ -230,7 +232,7 @@ class TestTsvSetupWiring:
         whatever number is in the constant."""
         from allelix.databases._versions import CLINVAR_INTERPRETER_VERSION
 
-        assert CLINVAR_INTERPRETER_VERSION == 10
+        assert CLINVAR_INTERPRETER_VERSION == 11
 
     @pytest.mark.parametrize("stale_iv", ["iv:2", "iv:3", "iv:4", "iv:5", "iv:6", "iv:7", "iv:8"])
     def test_stale_cache_is_not_ready(self, tmp_path: Path, stale_iv: str):

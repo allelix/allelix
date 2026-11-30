@@ -1,0 +1,47 @@
+[
+  {
+    "chrom": "11",
+    "pos": 5225597,
+    "ref": "CTTAGTG",
+    "alt": "C",
+    "transcript": "ENST00000335295.4",
+    "expected": {
+      "consequence_terms": [
+        "stop_lost",
+        "inframe_deletion"
+      ],
+      "hgvsc": "ENST00000335295.4:c.439_444del",
+      "hgvsp": "ENSP00000333994.3:p.His147_Ter148delextTer19"
+    }
+  },
+  {
+    "chrom": "7",
+    "pos": 117667102,
+    "ref": "GCTTTAG",
+    "alt": "G",
+    "transcript": "ENST00000003084.11",
+    "expected": {
+      "consequence_terms": [
+        "stop_lost",
+        "inframe_deletion"
+      ],
+      "hgvsc": "ENST00000003084.11:c.4438_4443del",
+      "hgvsp": "ENSP00000003084.6:p.Leu1480_Ter1481delextTer2"
+    }
+  },
+  {
+    "chrom": "7",
+    "pos": 117667103,
+    "ref": "CTTT",
+    "alt": "C",
+    "transcript": "ENST00000003084.11",
+    "expected": {
+      "consequence_terms": [
+        "stop_lost",
+        "inframe_deletion"
+      ],
+      "hgvsc": "ENST00000003084.11:c.4439_4441del",
+      "hgvsp": "ENSP00000003084.6:p.Leu1480_Ter1481delinsGln"
+    }
+  }
+]

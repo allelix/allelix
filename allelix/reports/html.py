@@ -52,7 +52,12 @@ from allelix.reports._pipeline import (
     rollup_gwas_duplicates,
 )
 from allelix.reports._sources import SKIPPED
-from allelix.reports.association_text import effect_words, strand_abstention_lines
+from allelix.reports.association_text import (
+    direction_conflict_line,
+    effect_words,
+    forward_conflict_line,
+    strand_abstention_lines,
+)
 from allelix.reports.build_text import INCONCLUSIVE, MISMATCH, build_notices, short_source
 from allelix.reports.clinvar_text import (
     common_allele_line,
@@ -813,6 +818,16 @@ def _strand_banner(abstentions: dict[str, dict[str, int]]) -> str:
     return f'<div class="notice"><strong>Strand.</strong><ul>{items}</ul></div>'
 
 
+def _gwas_banner(direction_conflict: int, abstentions: dict[str, dict[str, int]]) -> str:
+    """GWAS Catalog rows left out: the release's direction vote, and this run's guard (2.8)."""
+    candidates = (direction_conflict_line(direction_conflict), forward_conflict_line(abstentions))
+    lines = [line for line in candidates if line]
+    if not lines:
+        return ""
+    text = " ".join(_escape(line) for line in lines)
+    return f'<div class="notice"><strong>GWAS Catalog.</strong> {text}</div>'
+
+
 # The top of the HTML report: a short disclaimer and the warnings that change
 # what a reader should do stay visible; the other notices, unchanged, sit in a
 # collapsed "Technical details" section. JSON and terminal output keep them all.
@@ -1008,13 +1023,17 @@ _REVIEW_STATUS_STARS: dict[str, int] = {
 }
 
 
+def _status_key(status: str | None) -> str:
+    """A review status in the lower-case spaced form ``_REVIEW_STATUS_STARS`` uses."""
+    return " ".join((status or "").replace("_", " ").lower().split())
+
+
 def _review_stars(status: str | None) -> str:
     """Render a ClinVar review status as filled/empty stars.
 
     A status ClinVar does not define gives no stars, never a guess.
     """
-    key = " ".join((status or "").replace("_", " ").lower().split())
-    star_count = _REVIEW_STATUS_STARS.get(key)
+    star_count = _REVIEW_STATUS_STARS.get(_status_key(status))
     if star_count is None:
         return ""
     return "★" * star_count + "☆" * (4 - star_count)
@@ -1120,11 +1139,21 @@ def _build_variant_data(sorted_groups: list[list[Annotation]]) -> str:
             a: dict = {"source": ann.source, "magnitude": ann.magnitude}
             if ann.significance:
                 a["significance"] = ann.significance
+            if ann.aggregate_review_status:
+                a["reviewStatus"] = ann.aggregate_review_status
+                # The panel's Review Status row: the stars of ClinVar's
+                # review of the variant as a whole, or its text itself for a
+                # status ClinVar does not define. Never guessed from the
+                # submissions or the submission's own tier.
+                a["reviewStars"] = (
+                    _review_stars(ann.aggregate_review_status) or ann.aggregate_review_status
+                )
             if ann.review_status:
-                a["reviewStatus"] = ann.review_status
-                # The panel's Review Status row: stars, or the status text
-                # itself for a status ClinVar does not define.
-                a["reviewStars"] = _review_stars(ann.review_status) or ann.review_status
+                # The submission's own review status, shown beside the stars
+                # only where it says something they do not.
+                a["submissionReviewStatus"] = ann.review_status
+                if _status_key(ann.review_status) != _status_key(ann.aggregate_review_status):
+                    a["submissionReviewDiffers"] = True
             # Label and value pairs for the detail panel: ClinVar's own
             # classification and the split (ADR-0045), a GWAS row's effect;
             # always present, as the panel script reads it.
@@ -1430,8 +1459,13 @@ document.addEventListener("DOMContentLoaded", function() {
         h += fieldRow("Magnitude", a.magnitude.toFixed(1));
         if (a.significance)
           h += fieldRow("Significance", a.significance);
+        // The aggregate's stars and its own words; a status ClinVar does
+        // not define is its own text, shown once with no stars.
         if (a.reviewStars)
-          h += fieldRow("Review Status", a.reviewStars);
+          h += fieldRow("Review Status", a.reviewStars === a.reviewStatus
+            ? a.reviewStars : a.reviewStars + " " + a.reviewStatus);
+        if (a.submissionReviewDiffers)
+          h += fieldRow("Submission Review", a.submissionReviewStatus);
         for (var ci = 0; ci < a.clinvar.length; ci++)
           h += fieldRow(a.clinvar[ci][0], a.clinvar[ci][1]);
         if (a.condition) h += fieldRow("Condition", a.condition);
@@ -1676,6 +1710,7 @@ def render_html(
         )
         diff_banner = (
             f'<div class="notice"><strong>Diff: </strong>{_escape(summarize_diff(diff))}'
+            + "".join(f"<p>{_escape(note)}</p>" for note in diff.notes)
             + (f'<ul class="diff-changed">{changed_items}</ul>' if changed_items else "")
             + "</div>"
         )
@@ -1798,6 +1833,7 @@ def render_html(
             result.clinvar_scored_down_variants,
         ),
         _strand_banner(result.strand_abstentions),
+        _gwas_banner(result.gwas_direction_conflict, result.strand_abstentions),
     ]
     summary_line = _details_summary(
         unchecked=input_left_unchecked(

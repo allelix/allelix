@@ -70,7 +70,7 @@ as failed, with or without `--force`.
 
 ## Amendment 2.6.0 (2026-10-30): header case, both fields, like-for-like comparison
 
-Supervisor ruling, 2026-10-30. This replaces "Type-prefixed signal values"
+Decided 2026-10-30. This replaces "Type-prefixed signal values"
 above for HTTP signals.
 
 - **Header case.** HTTP header names are case-insensitive (RFC 9110).

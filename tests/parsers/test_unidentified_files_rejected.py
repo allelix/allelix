@@ -4,7 +4,7 @@
 
 Each shape here is a vendor's column layout with no header that names the
 vendor: a 23andMe-style table under a converter's or a person's own comment
-lines, or a bare column line. Allelix does not read them (owner decision,
+lines, or a bare column line. Allelix does not read them (since
 2026-10-17): it cannot tell which strand such a file is on, and reading one
 on the other strand gives wrong ClinVar results. Every shape must get "doesn't
 recognise the format" with no traceback and no report, with LF, CRLF and

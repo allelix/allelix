@@ -144,7 +144,7 @@ def test_rsid_without_identity_evidence_is_judged_by_its_own_clinvar_rows(tmp_pa
     # Only rsB is in the identity table, but ClinVar's own G>A row of rsA is
     # evidence of rsA's alleles there: CC is counted and gets none of
     # rsB's rows. Before 2.6.1 this case was not judged and got rsB's
-    # Pathogenic finding (R1-01).
+    # Pathogenic finding.
     rows = [(RSB, "1", POS, "G", "C", POS, "G", "C", 1)]
     data = _data(tmp_path, identity_rows=rows)
     report, output = _analyze(tmp_path, data, _chip(tmp_path, "CC", build=build), build)
@@ -164,4 +164,4 @@ def test_vcf_record_keeps_its_own_ref_and_alt(tmp_path, build):
 
 
 def test_schema_records_the_new_count():
-    assert SCHEMA_VERSION == "15"
+    assert SCHEMA_VERSION == "16"

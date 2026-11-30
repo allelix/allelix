@@ -673,6 +673,9 @@ def _rich_report(tmp_path: Path) -> str:
         am_class="ambiguous",
         cadd_phred=0.1,
         review_status="criteria_provided,_single_submitter",
+        # 2.8: the stars come from the aggregate review status; a different
+        # one here gives the panel every review key its script reads.
+        aggregate_review_status="criteria_provided,_multiple_submitters,_no_conflicts",
         references=["clinvar:allele/100001"],
     )
     out = tmp_path / "report.html"
