@@ -2,11 +2,11 @@
 
 This directory holds the design decisions that shape Allelix.
 
-Each ADR captures one decision: the context that forced it, what we chose, and the consequences. An ADR's decision is not rewritten. A later change is a new ADR, or a dated amendment note in the old one; the index says which.
+Each ADR captures one decision: the context that forced it, what we chose, and the consequences. An ADR's decision is not rewritten. A later change is a new ADR that supersedes the old one; the index says which.
 
 ## Index
 
-- [ADR-0001: Record architecture decisions](0001-record-architecture-decisions.md): amended in 2.6.0: released ADRs are append-only, enforced by a test against a lock of their released lines
+- [ADR-0001: Record architecture decisions](0001-record-architecture-decisions.md) — 2026-10-30 hash-lock and amendment-stacking amendment superseded in part by ADR-0072
 - [ADR-0002: Plugin-based parsers and annotators](0002-plugin-based-parsers-and-annotators.md): amended in 2.6.0: the rsID-list reader is tested by `tests/test_iyg_*_contract.py`, not `tests/parsers/`
 - [ADR-0003: Source-attributed annotations (regulatory posture)](0003-source-attributed-annotations.md)
 - [ADR-0004: Offline-first with runtime data downloads](0004-offline-first-with-runtime-data-downloads.md): amended in 2.6.0: the update step uses the network and runs in `db update` and, unless `--no-update`, in `analyze` before annotation (ADR-0012, ADR-0048)
@@ -77,6 +77,7 @@ Each ADR captures one decision: the context that forced it, what we chose, and t
 - [ADR-0069: rsID and genotype lists are placed on GRCh38 from the rsID identity table](0069-rsid-genotype-lists-placed-from-the-identity-table.md): a strictly detected two-column file (an rsID and a call, no positions) is placed on GRCh38 row by row, by the one strand reading that fits the site (ADR-0066), with no file-strand inference; unplaced rows are counted by reason, keep a null locus and still reach the rsID-keyed sources; the identity table is required, and commands other than the analysis commands stop on the file.
 - [ADR-0070: A chip D/I call is interpreted by no source](0070-chip-di-calls-are-not-interpreted.md): SNPedia and GWAS rows without a risk allele skip a `D` or `I` call; it is only counted and named among the unchecked D/I calls; amended in 2.6.1: SNPedia reads 23andMe's own `i`-probe page for a D/I call in a file the 23andMe parser read; amended in 2.6.2: the console and HTML name a D/I call only at a high-value rsID and count the rest, and the warning's count is the calls JSON lists
 - [ADR-0071: Derived key sidecars beside a cache](0071-derived-cache-sidecars.md): `allelix db update` may write `<cache>.keys` beside a cache, holding a fixed answer or a complete key set read from it, stamped against the cache's version row, size and mtime; analysis commands never write one, and a missing, stale or unreadable sidecar means the SQL path, so output is the same either way
+- [ADR-0072: Retire ADR hash-locking and amendment stacking](0072-retire-adr-hash-locking.md): retires the SHA-256 ADR lock and amendment-stacking rule from ADR-0001; evolving decisions get a concise new ADR and supersede the earlier one cleanly
 
 ## Writing a new ADR
 

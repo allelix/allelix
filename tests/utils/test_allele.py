@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from allelix.utils.allele import complement, flip_genotype, is_strand_ambiguous, resolve_strand
 
 
@@ -405,3 +407,66 @@ class TestDeriveAltFromDiploid:
 
         assert derive_alt_from_diploid("ATG", "ATG", "A") == "A"
         assert derive_alt_from_diploid("ATG", "A", "ATG") == "A"
+
+
+class TestBaseAtRefOffset:
+    """base_at_ref_offset aligns padded alleles suffix-first (matching trim_allele_pair)."""
+
+    @pytest.mark.parametrize(
+        ("allele", "ref", "offset", "expected"),
+        [
+            # Equal-length alleles (REF, padded SNV, MNV)
+            ("CGT", "CGT", 0, "C"),
+            ("TGT", "CGT", 0, "T"),
+            ("CGG", "CAG", 1, "G"),
+            ("gt", "ca", 0, "G"),
+            ("gt", "ca", 1, "T"),
+            # Deletions: anchor and unchanged padding stay; deleted span is None
+            ("C", "CGT", 0, "C"),
+            ("C", "CGT", 1, None),
+            ("C", "CGT", 2, None),
+            ("CA", "CAG", 1, "A"),
+            ("CA", "CAG", 2, None),
+            ("CT", "CAT", 0, "C"),
+            ("CT", "CAT", 1, None),
+            ("CT", "CAT", 2, "T"),
+            # Homopolymer deletion AAA>AA trims suffix-first to AA>A (VCF left-alignment):
+            # offset 0 is anchor 'A', offset 1 is deleted (None), offset 2 is right-padding 'A'
+            ("AA", "AAA", 0, "A"),
+            ("AA", "AAA", 1, None),
+            ("AA", "AAA", 2, "A"),
+            # Left- and right-padded deletion TCAG>TCG (deletes offset 2)
+            ("TCG", "TCAG", 0, "T"),
+            ("TCG", "TCAG", 1, "C"),
+            ("TCG", "TCAG", 2, None),
+            ("TCG", "TCAG", 3, "G"),
+            # Insertions keep anchor and padding bases
+            ("AC", "A", 0, "A"),
+            ("CAA", "CA", 0, "C"),
+            ("CAA", "CA", 1, "A"),
+            ("CGAT", "CAT", 0, "C"),
+            ("CGAT", "CAT", 1, "A"),
+            ("CGAT", "CAT", 2, "T"),
+            ("AAA", "AA", 0, "A"),
+            ("AAA", "AA", 1, "A"),
+            # Complex delins / non-anchored indels
+            ("T", "CA", 0, None),
+            ("T", "CA", 1, None),
+            ("ATG", "CG", 0, None),
+            ("ATG", "CG", 1, "G"),
+            ("TA", "A", 0, None),
+            # Non-base / symbolic / spanning deletion / invalid offsets
+            ("*", "A", 0, None),
+            ("*", "CGT", 0, None),
+            ("-", "CGT", 0, None),
+            ("<DEL>", "CGT", 0, None),
+            ("<NON_REF>", "A", 0, None),
+            ("", "A", 0, None),
+            ("A", "A", -1, None),
+            ("A", "A", 1, None),
+        ],
+    )
+    def test_base_at_ref_offset(self, allele, ref, offset, expected):
+        from allelix.utils.allele import base_at_ref_offset
+
+        assert base_at_ref_offset(allele, ref, offset) == expected

@@ -48,8 +48,8 @@ def _refuse_explicit(ctx: click.Context, param: click.Parameter, value: object) 
         option = param.opts[0]
         raise click.UsageError(
             f"{option} never applies to pharmacogenomics: its report shows only ClinPGx "
-            "findings, so no GWAS Catalog or SNPedia finding can reach it. Leave the "
-            "option out, or use analyze for those sources.",
+            "findings, so ClinVar, GWAS Catalog, and SNPedia options cannot change it. "
+            "Leave the option out, or use analyze for those sources.",
             ctx,
         )
     return value
@@ -176,7 +176,7 @@ def methylation(
 @_OUTPUT_OPT
 @_REPORT_FORMAT_OPT
 @_BUILD_OPT
-@_INCLUDE_BENIGN_OPT
+@_not_for_pharma("--include-benign", False)
 @_not_for_pharma("--gwas-min-magnitude", 9.0)
 @_not_for_pharma("--snpedia-min-magnitude", 2.0)
 @_not_for_pharma("--include-gwas", False)
@@ -213,7 +213,7 @@ def pharmacogenomics(
 ) -> None:
     """Pharmacogenomics-focused report (annotations from ClinPGx-style sources).
 
-    The GWAS Catalog and SNPedia options of analyze and methylation are
+    ClinVar, GWAS Catalog, and SNPedia options of analyze and methylation are
     refused here: the report keeps ClinPGx findings only, so they never
     change it.
     """

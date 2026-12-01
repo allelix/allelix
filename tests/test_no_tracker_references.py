@@ -19,9 +19,7 @@ supervisor, or a lettered decision number), which review round found it (a revie
 from outside, a lettered reviewer, a release-candidate number, an addendum), a
 finding code (a reviewer letter or round and two digits) or a development route
 name. A gene symbol such as ``F5`` is not a label. The ``LABEL`` pattern and
-its matcher cases below give each form. Released ADR lines
-(``tests/data/adr_released.json``) are not read for tracker numbers; they are
-read for these labels, which a lock refresh rewords. No tracked test file and no
+its matcher cases below give each form. No tracked test file and no
 test function is named after such a label either.
 """
 
@@ -29,7 +27,6 @@ from __future__ import annotations
 
 import ast
 import io
-import json
 import re
 import subprocess
 import tokenize
@@ -131,24 +128,16 @@ def _python_text(text: str) -> list[tuple[int, str]]:
     return lines
 
 
-def _released_adr_lines() -> dict[str, int]:
-    lock = json.loads((ROOT / "tests/data/adr_released.json").read_text(encoding="utf-8"))
-    return {f"docs/adr/{name}": entry["lines"] for name, entry in lock["files"].items()}
-
-
 def _published_prose(
     root: Path = ROOT,
     files: list[Path] | None = None,
-    released: dict[str, int] | None = None,
 ) -> list[tuple[str, int, str]]:
     """Comments and docstrings under allelix/ and tests/, docs/ text and TOML comments, numbered.
 
-    ``files`` and ``released`` default to the repository's tracked files and
-    its ADR lock; a test passes its own. A TOML file gives only its comments:
-    its keys and string values (dependency pins among them) are not prose.
+    ``files`` defaults to the repository's tracked files; a test passes its
+    own. A TOML file gives only its comments: its keys and string values
+    (dependency pins among them) are not prose.
     """
-    if released is None:
-        released = _released_adr_lines()
     out = []
     for path in _tracked_files() if files is None else files:
         name = path.relative_to(root).as_posix()
@@ -157,8 +146,7 @@ def _published_prose(
             out += [(name, number, line) for number, line in _python_text(text)]
         elif name.startswith("docs/") and path.suffix in {".md", ".rst", ".txt"}:
             lines = path.read_text(encoding="utf-8").splitlines()
-            start = released.get(name, 0)
-            out += [(name, number, line) for number, line in enumerate(lines, 1) if number > start]
+            out += [(name, number, line) for number, line in enumerate(lines, 1)]
         elif path.suffix == ".toml":
             text = path.read_text(encoding="utf-8")
             out += [(name, number, line) for number, line in _toml_comments(text)]
@@ -240,13 +228,9 @@ def _wrapped_hits(prose: list[tuple[str, int, str]]) -> list[tuple[str, int, str
 def _prose_hits(
     root: Path = ROOT,
     files: list[Path] | None = None,
-    released: dict[str, int] | None = None,
 ) -> list[str]:
-    """Every bare tracker number and label in the published prose, as ``name:line: match``.
-
-    Bare numbers are not read in released ADR lines; labels are read there too.
-    """
-    prose = _published_prose(root, files, released)
+    """Every bare tracker number and label in the published prose, as ``name:line: match``."""
+    prose = _published_prose(root, files)
     hits = [
         f"{name}:{number}: {m.group()}"
         for name, number, line in prose
@@ -255,7 +239,7 @@ def _prose_hits(
     hits += [f"{name}:{number}: {match}" for name, number, match in _wrapped_hits(prose)]
     hits += [
         f"{name}:{number}: {m.group()}"
-        for name, number, line in _published_prose(root, files, {})
+        for name, number, line in prose
         for m in LABEL.finditer(line)
     ]
     return hits
@@ -331,48 +315,6 @@ def test_only_comments_and_docstrings_are_python_prose() -> None:
     assert sorted(found) == [(1, "(" + "643"), (4, "(" + "645"), (5, "issue " + "650")]
 
 
-def test_released_adr_lines_are_not_read(tmp_path: Path) -> None:
-    adr = tmp_path / "docs" / "adr"
-    adr.mkdir(parents=True)
-    amended = adr / "0001-amended.md"
-    amended.write_text(
-        "released one\nreleased two\nreleased three\nappended four\nappended five\n"
-    )
-    locked = adr / "0002-locked.md"
-    locked.write_text("released one\nreleased two\n")
-    released = {"docs/adr/0001-amended.md": 3, "docs/adr/0002-locked.md": 2}
-    read = _published_prose(tmp_path, [amended, locked], released)
-    assert read == [
-        ("docs/adr/0001-amended.md", 4, "appended four"),
-        ("docs/adr/0001-amended.md", 5, "appended five"),
-    ], "exactly the appended lines are read; a fully locked ADR gives no prose"
-
-
-def test_the_repository_lock_is_honoured() -> None:
-    released = _released_adr_lines()
-    safety = "docs/adr/0056-input-output-file-safety.md"
-    assert released[safety] >= 29, "the released permission-bits line is locked"
-    assert not [n for name, n, _ in _published_prose() if name == safety and n <= released[safety]]
-
-
-def test_a_label_in_a_locked_adr_prefix_is_reported_and_a_bare_number_is_not(
-    tmp_path: Path,
-) -> None:
-    adr = tmp_path / "docs" / "adr"
-    adr.mkdir(parents=True)
-    path = adr / "0001-locked.md"
-    path.write_text(
-        "## Amendment 2.7.0 RC2 (2026-11-10): released\n"
-        "kept as read (" + "643).\n"
-        "appended (" + "645).\n"
-    )
-    hits = _prose_hits(tmp_path, [path], {"docs/adr/0001-locked.md": 2})
-    assert hits == [
-        "docs/adr/0001-locked.md:3: (" + "645",
-        "docs/adr/0001-locked.md:1: RC2",
-    ], "the locked bare number is exempt; the locked label and the appended number are not"
-
-
 def test_toml_comments_are_prose_and_its_strings_are_not(tmp_path: Path) -> None:
     path = tmp_path / "pyproject.toml"
     path.write_text(
@@ -385,7 +327,7 @@ def test_toml_comments_are_prose_and_its_strings_are_not(tmp_path: Path) -> None
         (1, " The outside review, committed unchanged."),
         (2, " kept as reviewer B wrote it"),
     ]
-    assert _prose_hits(tmp_path, [path], {}) == [
+    assert _prose_hits(tmp_path, [path]) == [
         "pyproject.toml:1: outside review",
         "pyproject.toml:2: reviewer B",
     ]
@@ -419,7 +361,7 @@ def test_a_label_after_a_closing_quote_run_is_read_and_one_inside_is_not(tmp_pat
     path.write_text(
         'notes = """text"""" # RC2\nmore = """text \\""" # RC3 still inside\nrest"""\n'
     )
-    assert _prose_hits(tmp_path, [path], {}) == ["pyproject.toml:1: RC2"]
+    assert _prose_hits(tmp_path, [path]) == ["pyproject.toml:1: RC2"]
 
 
 def test_no_bare_tracker_number_or_label_in_published_prose() -> None:

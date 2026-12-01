@@ -169,28 +169,52 @@ def test_a_reference_half_call_reads_as_0_0_when_its_rsid_is_placed_here_and_els
 @pytest.mark.parametrize("build", BUILDS)
 @pytest.mark.parametrize("elsewhere_alt", ["A", "T"])
 @pytest.mark.parametrize("gt", ["0/1", "1/1"])
-def test_a_one_alt_record_whose_rsid_is_placed_at_its_locus_is_kept_and_its_drop_counted_once(
-    tmp_path, gt, elsewhere_alt, build
+@pytest.mark.parametrize("with_foreign_gnomad", [False, True])
+def test_a_one_alt_record_whose_rsid_is_placed_at_its_locus_keeps_its_name_and_clinvar(
+    tmp_path, gt, elsewhere_alt, build, with_foreign_gnomad
 ):
-    # a placement at the call's locus, on another allele, means the rsID is not foreign there: a
-    # placement elsewhere beside it never withholds the call
+    # A placement at the call's locus on another allele (not on another ALT of the site)
+    # means the rsID is not foreign there: an additional placement elsewhere neither drops
+    # the written name nor lets a foreign gnomAD rsID withhold the call's ClinVar finding.
+    foreign_id = "rs99000999"
+    identity = [(R1, "1", P38, "G", "A"), (R1, "1", ELSEWHERE, "G", elsewhere_alt)]
+    gnomad = []
+    if with_foreign_gnomad:
+        identity.append((foreign_id, "1", ELSEWHERE + 50, "G", "T"))
+        gnomad.append(("1", P38, "G", "T", foreign_id))
     data = caches(
         tmp_path / "data",
         clinvar=[("", "1", P38, "G", "T")],
-        identity=[(R1, "1", P38, "G", "A"), (R1, "1", ELSEWHERE, "G", elsewhere_alt)],
+        identity=identity,
+        gnomad=gnomad,
     )
-    report = analyze(
-        data,
-        vcf(tmp_path / "in.vcf", [("1", P38, R1, "G", "T", gt)], build),
-        tmp_path / "o.json",
+    src = vcf(tmp_path / "in.vcf", [("1", P38, R1, "G", "T", gt)], build)
+    report = analyze(data, src, tmp_path / "o.json", build)
+    assert clinvar_alts(report, build=build) == ["T"]
+    assert [a["rsid"] for a in report["annotations"] if a["source"] == "clinvar"] == [R1]
+    assert count(report, "identity_locus_conflict") == 0, report["report_warnings"]
+    assert answered(data, src, [R1], build)[R1] is True
+
+
+@pytest.mark.parametrize("build", BUILDS)
+def test_a_written_name_on_a_sibling_alt_at_same_site_warns_accurately(tmp_path, build):
+    # When a written rsID IS placed on a sibling ALT at the same site, it is dropped for the
+    # other ALT with the warning naming another ALT at the same position.
+    data = caches(
+        tmp_path / "data",
+        clinvar=[("", "1", P38, "G", "T")],
+        identity=[(R1, "1", P38, "G", "A")],
+    )
+    src = vcf(
+        tmp_path / "in.vcf",
+        [("1", P38, ".", "G", "A", "0/0"), ("1", P38, R1, "G", "T", "0/1")],
         build,
     )
-    # the call is kept and T's finding reported; R1 is dropped for T and counted once, in the
-    # wording for a name the table places on another ALT or allele at the same position
+    report = analyze(data, src, tmp_path / "o.json", build)
     assert clinvar_alts(report, build=build) == ["T"]
     assert count(report, "identity_locus_conflict") == 1, report["report_warnings"]
     (w,) = [w for w in report["report_warnings"] if w["code"] == "identity_locus_conflict"]
-    assert "on another ALT or allele at the same position" in w["message"], w["message"]
+    assert "on another ALT at the same position" in w["message"], w["message"]
     assert "so no source annotated" not in w["message"], w["message"]
 
 

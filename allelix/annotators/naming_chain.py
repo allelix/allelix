@@ -8,9 +8,10 @@ every genotype and FILTER. Its inputs are an ALT's facts (``AltFacts``) and
 the identity table's placements of the rsIDs involved.
 
 0. Rejection, per candidate and ALT: an rsID is rejected for an ALT when the
-   identity table places it (on this build) on another locus, or on another
-   ALT of the site, and not on this ALT. An rsID the table does not place is
-   not rejected. A rejected written or listed rsID names nothing for that
+   identity table places it (on this build) only at other loci (at no
+   placement this locus), or on another ALT of the site, and not on this ALT.
+   An rsID the table does not place, or places here on an allele no record of
+   the site carries, is not rejected. A rejected written or listed rsID names nothing for that
    ALT, ClinVar's own row for it included. A ClinVar row's own rsID that the
    file did not write keeps naming its ALT only where the table places it on
    another ALT of the site; placed at another locus, it names nothing
@@ -93,18 +94,18 @@ def rsid_order(rsid: str) -> tuple[int, int, str]:
 def placed_elsewhere(
     places: frozenset[Allele] | None, allele: Allele, site_alleles: set[Allele]
 ) -> bool:
-    """Step 0: an rsID placed on another locus or another ALT of the site, and not on this ALT.
+    """Step 0: an rsID placed only at other loci or on another ALT of the site, not on this ALT.
 
     Only a single-base change against single-base placements is judged (an
-    indel's identity is unavailable, ADR-0061). A placement only on another
-    allele at this locus, one no record of the site has, rejects nothing; nor
-    does an rsID the table does not place.
+    indel's identity is unavailable, ADR-0061). An rsID placed at this locus on
+    another allele not present on the site (with or without an extra placement
+    at another locus) rejects nothing; nor does an rsID the table does not place.
     """
     if len(allele[2]) != 1 or len(allele[3]) != 1:
         return False
     if not places or allele in places:
         return False
-    return any(p[:2] != allele[:2] or p in site_alleles for p in places)
+    return _foreign_to(places, allele) or any(p in site_alleles for p in places)
 
 
 def _foreign_to(places: frozenset[Allele] | None, allele: Allele) -> bool:

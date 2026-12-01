@@ -11,7 +11,7 @@ jobs:
   # stops the upload.
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 65
     permissions:
       contents: read
       actions: read
@@ -44,7 +44,7 @@ jobs:
           echo "Tag '$TAG' is commit $COMMIT, package version $VERSION."
 
       # The CI workflow's run for the tag push of this exact commit, waited for
-      # while it is queued or running (CI's own timeout is 25 minutes). Every job
+      # while it is queued or running (CI's own timeout is 50 minutes). Every job
       # of its latest attempt must have succeeded, the tag guard and both test
       # legs among them.
       - name: CI passed on the tagged commit
@@ -52,7 +52,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          deadline=$(( $(date +%s) + 1800 ))
+          deadline=$(( $(date +%s) + 3300 ))
           while :; do
             runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&per_page=100")"
             run="$(jq -c --arg sha "$GITHUB_SHA" --arg tag "$TAG" '

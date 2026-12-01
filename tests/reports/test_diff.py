@@ -677,3 +677,40 @@ class TestDiffDoesNotDependOnOrder:
         assert _summary(forward) == _summary(backward)
         assert forward.new == [] and forward.removed == []
         assert len(forward.changed) == 2
+
+
+class TestBaselineInputValidation:
+    """Malformed `input` / `input.file` baseline shapes fail cleanly with ValueError."""
+
+    @pytest.mark.parametrize("bad_input", [[], "file.vcf", 42, True])
+    def test_non_object_input_rejected(self, tmp_path: Path, bad_input: object) -> None:
+        baseline = tmp_path / "bad_input.json"
+        baseline.write_text(
+            json.dumps({"schema_version": "16", "annotations": [], "input": bad_input}),
+            encoding="utf-8",
+        )
+        with pytest.raises(ValueError, match="'input' must be an object"):
+            load_previous_report(baseline)
+
+    @pytest.mark.parametrize("bad_file", [[], {}, 42, True])
+    def test_non_string_input_file_rejected(self, tmp_path: Path, bad_file: object) -> None:
+        baseline = tmp_path / "bad_file.json"
+        baseline.write_text(
+            json.dumps({"schema_version": "16", "annotations": [], "input": {"file": bad_file}}),
+            encoding="utf-8",
+        )
+        with pytest.raises(ValueError, match=r"'input\.file' must be a string"):
+            load_previous_report(baseline)
+
+    @pytest.mark.parametrize(
+        "valid_input",
+        [None, {}, {"file": None}, {"file": "sample.vcf", "build": "GRCh38"}],
+    )
+    def test_valid_or_absent_input_accepted(self, tmp_path: Path, valid_input: object) -> None:
+        payload: dict[str, object] = {"schema_version": "16", "annotations": []}
+        if valid_input is not None:
+            payload["input"] = valid_input
+        baseline = tmp_path / "ok.json"
+        baseline.write_text(json.dumps(payload), encoding="utf-8")
+        loaded = load_previous_report(baseline)
+        assert loaded["schema_version"] == "16"

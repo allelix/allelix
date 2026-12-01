@@ -2107,7 +2107,7 @@ def _identity_conflict_warning(
     A call whose name the identity table places at another locus reaches no source. An ALT of a
     joined or merged call whose own name it places at another locus is withheld alone; the
     call's other ALT keeps its findings. A written name dropped because the table places it on
-    another ALT or allele at the call's position leaves the call, and its findings, without it.
+    another ALT at the call's position leaves the call, and its findings, without it.
     """
     if not withheld and not dropped and not partial:
         return None
@@ -2126,7 +2126,7 @@ def _identity_conflict_warning(
     if dropped:
         parts.append(
             f"{dropped} written rsID(s) were dropped because the rsID identity table places "
-            f"them on another ALT or allele at the same position on {build}; their calls were "
+            f"them on another ALT at the same position on {build}; their calls were "
             "still annotated, without the rsID."
         )
     parts.append("A stale rsID, or coordinates converted from another build, usually causes this.")
@@ -2900,10 +2900,14 @@ def run_analysis(
         track_seeds = needs_late_seeds(decision)
         mt_skipped = 0
         # Coords for rsIDs the pipeline resolved on the fly (real-world VCFs from
-        # variant callers emit ID=.). Lets the enrichment phase fall
-        # back to position-keyed gnomAD / AlphaMissense lookups for resolved
-        # rsIDs that don't appear in those caches' rsid index.
-        resolved_coords: dict[str, tuple[str, int, str, str]] = {}
+        # variant callers emit ID=.). Only needed to populate
+        # ``VcfWriteInputs.recovered_rsids`` for the annotated-VCF writer
+        # (enrichment uses ``_enrichment_keys`` per ADR-0040); omitting it on
+        # HTML/JSON runs avoids retaining millions of resolved entries in memory
+        # on 30x WGS inputs.
+        resolved_coords: dict[str, tuple[str, int, str, str]] | None = (
+            {} if collect_vcf_write_inputs else None
+        )
         # annotation dict keyed by (chrom, pos, ref, alt) for the
         # annotated-VCF writer. Populated per batch inside ``_flush`` when
         # ``collect_vcf_write_inputs`` is True. Values are references to the
@@ -3505,6 +3509,7 @@ def run_analysis(
             # (which reaches into the annotator registry for attribution).
             from allelix.reports.vcf import VcfWriteInputs as _VcfWriteInputs
 
+            assert resolved_coords is not None
             vcf_recovered_rsids = {
                 (chrom, pos, ref, alt): rsid
                 for rsid, (chrom, pos, ref, alt) in resolved_coords.items()

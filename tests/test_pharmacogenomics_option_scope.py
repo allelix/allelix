@@ -7,7 +7,7 @@ from click.testing import CliRunner
 
 from allelix.cli import _helpers, main
 
-FLAGS = [("--include-gwas",), ("--gwas-all",), ("--exclude-snpedia",)]
+FLAGS = [("--include-benign",), ("--include-gwas",), ("--gwas-all",), ("--exclude-snpedia",)]
 VALUES = [
     (name, value)
     for name, default in (("--gwas-min-magnitude", "9"), ("--snpedia-min-magnitude", "2"))
@@ -54,7 +54,7 @@ def test_pharma_refuses_explicit_options_even_when_the_value_equals_the_default(
         (),
         ("--no-update",),
         ("--min-magnitude", "0"),
-        ("--include-benign", "--no-gnomad", "--show-unchecked"),
+        ("--no-gnomad", "--show-unchecked"),
     ],
 )
 def test_pharma_implicit_defaults_and_unrelated_options_still_run(dispatch, options):
@@ -78,7 +78,9 @@ def test_other_report_commands_keep_the_released_option_interface(dispatch, comm
     assert len(calls) == 1
     name = option[0].split("=")[0]
     passed = calls[0]
-    if name == "--gwas-all":
+    if name == "--include-benign":
+        assert passed["include_benign"] is True
+    elif name == "--gwas-all":
         assert passed["gwas_all"] is True
     elif name == "--exclude-snpedia":
         assert "snpedia" in passed["exclude_sources"]

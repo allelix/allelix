@@ -2,6 +2,47 @@
 
 All notable changes are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.8.1] - 2026-12-01
+
+### Changed
+- Non-VCF analysis runs (`analyze`, `methylation`, `pharmacogenomics` without
+  `--format vcf` / `--vcf-out`) no longer retain resolved-coordinate dictionaries
+  across batches in memory, substantially lowering peak RAM on whole-genome
+  VCF/gVCF inputs while keeping annotated-VCF rsID recovery unchanged.
+
+### Fixed
+- GWAS Catalog matching now projects padded VCF calls (merged multi-allelic
+  SNV+indel records and joined `bcftools`/`vt` split sites, phased or unphased)
+  to each carried haplotype's base at the rsID's SNP position using suffix-first
+  left-aligned trimming (`base_at_ref_offset`). SNV and reference-base risk
+  alleles at padded sites are no longer silently missed, deleted positions and
+  spanning deletions (`*`) never falsely match, rare third-allele pruning
+  preserves carried padded alleles, and findings retain their trimmed SNP locus
+  for dosage counting, enrichment, and `--vcf-out` stamping.
+- An rsID placed by the identity table at the call's own locus on another
+  allele not on the site (and also at another locus) is no longer rejected by
+  `placed_elsewhere`: the call keeps its written rsID, a foreign gnomAD-listed
+  rsID at that site no longer escalates the call into a whole-call
+  `identity_locus_conflict` that withholds ClinVar findings, and the dropped
+  written-name warning now accurately names another ALT at the same position.
+- Same-length substitutions spanning a selenocysteine (`TGA`) codon or a
+  non-ATG `initial_met` start codon away from the stop no longer trigger
+  `unchanged_protein_over_stop`, preserving VEP 116's `stop_gained` and
+  `start_lost` (`HIGH` impact) instead of downgrading them to
+  `stop_retained_variant` / `synonymous_variant` (`LOW`).
+- `--diff` baseline loading (`load_previous_report`) now validates that `input`
+  is a JSON object and `input.file` is a string when present, failing cleanly
+  with a baseline validation error instead of a traceback.
+- HTML report `.notice-warn` banners and `.card .value` summary cards now apply
+  `overflow-wrap: anywhere` so long cache paths and unbroken vendor/sample
+  labels do not overflow narrow (320 px / 375 px) viewports.
+- Standalone and split-site half-call notes now name only the active
+  single-allele sources (ClinVar, GWAS Catalog) that actually ran, instead of
+  citing disabled sources.
+- `allelix pharmacogenomics` now refuses `--include-benign` with a usage error
+  (exit 2) and excludes it from typo suggestions, matching the other ClinVar,
+  GWAS Catalog, and SNPedia options that cannot change its ClinPGx-only report.
+
 ## [2.8.0] - 2026-11-30
 
 ### Added

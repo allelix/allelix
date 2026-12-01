@@ -8,6 +8,7 @@ import contextlib
 import shutil
 import sqlite3
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -1236,3 +1237,477 @@ class TestBatchAnnotateParity:
             assert per_variant == batched
         finally:
             annotator.close()
+
+
+class TestPaddedVcfGwas:
+    """GWAS risk-allele matching on padded multi-allelic and split-site VCF calls."""
+
+    _P38 = 11_796_321
+    _SHIFT: ClassVar[dict[str, int]] = {"GRCh37": -100, "GRCh38": 0}
+    _SPLIT: ClassVar[dict[str, tuple[tuple[str, str], tuple[str, str]]]] = {
+        "1/2": (("1/0", "0/1"), ("1/.", "./1")),
+        "2/1": (("0/1", "1/0"), ("./1", "1/.")),
+        "1|2": (("1|0", "0|1"), ("1|.", ".|1")),
+        "2|1": (("0|1", "1|0"), (".|1", "1|.")),
+    }
+
+    @classmethod
+    def _build_caches(
+        cls,
+        data_dir: Path,
+        *,
+        identity_rows: list[tuple[str, str, int, str, str]],
+        gwas_rows: list[tuple[str, str | None]],
+        gnomad_rows: list[tuple[str, int, str, str, float, str]] = (),
+    ) -> Path:
+        from allelix.annotators.gwas import _CATEGORIZER_VERSION
+        from allelix.databases.gnomad_loader import GNOMAD_SCHEMA_VERSION
+        from allelix.databases.rsid_identity_loader import (
+            RSID_IDENTITY_DB_FILENAME,
+            write_identity_db,
+        )
+        from allelix.databases.schema import GNOMAD_SCHEMA, GWAS_SCHEMA
+
+        data_dir.mkdir(parents=True, exist_ok=True)
+        write_identity_db(
+            [
+                (rsid, chrom, pos38 - 100, ref, alt, pos38, ref, alt, 0)
+                for rsid, chrom, pos38, ref, alt in identity_rows
+            ],
+            data_dir / RSID_IDENTITY_DB_FILENAME,
+            version="test",
+            source_url="test://identity",
+            downloaded_at="2026-01-01",
+        )
+        gwas_db = data_dir / "gwas.sqlite"
+        with contextlib.closing(sqlite3.connect(gwas_db)) as conn:
+            conn.executescript(GWAS_SCHEMA)
+            for idx, (rsid, risk) in enumerate(gwas_rows, start=1):
+                conn.execute(
+                    "INSERT INTO gwas_associations "
+                    "(rsid, risk_allele, trait, p_value, or_beta, ci_text, gene, "
+                    "study_accession, pubmed_id, trait_category, mapped_trait_uri) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        rsid,
+                        risk,
+                        f"Synthetic trait {idx}",
+                        1e-12,
+                        1.4,
+                        "[1.2-1.6]",
+                        "SYNTH",
+                        f"GCST00000{idx}",
+                        "12345678",
+                        "disease",
+                        f"http://example.org/trait/{idx}",
+                    ),
+                )
+            conn.execute(
+                "INSERT INTO database_versions "
+                "(name, source_url, version, downloaded_at, record_count, local_version_tag) "
+                "VALUES ('gwas', 'test://gwas', '2026-01-01', '2026-01-01', ?, ?)",
+                (len(gwas_rows), f"cv:{_CATEGORIZER_VERSION}"),
+            )
+            conn.commit()
+        if gnomad_rows:
+            gnomad_db = data_dir / "gnomad.sqlite"
+            with contextlib.closing(sqlite3.connect(gnomad_db)) as conn:
+                conn.executescript(GNOMAD_SCHEMA)
+                for chrom, pos38, ref, alt, af, rsid in gnomad_rows:
+                    conn.execute(
+                        "INSERT INTO gnomad_frequencies "
+                        "(chrom, pos, ref, alt, af, af_popmax, rsid) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (chrom, pos38, ref, alt, af, af, rsid),
+                    )
+                conn.execute(
+                    "INSERT INTO database_versions "
+                    "(name, source_url, version, downloaded_at, record_count, local_version_tag) "
+                    "VALUES ('gnomad', 'test://gnomad', '4.1', '2026-01-01', ?, ?)",
+                    (len(gnomad_rows), f"sv:{GNOMAD_SCHEMA_VERSION}"),
+                )
+                conn.commit()
+        return data_dir
+
+    @classmethod
+    def _write_vcf(
+        cls,
+        path: Path,
+        form: str,
+        build: str,
+        ref: str,
+        alts: tuple[str, ...],
+        gt: str,
+        *,
+        record_id: str = ".",
+    ) -> Path:
+        pos = cls._P38 + cls._SHIFT[build]
+        contig_len = 249_250_621 if build == "GRCh37" else 248_956_422
+        lines = [
+            "##fileformat=VCFv4.2",
+            f"##contig=<ID=1,length={contig_len},assembly={build}>",
+            '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">',
+            '##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="Genotype Quality">',
+            "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tSAMPLE",
+        ]
+        if form == "merged":
+            lines.append(
+                f"1\t{pos}\t{record_id}\t{ref}\t{','.join(alts)}\t60\tPASS\t.\tGT:GQ\t{gt}:60"
+            )
+        else:
+            split_gts = cls._SPLIT[gt][0 if form == "bcftools" else 1]
+            for alt, sub_gt in zip(alts, split_gts, strict=True):
+                lines.append(
+                    f"1\t{pos}\t{record_id}\t{ref}\t{alt}\t60\tPASS\t.\tGT:GQ\t{sub_gt}:60"
+                )
+        path.write_text("\n".join(lines) + "\n")
+        return path
+
+    @classmethod
+    def _run(
+        cls,
+        data_dir: Path,
+        vcf_path: Path,
+        build: str,
+        *,
+        with_gnomad: bool = False,
+        collect_vcf: bool = False,
+    ):
+        from allelix.annotators.gnomad import GnomadAnnotator
+        from allelix.annotators.rare_alleles import RareThirdAlleles
+        from allelix.annotators.rsid_identity import RsidIdentityAnnotator
+        from allelix.parsers.vcf import VcfParser
+        from allelix.reports._pipeline import run_analysis
+
+        identity = RsidIdentityAnnotator(data_dir)
+        gnomad = GnomadAnnotator(data_dir) if with_gnomad else None
+        gwas = GWASCatalogAnnotator(
+            data_dir,
+            filter_traits=False,
+            forward_site_provider=identity.forward_sites,
+            rare_allele_provider=(
+                RareThirdAlleles(identity, gnomad) if gnomad is not None else None
+            ),
+        )
+        try:
+            return run_analysis(
+                vcf_path,
+                VcfParser(),
+                [gwas],
+                build_override=build,
+                identity=identity,
+                gnomad=gnomad,
+                collect_vcf_write_inputs=collect_vcf,
+            )
+        finally:
+            gwas.close()
+            identity.close()
+            if gnomad is not None:
+                gnomad.close()
+
+    @pytest.mark.parametrize("build", ("GRCh37", "GRCh38"))
+    @pytest.mark.parametrize("form", ("merged", "bcftools", "vt"))
+    @pytest.mark.parametrize(
+        ("ref", "alts", "gt", "id_offset", "id_ref", "id_alt", "risk", "expected_alt", "dosage"),
+        [
+            # SNV ALT beside deletion sibling
+            ("CGT", ("TGT", "C"), "1/2", 0, "C", "T", "T", "T", 1),
+            # Complement-strand GWAS risk allele (A -> T) carried by padded SNV
+            ("CGT", ("TGT", "C"), "1/2", 0, "C", "T", "A", "T", 1),
+            # REF risk allele at POS+1 carried by sibling deletion at POS+2
+            ("CAG", ("CGG", "CA"), "1/2", 1, "A", "G", "A", "A", 1),
+            # SNV beside insertion after anchor: insertion keeps anchor REF base
+            ("A", ("C", "AC"), "1/2", 0, "A", "C", "A", "A", 1),
+            # SNV at POS+1 inside padded record
+            ("CA", ("CG", "CAA"), "1/2", 1, "A", "G", "G", "G", 1),
+            # Homopolymer deletion AAA>AA trims suffix-first to AA>A; offset 2 keeps REF 'A'
+            ("AAA", ("AAG", "AA"), "1/2", 2, "A", "G", "A", "A", 1),
+            # Risk allele carried on both haplotypes (dosage = 2)
+            ("CA", ("CAA", "CAT"), "1/2", 1, "A", "G", "A", "A", 2),
+            # SNV beside deletion removing the SNP at POS+1 (dosage = 1)
+            ("CA", ("CG", "C"), "1/2", 1, "A", "G", "G", "G", 1),
+            # Phased genotypes match unphased
+            ("CGT", ("TGT", "C"), "1|2", 0, "C", "T", "T", "T", 1),
+            ("CAG", ("CGG", "CA"), "2|1", 1, "A", "G", "A", "A", 1),
+        ],
+        ids=[
+            "snv_beside_deletion",
+            "complement_risk_carried",
+            "ref_risk_padded_pos_plus_one",
+            "snv_beside_insertion_ref_risk",
+            "snv_at_pos_plus_one",
+            "homopolymer_right_pad_ref_risk",
+            "homozygous_ref_risk_two_insertions",
+            "snv_beside_deleting_sibling",
+            "phased_1_2",
+            "phased_2_1_pos_plus_one",
+        ],
+    )
+    def test_padded_call_matches_carried_risk_allele(
+        self,
+        tmp_path: Path,
+        build: str,
+        form: str,
+        ref: str,
+        alts: tuple[str, ...],
+        gt: str,
+        id_offset: int,
+        id_ref: str,
+        id_alt: str,
+        risk: str,
+        expected_alt: str,
+        dosage: int,
+    ) -> None:
+        data = self._build_caches(
+            tmp_path / "data",
+            identity_rows=[("rs7000001", "1", self._P38 + id_offset, id_ref, id_alt)],
+            gwas_rows=[("rs7000001", risk)],
+        )
+        # When neither ALT is the SNV (two insertions at POS+1), name the record explicitly
+        # so the rsID reaches GWAS.
+        record_id = "rs7000001" if alts == ("CAA", "CAT") else "."
+        vcf = self._write_vcf(
+            tmp_path / f"{form}.vcf", form, build, ref, alts, gt, record_id=record_id
+        )
+        result = self._run(data, vcf, build)
+        found = [a for a in result.annotations if a.source == "gwas" and a.rsid == "rs7000001"]
+        assert len(found) == 1
+        ann = found[0]
+        assert ann.alt == expected_alt
+        assert ann.locus == ("1", self._P38 + self._SHIFT[build] + id_offset)
+        assert ann.locus_ref == id_ref
+        assert ann.carried_alleles.count(expected_alt) == dosage
+
+    @pytest.mark.parametrize("build", ("GRCh37", "GRCh38"))
+    @pytest.mark.parametrize("form", ("merged", "bcftools", "vt"))
+    @pytest.mark.parametrize(
+        ("ref", "alts", "gt", "identity_specs", "risk"),
+        [
+            # Other ALT at tri-allelic site not carried
+            ("CGT", ("TGT", "C"), "1/2", [(0, "C", "T"), (0, "C", "G")], "G"),
+            # Complement risk allele (A -> T) when call carries A/C, not T
+            ("C", ("A", "CTT"), "1/2", [(0, "C", "T")], "A"),
+            # Deletion removes SNP at POS+1; REF 'A' is not carried
+            ("CA", ("C", "CT"), "1/2", [(1, "A", "G")], "A"),
+            # Homopolymer deletion AAA>AA removes offset 1 (left-aligned AA>A)
+            ("AAA", ("AGA", "AA"), "1/2", [(1, "A", "G")], "A"),
+        ],
+        ids=[
+            "uncarried_alt",
+            "complement_not_carried",
+            "deletion_removes_snp",
+            "homopolymer_deletion_removes_offset_1",
+        ],
+    )
+    def test_padded_call_rejects_uncarried_or_deleted_risk_allele(
+        self,
+        tmp_path: Path,
+        build: str,
+        form: str,
+        ref: str,
+        alts: tuple[str, ...],
+        gt: str,
+        identity_specs: list[tuple[int, str, str]],
+        risk: str,
+    ) -> None:
+        data = self._build_caches(
+            tmp_path / "data",
+            identity_rows=[
+                ("rs7000001", "1", self._P38 + off, r, a) for off, r, a in identity_specs
+            ],
+            gwas_rows=[("rs7000001", risk)],
+        )
+        vcf = self._write_vcf(tmp_path / f"{form}.vcf", form, build, ref, alts, gt)
+        result = self._run(data, vcf, build)
+        found = [a for a in result.annotations if a.source == "gwas" and a.rsid == "rs7000001"]
+        assert found == []
+
+    @pytest.mark.parametrize("build", ("GRCh37", "GRCh38"))
+    @pytest.mark.parametrize("form", ("merged", "bcftools", "vt"))
+    def test_palindromic_padded_call_still_abstains_counted(
+        self, tmp_path: Path, build: str, form: str
+    ) -> None:
+        data = self._build_caches(
+            tmp_path / "data",
+            identity_rows=[("rs7000001", "1", self._P38, "C", "G")],
+            gwas_rows=[("rs7000001", "G")],
+        )
+        vcf = self._write_vcf(tmp_path / f"{form}.vcf", form, build, "CGT", ("GGT", "C"), "1/2")
+        result = self._run(data, vcf, build)
+        assert [a for a in result.annotations if a.source == "gwas"] == []
+        assert result.strand_abstentions["gwas"]["palindromic"] >= 1
+
+    def test_rare_third_allele_not_pruned_when_carried_in_padded_form(
+        self, tmp_path: Path
+    ) -> None:
+        """At a {C, A, T} site where T is gnomAD-rare, carrying padded TGT keeps T."""
+        data = self._build_caches(
+            tmp_path / "data",
+            identity_rows=[
+                ("rs7000001", "1", self._P38, "C", "A"),
+                ("rs7000001", "1", self._P38, "C", "T"),
+            ],
+            gwas_rows=[("rs7000001", "T")],
+            gnomad_rows=[
+                ("1", self._P38, "C", "A", 0.25, "rs7000001"),
+                ("1", self._P38, "C", "T", 0.0001, "rs7000001"),
+            ],
+        )
+        vcf = self._write_vcf(tmp_path / "m.vcf", "merged", "GRCh38", "CGT", ("TGT", "C"), "1/2")
+        result = self._run(data, vcf, "GRCh38", with_gnomad=True)
+        # Because T is carried, T must NOT be pruned from {C, A, T}; both T (direct)
+        # and complement(T)=A fit {C, A, T}, so the strand reading abstains as both_fit
+        # rather than mis-flipping T -> A!
+        assert [a for a in result.annotations if a.source == "gwas"] == []
+        assert result.strand_abstentions["gwas"]["both_fit"] == 1
+
+    def test_spanning_deletion_beside_padded_allele(self, tmp_path: Path) -> None:
+        """Spanning deletion '*' never matches a risk allele; the called haplotype still does."""
+        data = self._build_caches(
+            tmp_path / "data",
+            identity_rows=[("rs7000001", "1", self._P38 + 1, "A", "G")],
+            gwas_rows=[("rs7000001", "A")],
+        )
+        # CA > CAA,* 1/2: haplotype 1 is insertion CAA (keeps REF 'A' at POS+1),
+        # haplotype 2 is spanning deletion '*' (parsed to half-call '-').
+        vcf = self._write_vcf(
+            tmp_path / "span.vcf",
+            "merged",
+            "GRCh38",
+            "CA",
+            ("CAA", "*"),
+            "1/2",
+            record_id="rs7000001",
+        )
+        result = self._run(data, vcf, "GRCh38")
+        found = [a for a in result.annotations if a.source == "gwas"]
+        assert len(found) == 1
+        assert found[0].alt == "A"
+        assert found[0].carried_alleles == ("A",)
+        assert found[0].zygosity_code == "half_call"
+
+    def test_array_call_with_multibase_ref_not_misread_as_padded(self, tmp_path: Path) -> None:
+        """Array calls (ref_from_input=False) never project single-base alleles against REF."""
+        data = self._build_caches(
+            tmp_path / "data",
+            identity_rows=[("rs7000001", "1", self._P38, "C", "T")],
+            gwas_rows=[("rs7000001", "T")],
+        )
+        annotator = GWASCatalogAnnotator(data, filter_traits=False)
+        try:
+            v = Variant(
+                rsid="rs7000001",
+                chromosome="1",
+                position=self._P38,
+                allele1="C",
+                allele2="T",
+                ref="CGT",
+                ref_from_input=False,
+                build="GRCh38",
+            )
+            found = annotator.annotate(v)
+        finally:
+            annotator.close()
+        assert len(found) == 1
+        assert found[0].alt == "T"
+
+    @pytest.mark.parametrize("form", ("merged", "bcftools"))
+    def test_padded_gwas_enriches_and_stamps_annotated_vcf(
+        self, tmp_path: Path, form: str
+    ) -> None:
+        """Padded SNV at POS+1 enriches via trimmed gnomAD key and stamps --vcf-out."""
+        from allelix.reports.vcf import render_vcf
+
+        data = self._build_caches(
+            tmp_path / "data",
+            identity_rows=[("rs7000001", "1", self._P38 + 1, "A", "G")],
+            gwas_rows=[("rs7000001", "G")],
+            gnomad_rows=[("1", self._P38 + 1, "A", "G", 0.125, "rs7000001")],
+        )
+        vcf = self._write_vcf(tmp_path / f"{form}.vcf", form, "GRCh38", "CA", ("CG", "CAA"), "1/2")
+        result = self._run(data, vcf, "GRCh38", with_gnomad=True, collect_vcf=True)
+        found = [a for a in result.annotations if a.source == "gwas"]
+        assert len(found) == 1
+        assert found[0].allele_frequency == pytest.approx(0.125)
+        assert result.vcf_write_inputs is not None
+        out_vcf = tmp_path / f"{form}.out.vcf"
+        render_vcf(
+            input_path=vcf,
+            output_path=out_vcf,
+            build="GRCh38",
+            annotators_used=result.annotators_used,
+            annotations_by_key=result.vcf_write_inputs.annotations_by_key,
+            recovered_rsids=result.vcf_write_inputs.recovered_rsids,
+            record_rows=result.vcf_write_inputs.record_rows,
+            record_recovered=result.vcf_write_inputs.record_recovered,
+        )
+        body = [line for line in out_vcf.read_text().splitlines() if not line.startswith("#")]
+        gwas_lines = [line for line in body if "ALLELIX_GWAS=" in line]
+        assert len(gwas_lines) == 1
+        if form == "bcftools":
+            # Stamped only on the SNV ALT record (CA>CG), not the insertion sibling (CA>CAA).
+            assert "\tCG\t" in gwas_lines[0]
+
+    @pytest.mark.parametrize(
+        ("ref", "a1", "a2", "risk", "expect_hit", "expected_pos"),
+        [
+            # len(ref) > 1 with unique carried SNV at POS+1: matches G at POS+1,
+            # does NOT falsely match left-anchor C at POS!
+            ("CA", "CG", "C", "G", True, 11_796_322),
+            ("CA", "CG", "C", "C", False, None),
+            # len(ref) > 1 with unique carried SNV at POS: matches T at POS
+            ("CGT", "TGT", "C", "T", True, 11_796_321),
+            # len(ref) == 1 (SNV beside insertion): offset 0 is unambiguous
+            ("A", "C", "AC", "A", True, 11_796_321),
+            # Ambiguous without identity (0/0 padded, pure deletion, two SNVs at different offsets)
+            ("CA", "CA", "CA", "C", False, None),
+            ("CA", "CA", "C", "C", False, None),
+            ("CA", "TA", "CG", "T", False, None),
+        ],
+        ids=[
+            "pos_plus_one_snv_matches",
+            "left_anchor_not_falsely_matched",
+            "pos_zero_snv_matches",
+            "single_base_ref_with_insertion",
+            "hom_ref_padded_ambiguous",
+            "pure_deletion_padded_ambiguous",
+            "two_snv_offsets_ambiguous",
+        ],
+    )
+    def test_standalone_without_identity_infers_unique_snv_offset(
+        self,
+        tmp_path: Path,
+        ref: str,
+        a1: str,
+        a2: str,
+        risk: str,
+        expect_hit: bool,
+        expected_pos: int | None,
+    ) -> None:
+        """Without an identity table (sites=None), never blindly guess offset=0 on len(ref)>1."""
+        data = self._build_caches(
+            tmp_path / "data",
+            identity_rows=[],
+            gwas_rows=[("rs7000001", risk)],
+        )
+        annotator = GWASCatalogAnnotator(data, filter_traits=False)
+        try:
+            v = Variant(
+                rsid="rs7000001",
+                chromosome="1",
+                position=self._P38,
+                allele1=a1,
+                allele2=a2,
+                ref=ref,
+                ref_from_input=True,
+                build="GRCh38",
+            )
+            found = annotator.annotate(v)
+        finally:
+            annotator.close()
+        if expect_hit:
+            assert len(found) == 1
+            assert found[0].alt == risk
+            assert found[0].locus == ("1", expected_pos)
+        else:
+            assert found == []

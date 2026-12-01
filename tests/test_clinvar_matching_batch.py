@@ -259,10 +259,12 @@ def test_gwas_row_on_a_homozygous_one_base_deletion_keeps_a_slash(tmp_path: Path
 
     with contextlib.closing(sqlite3.connect(tmp_path / GWAS_DB_FILENAME)) as conn:
         conn.executescript(GWAS_SCHEMA)
+        # Indels carry no single-base SNP risk allele at their VCF left-anchor base;
+        # GWAS Catalog rows without a single-base risk allele store NULL and match by rsID.
         conn.execute(
             "INSERT INTO gwas_associations (rsid, risk_allele, trait, p_value, or_beta, "
             "ci_text, gene, study_accession, pubmed_id, trait_category) "
-            "VALUES ('rs900244003', 'A', 'Synthetic trait', 1e-30, 1.5, '[1.2-1.8]', "
+            "VALUES ('rs900244003', NULL, 'Synthetic trait', 1e-30, 1.5, '[1.2-1.8]', "
             "'GENE', 'GCST0', '1', 'disease')"
         )
         conn.execute(

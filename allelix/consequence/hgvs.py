@@ -792,6 +792,11 @@ def unchanged_protein_over_stop(codons: Codons, terms: set[str]) -> bool:
     s, e = codons.cds_start, codons.cds_end
     if s is None or e is None or codons.t.codon_table != 1:
         return False
+    # Same-length substitutions never trigger VEP's partial-codon/rebuilt-stop
+    # indel artifacts; guarding them out prevents downgrading VEP's stop_gained
+    # (selenocysteine) or start_lost (initial_met) to stop_retained_variant (LOW).
+    if not codons.insertion and len(codons.new) == e - s + 1:
+        return False
     t = codons.t
     reference = _to_stop(_translate(codons.cds, t), 1)
     edited = _to_stop(

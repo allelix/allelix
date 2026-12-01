@@ -232,6 +232,7 @@ a { color: var(--link); }
   background: var(--notice-warn-bg, #fff3e0);
   border-left: 4px solid var(--notice-warn-border, #e65100);
   padding: 1rem; margin: 1.5rem 0; border-radius: 4px; font-size: .95rem;
+  overflow-wrap: anywhere;
 }
 .notice table.panel-coverage {
   margin-top: .75rem; border-collapse: collapse; font-size: .85rem;
@@ -265,7 +266,7 @@ details.education[open] summary { margin-bottom: .5rem; }
   font-size: .75rem; color: var(--text-muted);
   text-transform: uppercase; letter-spacing: .05em;
 }
-.card .value { font-size: 1.2rem; font-weight: 600; }
+.card .value { font-size: 1.2rem; font-weight: 600; overflow-wrap: anywhere; }
 .card .build-source { font-size: .75rem; font-weight: 400; color: var(--text-muted); }
 .card-bad .value { color: #c62828; }
 .card-good .value { color: #2e7d32; }
@@ -1817,7 +1818,10 @@ def render_html(
     )
 
     input_quality = (
-        vcf_quality_lines(result.vcf_quality)
+        vcf_quality_lines(
+            result.vcf_quality,
+            sources_ran={name for name, _ver in result.annotators_used},
+        )
         + array_quality_lines(result.array_quality, result.probe_classes)
         + placement_lines(result.placement)
     )

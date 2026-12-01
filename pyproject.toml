@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "allelix"
-version = "2.8.0"
+version = "2.8.1"
 description = "Open-source genotype analysis toolkit. Format-agnostic ingestion, database-agnostic annotation, offline-first."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -108,7 +108,7 @@ convention = "google"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-v --strict-markers --tb=short --cov=allelix --cov-branch --cov-report=term-missing --cov-fail-under=92.5"
+addopts = "-v --strict-markers --tb=short -n auto -m 'not slow and not integration and not bundle'"
 markers = [
     "slow: marks tests that download databases or process large files",
     "integration: marks end-to-end pipeline tests",

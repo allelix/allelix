@@ -9,8 +9,9 @@ record's ALTs share its ID column, a pair's records each have their own. A symbo
 (``<NON_REF>``, ``<*>``) or ``*`` is no ALT of these rules.
 
 Rejection (step 0) is per candidate and ALT: an rsID is rejected for an ALT when the identity
-table places it on another locus or on another ALT of the site, and not on this ALT; an rsID the
-table does not place, or places at the site only on an allele no record has, is not rejected. A
+table places it only on other loci (at no placement this locus) or on another ALT of the site,
+and not on this ALT; an rsID the table does not place, or places at the site on an allele no
+record has (with or without another locus), is not rejected. A
 written or listed rsID rejected for its ALT names nothing for that ALT, ClinVar's own row
 included. A ClinVar row's own rsID the identity table places at another locus names nothing, on a
 record of one real ALT or several; one placed only on another ALT of the site still names its ALT
@@ -34,11 +35,12 @@ another called record. A written rsID placed on one of a merged record's ALTs is
 never a conflict; an rsID placed only on another ALT of the site is no conflict.
 
 By construction (the one locus rule): an rsID is foreign to a call only where none of its
-placements is at the call's locus; placed here on another allele, it is rejected for the ALT and
-the call is kept. A record of several ALTs is decided ALT by ALT as its copied-ID split form, each
-ALT as its own one-ALT record with the same ID column, so no rsID that names another ALT of the
-record exempts this one. The GWAS Catalog reads a risk allele on the forward strand of an rsID's
-one locus, so an rsID the table places at two loci has no GWAS finding.
+placements is at the call's locus; placed here on another ALT of the site, it is rejected for
+this ALT and the call is kept; placed here only on an allele no record has, it is neither
+rejected nor foreign. A record of several ALTs is decided ALT by ALT as its copied-ID split form,
+each ALT as its own one-ALT record with the same ID column, so no rsID that names another ALT of
+the record exempts this one. The GWAS Catalog reads a risk allele on the forward strand of an
+rsID's one locus, so an rsID the table places at two loci has no GWAS finding.
 
 An ALT whose record carries one real ALT, plain or beside other records at its position, is named
 by rule 3, as 2.7.1 named it: its written rsID that is not rejected (beside other ALTs, and that no
@@ -473,7 +475,7 @@ class Site:
         if rsid in self.placed.get(alt, []):
             return False
         on_site = any(rsid in self.placed.get(o, []) for o in self.alts if o != alt)
-        return rsid in self.elsewhere or on_site
+        return self.foreign(rsid) or on_site
 
     def foreign(self, rsid: str) -> bool:
         """The one locus rule: placed, and at no placement this locus."""

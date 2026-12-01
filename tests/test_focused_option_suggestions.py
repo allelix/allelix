@@ -14,6 +14,7 @@ OPTIONS = (
     ("--gwas-min-magnitude", "--gwas-min-magnitud", "0"),
     ("--exclude-snpedia", "--exclude-snp", None),
     ("--snpedia-min-magnitude", "--snpedia-min-magnitud", "0"),
+    ("--include-benign", "--include-benig", None),
 )
 
 

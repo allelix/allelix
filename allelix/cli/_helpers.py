@@ -1352,7 +1352,10 @@ def _run_analysis_command(
             "(see warnings on stderr)."
         )
     for line in (
-        vcf_quality_lines(result.vcf_quality)
+        vcf_quality_lines(
+            result.vcf_quality,
+            sources_ran={name for name, _ver in result.annotators_used},
+        )
         + array_quality_lines(result.array_quality, result.probe_classes)
         + placement_lines(result.placement)
     ):

@@ -170,6 +170,41 @@ def trim_allele_pair(position: int, ref: str, alt: str) -> tuple[int, str, str]:
     return position, ref, alt
 
 
+def base_at_ref_offset(allele: str, ref: str, offset: int) -> str | None:
+    """The single base ``allele`` carries at ``offset`` within ``ref``, or None.
+
+    ``allele`` and ``ref`` are written from the same VCF POS. Non-base alleles
+    (empty, ``-``, ``*``, symbolic tags) and out-of-range offsets return None.
+    Equal-length alleles (REF, padded SNVs, MNVs) carry ``allele[offset]``.
+    Unequal-length alleles (indels) are trimmed suffix-first, then prefix,
+    matching ``trim_allele_pair`` and VCF left-alignment: bases in the unchanged
+    prefix or suffix keep their base, while bases inside the deleted or
+    replaced span return None.
+    """
+    if not allele or not ref or not 0 <= offset < len(ref):
+        return None
+    allele_u, ref_u = allele.upper(), ref.upper()
+    if not (all(b in _BASES for b in allele_u) and all(b in _BASES for b in ref_u)):
+        return None
+    if len(allele_u) == len(ref_u):
+        return allele_u[offset]
+    # Trim common suffix first while keeping at least one anchor base on each
+    # side, matching trim_allele_pair (VCF left-alignment).
+    suffix = 0
+    max_suffix = min(len(allele_u), len(ref_u)) - 1
+    while suffix < max_suffix and allele_u[-1 - suffix] == ref_u[-1 - suffix]:
+        suffix += 1
+    prefix = 0
+    max_prefix = min(len(allele_u), len(ref_u)) - suffix
+    while prefix < max_prefix and allele_u[prefix] == ref_u[prefix]:
+        prefix += 1
+    if offset < prefix:
+        return allele_u[offset]
+    if offset >= len(ref_u) - suffix:
+        return allele_u[offset - len(ref_u) + len(allele_u)]
+    return None
+
+
 def resolve_rsid_at_locus(
     variant_ref: str | None,
     allele1: str,

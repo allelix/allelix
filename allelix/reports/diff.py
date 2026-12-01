@@ -204,6 +204,16 @@ def load_previous_report(path: Path) -> dict:
         msg = f"{path.name} has no 'annotations' key."
         raise ValueError(msg)
 
+    input_meta = data.get("input")
+    if input_meta is not None:
+        if not isinstance(input_meta, dict):
+            msg = f"{path.name}: 'input' must be an object, got {type(input_meta).__name__}."
+            raise ValueError(msg)
+        input_file = input_meta.get("file")
+        if input_file is not None and not isinstance(input_file, str):
+            msg = f"{path.name}: 'input.file' must be a string, got {type(input_file).__name__}."
+            raise ValueError(msg)
+
     # validate per-annotation entries. `compute_diff` indexes
     # `d["source"]` / `d["rsid"]` unguarded; a baseline with the right
     # top-level shape but malformed entries (annotations as a dict,

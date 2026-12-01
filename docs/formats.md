@@ -1726,6 +1726,32 @@ only, GWAS sets such an ALT aside when gnomAD measures it below 1 in 1,000
 - ClinPGx and SNPedia do not read these frequencies; their strand rules are
   unchanged.
 
+## GWAS risk alleles on padded VCF calls
+
+When a VCF record or joined split site carries an SNV beside an insertion,
+deletion, or multi-base allele, its REF and carried alleles are written padded
+(for example `CGT` with ALTs `TGT,C`, or `CAG` with ALTs `CGG,CA` where the
+SNP sits at `POS+1`). For GWAS Catalog matching, each carried allele of a
+padded VCF call is projected to the single base it carries at the rsID's SNP
+position within the REF span:
+
+- Equal-length alleles (the REF, a padded SNV, or an MNV) give their base at
+  that offset.
+- Indels are aligned suffix-first, then prefix (matching VCF left-alignment and
+  allele trimming): bases in the unchanged prefix or suffix keep their
+  reference base (such as an insertion's anchor or right-padding after a
+  left-aligned deletion), while bases inside the deleted or replaced span give
+  no base and never match a risk allele.
+- Spanning deletions (`*`) and missing haplotypes give no base while the other
+  carried haplotype is still assessed.
+- Strand orientation, palindromic and `both_fit` abstentions, and rare
+  third-allele pruning all evaluate against the projected SNP-position bases.
+  The resulting finding reports the SNP's own single-base locus and reference
+  base for enrichment and dosage counting, and links back to the padded input
+  record for `--vcf-out` stamping.
+- Array calls (`ref_from_input` false) are never projected against a multi-base
+  REF.
+
 ## PLINK export
 
 `allelix export plink` writes `<prefix>.bed`, `<prefix>.bim` and

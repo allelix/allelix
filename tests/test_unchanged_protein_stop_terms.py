@@ -43,6 +43,39 @@ def test_a_lost_stop_keeps_vep_terms(strand):
     assert "synonymous_variant" not in entry.consequence
 
 
+@pytest.mark.parametrize("strand", [1, -1])
+def test_same_length_change_over_sec_keeps_stop_gained_high_impact(strand):
+    # Codon 2 is Sec (TGA), codon 3 is Ala (GCC -> GCA): same-length edit away from the
+    # stop keeps the Sec TGA in the altered span; must keep VEP's stop_gained (HIGH),
+    # never downgrade to stop_retained_variant (LOW).
+    scene = Scene(
+        [(101, "ATGTGAGCCTAACCCCCCCCCC")],
+        [(101, 122)],
+        (101, 112),
+        strand,
+        sec=(2,),
+    )
+    entry = scene.entry(106, "AGCC", "AGCA")
+    assert "stop_gained" in entry.terms
+    assert "stop_retained_variant" not in entry.terms
+    assert entry.impact == "HIGH"
+
+
+@pytest.mark.parametrize("strand", [1, -1])
+def test_same_length_change_over_non_atg_start_keeps_start_lost_high_impact(strand):
+    # Codon 1 is non-ATG start (CTG, initial_met), codon 2 is Ala (GCC -> GCA): same-length
+    # edit away from the stop keeps CTG in the altered span; must keep VEP's start_lost
+    # (HIGH), never downgrade to stop_retained_variant (LOW).
+    from dataclasses import replace
+
+    scene = Scene([(101, "CTGGCCTAACCCCCCCCCC")], [(101, 119)], (101, 109), strand)
+    scene.tx = replace(scene.tx, flags=frozenset({"initial_met"}))
+    entry = scene.entry(103, "GGCC", "GGCA")
+    assert "start_lost" in entry.terms
+    assert "stop_retained_variant" not in entry.terms
+    assert entry.impact == "HIGH"
+
+
 def test_formats_md_states_the_one_term_departure():
     text = " ".join((Path(__file__).resolve().parents[1] / "docs/formats.md").read_text().split())
     assert (

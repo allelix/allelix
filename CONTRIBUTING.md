@@ -95,22 +95,27 @@ is caught instead of hidden.
 
 One skip is by design: a test that needs permissions enforced tries the operation and skips only when it succeeds anyway (as root, or on a file system without permission checks), so such a run reports the skip instead of failing. A test that needs chmod enforced asks for the shared `require_readonly_filesystem` fixture, which tries to write into a read-only folder, or for `require_unreadable_files`, which tries to read a file without read permission. The read-only cache tests use `_denied_permissions` in `tests/test_readonly_caches.py`, which denies by mode on POSIX and by ACL on Windows, tries the operation, and skips after restoring access when it is not refused.
 
-### Run the full suite locally
+### Run the suite locally
 
-    pytest                      # runs everything: fast + slow
-                                # (auto-fetches the GWAS zip if missing)
+```bash
+pytest                                   # fast offline suite in parallel (-n auto)
+pytest tests/test_<topic>.py             # targeted single-file run (< 2 s, offline)
+pytest -n 0 -m "slow or integration"     # opt-in slow/network/external-tool tests
+pytest -n 0 -m bundle                    # opt-in real-genome bundle (test_data/real)
+```
 
-`pytest` runs everything locally, fast and slow; it fetches the GWAS zip
-if missing. The one exception is a test marked `bundle`, which needs the
-real test bundle (`test_data/real`) and fails without it: it runs only
-when `-m` names the marker (`pytest -m bundle`), as the release battery
-does (`test_data/FULL_TEST_PROTOCOL.md` §2). Hosted CI runs the fast tier
-(`-m "not slow and not integration"`) on pull requests targeting `main`,
-manual dispatch and publication refs. Development pushes and pull requests
-targeting `dev` do not start hosted CI. The
-slow and integration workflow runs weekly (Mondays 06:00 UTC) on the public
-repository only, and is dispatched by hand in either repository for release
-validation.
+`pytest` defaults to the fast offline tier (`-n auto -m "not slow and not
+integration and not bundle"`, without coverage collection) so targeted and
+local runs stay fast and never make live network calls. Heavy tiers are
+explicit opt-in: `-m "slow or integration"` (fetches the GWAS zip if missing
+and exercises `plink2` / local caches) and `-m bundle` (requires
+`test_data/real`, as in `test_data/FULL_TEST_PROTOCOL.md` §2). Hosted CI runs
+the fast tier with branch-coverage enforcement (`--cov=allelix --cov-branch
+--cov-fail-under=92.5`) on pull requests targeting `main`, manual dispatch, and
+publication refs. Development pushes and pull requests targeting `dev` do not
+start hosted CI. The slow and integration workflow runs weekly (Mondays 06:00
+UTC) on the public repository only, and is dispatched by hand in either
+repository for release validation.
 
 ### Development checks and release gates
 
@@ -125,9 +130,7 @@ dispatch, and record the resolved commit SHA. All matrix jobs, warning checks an
 coverage requirements must pass. Run the full release-validation
 battery, including slow and integration tests and their required tools,
 on that same candidate. Inspect and resolve failures and missing
-prerequisites before publishing. Before tagging, run `python scripts/adr_lock.py`
-to lock the release's ADR lines (it refuses when a released line changed),
-then `python scripts/adr_lock.py --covers` (ADR-0001).
+prerequisites before publishing.
 
 A changed candidate needs validation of the new commit. Batch related
 development work before dispatching another hosted matrix. CI and the
@@ -362,7 +365,7 @@ class TestParse:
 ### Step 5: Run tests
 
 ```bash
-pytest tests/parsers/test_vendorname.py -v --no-cov
+pytest tests/parsers/test_vendorname.py
 ruff check allelix/parsers/vendorname.py tests/parsers/test_vendorname.py
 ```
 
@@ -537,7 +540,7 @@ SQLite database in a `tmp_path`. Test:
 ### Step 4: Run tests
 
 ```bash
-pytest tests/annotators/test_mydb.py -v --no-cov
+pytest tests/annotators/test_mydb.py
 ruff check allelix/annotators/mydb.py tests/annotators/test_mydb.py
 ```
 
@@ -708,8 +711,9 @@ totals (~0.1-0.2pp drift) because Python versions outside the CI matrix
 (a local 3.13, for one) execute a handful of lines that the matrix
 versions don't (CPython internals, `__future__`
 import paths, error-message construction). The coverage gate
-(`--cov-fail-under` in `pyproject.toml`) is calibrated against the **CI
-matrix**, not against local measurement.
+(`--cov-fail-under` in `.github/workflows/ci.yml` and `[tool.coverage.report]`
+in `pyproject.toml`) is calibrated against the **CI matrix**, not against local
+measurement.
 
 When raising the floor:
 
@@ -731,6 +735,6 @@ baseline at each ratchet so the next bump calibrates correctly.
 - [ ] Format clean: `ruff format --check .`
 - [ ] License header on new files
 - [ ] No private or identifying genetic data in fixtures
-- [ ] Released ADRs are append-only: a dated `## Amendment` at the end, or a
-      new ADR (ADR-0001); `tests/test_adr_released_lock.py` enforces it
+- [ ] Architectural, schema, and clinical-scoring changes have a short ADR in
+      `docs/adr/` that supersedes any earlier decision cleanly (ADR-0072)
 - [ ] Source attribution on all annotations

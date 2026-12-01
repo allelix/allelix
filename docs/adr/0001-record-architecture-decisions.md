@@ -1,7 +1,7 @@
 # ADR-0001: Record architecture decisions
 
 - **Date:** 2026-05-11
-- **Status:** Accepted
+- **Status:** Superseded in part by ADR-0072
 
 ## Context
 

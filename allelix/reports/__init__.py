@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Collection, Iterator
     from typing import BinaryIO, TextIO
 
     from allelix.annotators._placement import PlacementStats
@@ -342,11 +342,17 @@ def atomic_write_text(
         staged.publish()
 
 
-def vcf_quality_lines(stats: VcfQualityStats | None) -> list[str]:
+def vcf_quality_lines(
+    stats: VcfQualityStats | None,
+    *,
+    sources_ran: Collection[str] | None = None,
+) -> list[str]:
     """Plain-language lines describing what the VCF quality gate did.
 
     Shared by the terminal, HTML and CLI output so every surface says the
     same thing. Empty when the input was not a VCF or nothing was gated.
+    When ``sources_ran`` is provided, half-call notes name only the active
+    single-allele sources (ClinVar, GWAS Catalog) that actually ran.
     """
     if stats is None:
         return []
@@ -378,19 +384,55 @@ def vcf_quality_lines(stats: VcfQualityStats | None) -> list[str]:
             "allele is not assessed; a passing real ALT paired with it is assessed as a half "
             "call. The JSON report lists their positions."
         )
+    ran_single = (
+        ["ClinVar", "the GWAS Catalog"]
+        if sources_ran is None
+        else [
+            label
+            for key, label in (("clinvar", "ClinVar"), ("gwas", "the GWAS Catalog"))
+            if key in sources_ran
+        ]
+    )
     if stats.half_calls:
+        if len(ran_single) == 2:
+            detail = (
+                "ClinVar and the GWAS Catalog assessed the called allele; "
+                "ClinPGx and SNPedia, which need both alleles, did not."
+            )
+        elif len(ran_single) == 1:
+            detail = (
+                f"{ran_single[0]} assessed the called allele; "
+                "ClinPGx and SNPedia, which need both alleles, did not."
+            )
+        else:
+            detail = (
+                "no active source in this run assesses single-allele half calls; "
+                "ClinPGx and SNPedia need both alleles."
+            )
         lines.append(
-            f"{stats.half_calls:,} half call(s) with one allele not called (such as ./1): "
-            "ClinVar and the GWAS Catalog assessed the called allele; ClinPGx and "
-            "SNPedia, which need both alleles, did not."
+            f"{stats.half_calls:,} half call(s) with one allele not called (such as ./1): {detail}"
         )
     if stats.split_site_half_calls:
+        if len(ran_single) == 2:
+            split_detail = (
+                "each is given only to the sources that read one allele, ClinVar and the GWAS "
+                "Catalog, to assess; ClinPGx and SNPedia, which need the genotype, are not "
+                "given it."
+            )
+        elif len(ran_single) == 1:
+            split_detail = (
+                f"each is given only to {ran_single[0]}, which reads one allele, to assess; "
+                "ClinPGx and SNPedia, which need the genotype, are not given it."
+            )
+        else:
+            split_detail = (
+                "no active source in this run assesses single-allele half calls; "
+                "ClinPGx and SNPedia need the full genotype."
+            )
         lines.append(
             f"{stats.split_site_half_calls:,} split-site half call(s), the called alleles of "
-            "sites written over several VCF records that agree but are not one exact pair: "
-            "each is given only to the sources that read one allele, ClinVar and the GWAS "
-            "Catalog where they run, to assess; ClinPGx and SNPedia, which need the "
-            "genotype, are not given it."
+            f"sites written over several VCF records that agree but are not one exact pair: "
+            f"{split_detail}"
         )
     if stats.trimmed_matches:
         lines.append(

@@ -58,7 +58,7 @@ jobs:
         timeout-minutes: 40
         run: |
           set -o pipefail
-          pytest -n auto -v -rs --tb=short -m "not slow and not integration" | tee pytest.log
+          pytest -n auto -v -rs --tb=short -m "not slow and not integration" --cov=allelix --cov-branch --cov-report=term-missing --cov-fail-under=92.5 | tee pytest.log
           # A skipped test fails the gate, so CI runs every test.
           summary="$(tail -n 1 pytest.log)"
           case "$summary" in *skipped*) echo "::error::skipped tests: $summary"; exit 1 ;; esac

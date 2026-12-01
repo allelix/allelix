@@ -1713,3 +1713,68 @@ class TestRsidlessVcfResolution:
         assert result.annotations
         for a in result.annotations:
             assert a.rsid.startswith("rs"), f"unexpected rsid shape: {a.rsid!r}"
+
+
+class TestResolvedCoordsMemory:
+    """resolved_coords is allocated only when building annotated-VCF outputs."""
+
+    _RSIDLESS_VCF = (
+        "##fileformat=VCFv4.2\n"
+        '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n'
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tSAMPLE\n"
+        "1\t11856378\t.\tG\tA\t50\tPASS\t.\tGT\t0/1\n"
+    )
+
+    @pytest.mark.parametrize("collect_vcf", [False, True])
+    def test_resolved_coords_allocation_follows_vcf_collection(
+        self,
+        tmp_path: Path,
+        clinvar_data_dir: Path,
+        collect_vcf: bool,
+    ) -> None:
+        """Non-VCF runs pass resolved_coords=None; VCF runs retain recovered rsIDs."""
+        from unittest.mock import patch
+
+        from allelix.parsers.vcf import VcfParser
+        from allelix.reports import _pipeline
+
+        vcf_path = tmp_path / "sample.vcf"
+        vcf_path.write_text(self._RSIDLESS_VCF)
+
+        seen_coords: list[object] = []
+        real_resolve = _pipeline.resolve_batch
+
+        def _spy_resolve(variants, *, clinvar, gnomad, identity=None, resolved_coords=None):
+            seen_coords.append(resolved_coords)
+            return real_resolve(
+                variants,
+                clinvar=clinvar,
+                gnomad=gnomad,
+                identity=identity,
+                resolved_coords=resolved_coords,
+            )
+
+        clinvar = ClinVarAnnotator(clinvar_data_dir)
+        try:
+            with patch.object(_pipeline, "resolve_batch", side_effect=_spy_resolve):
+                result = run_analysis(
+                    vcf_path,
+                    VcfParser(),
+                    [clinvar],
+                    build_override="GRCh37",
+                    collect_vcf_write_inputs=collect_vcf,
+                )
+        finally:
+            clinvar.close()
+
+        assert [a.rsid for a in result.annotations] == ["rs1801133"]
+        if collect_vcf:
+            assert len(seen_coords) == 1
+            assert isinstance(seen_coords[0], dict)
+            assert result.vcf_write_inputs is not None
+            assert result.vcf_write_inputs.recovered_rsids == {
+                ("1", 11856378, "G", "A"): "rs1801133"
+            }
+        else:
+            assert seen_coords == [None]
+            assert result.vcf_write_inputs is None

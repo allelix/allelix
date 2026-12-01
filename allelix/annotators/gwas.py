@@ -11,8 +11,9 @@ import re
 import shutil
 import sqlite3
 import zipfile
+from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, ClassVar, NamedTuple
 
 from allelix.annotators.base import (
     Annotator,
@@ -45,15 +46,18 @@ from allelix.databases.manager import (
     parse_baked_version,
 )
 from allelix.databases.staging import owned_directory
-from allelix.models import Annotation, diploid_label
+from allelix.models import NO_CALL_MARKER, Annotation, diploid_label
 from allelix.utils.allele import (
     STRAND_ABSTAIN_REASONS,
     STRAND_COMPLEMENT,
     STRAND_DIRECT,
     STRAND_FORWARD_CONFLICT,
     STRAND_NOT_IN_IDENTITY,
+    base_at_ref_offset,
     complement,
     forward_strand_reading,
+    is_single_base,
+    trim_allele_pair,
 )
 
 _EXCLUDED_TRAIT_CATEGORIES = frozenset(
@@ -548,8 +552,14 @@ class GWASCatalogAnnotator(Annotator):
         reading where the call does not carry them (`prune_rare_alleles`).
         """
         user_diploid = diploid_label(variant)
-        forward = forward_alleles_at_call(variant, sites) if sites is not None else None
-        forward = prune_rare_alleles(forward, rare.get(variant.rsid, frozenset()), variant)
+        proj = _project_padded_call(variant, sites)
+        if proj is not None:
+            forward = prune_rare_alleles(
+                proj.forward, rare.get(variant.rsid, frozenset()), proj.prune_variant
+            )
+        else:
+            forward = forward_alleles_at_call(variant, sites) if sites is not None else None
+            forward = prune_rare_alleles(forward, rare.get(variant.rsid, frozenset()), variant)
         conflicted = _forward_conflicts(rows, forward if sites is not None else None, sites)
         for row in rows:
             (
@@ -582,7 +592,12 @@ class GWASCatalogAnnotator(Annotator):
                     risk_allele = self._forward_risk_allele(risk_allele, forward)
                     if risk_allele is None:
                         continue
-                if variant.allele1 != risk_allele and variant.allele2 != risk_allele:
+                if proj is not None:
+                    if risk_allele not in (proj.base1, proj.base2):
+                        continue
+                elif (variant.ref_from_input and len(variant.ref or "") > 1) or (
+                    variant.allele1 != risk_allele and variant.allele2 != risk_allele
+                ):
                     continue
                 mag = _magnitude(p_value, or_beta, ci_text)
                 risk_note = ""
@@ -613,6 +628,16 @@ class GWASCatalogAnnotator(Annotator):
                 references.append(f"gwas:{study_accession}")
 
             direction, measure = _effect_direction(risk_allele, or_beta, ci_text)
+            if proj is not None:
+                locus = (variant_locus(variant)[0], proj.snp_pos)
+                locus_ref: str | None = proj.ref_base
+                carried = tuple(b for b in (proj.base1, proj.base2) if b is not None)
+                record_key = _padded_record_key(variant, proj, risk_allele)
+            else:
+                locus = variant_locus(variant)
+                locus_ref = variant.ref
+                carried = (variant.allele1, variant.allele2)
+                record_key = None
             yield Annotation(
                 source=self.name,
                 rsid=variant.rsid,
@@ -626,9 +651,10 @@ class GWASCatalogAnnotator(Annotator):
                 condition=clean_trait,
                 gene=gene or "",
                 alt=risk_allele or "",
-                locus_ref=variant.ref,
-                carried_alleles=(variant.allele1, variant.allele2),
-                locus=variant_locus(variant),
+                locus_ref=locus_ref,
+                carried_alleles=carried,
+                locus=locus,
+                record_key=record_key,
                 is_must_include=variant.rsid in _MUST_INCLUDE_RSIDS,
                 trait=clean_trait,
                 p_value=p_value,
@@ -636,6 +662,115 @@ class GWASCatalogAnnotator(Annotator):
                 effect_direction=direction,
                 effect_measure=measure,
             )
+
+
+class _PaddedProjection(NamedTuple):
+    """A padded VCF call projected onto its rsID's single-base SNP position."""
+
+    snp_pos: int
+    ref_base: str
+    base1: str | None
+    base2: str | None
+    forward: frozenset[str] | None
+    prune_variant: Variant
+
+
+def _project_padded_call(
+    variant: Variant, sites: dict[str, ForwardSite] | None
+) -> _PaddedProjection | None:
+    """Project a padded VCF call onto the rsID's single-base SNP position, or None.
+
+    Applies only to VCF calls (``ref_from_input=True``) whose REF or carried alleles
+    carry padding/indel bases (length > 1). Plain single-base calls, array calls, and
+    calls whose rsID is not placed inside the record's REF span return None so the
+    standard path handles them unchanged.
+    """
+    if (
+        not variant.ref_from_input
+        or not variant.ref
+        or variant.position <= 0
+        or (len(variant.ref) <= 1 and len(variant.allele1) <= 1 and len(variant.allele2) <= 1)
+    ):
+        return None
+    if sites is not None:
+        site = sites.get(variant.rsid)
+        if site is None:
+            return None
+        chrom, pos, alleles = site
+        if variant_locus(variant)[0] != chrom or not (
+            variant.position <= pos < variant.position + len(variant.ref)
+        ):
+            return None
+        snp_pos = pos
+        forward: frozenset[str] | None = alleles
+    else:
+        inferred = _infer_padded_snp_pos(variant)
+        if inferred is None:
+            return None
+        snp_pos = inferred
+        forward = None
+    offset = snp_pos - variant.position
+    ref_base = variant.ref[offset].upper()
+    base1 = base_at_ref_offset(variant.allele1, variant.ref, offset)
+    base2 = base_at_ref_offset(variant.allele2, variant.ref, offset)
+    prune_variant = replace(
+        variant,
+        position=snp_pos,
+        ref=ref_base,
+        allele1=base1 or NO_CALL_MARKER,
+        allele2=base2 or NO_CALL_MARKER,
+    )
+    return _PaddedProjection(
+        snp_pos=snp_pos,
+        ref_base=ref_base,
+        base1=base1,
+        base2=base2,
+        forward=forward,
+        prune_variant=prune_variant,
+    )
+
+
+def _infer_padded_snp_pos(variant: Variant) -> int | None:
+    """Infer a single-base SNP position for a padded call when no identity table is wired.
+
+    For ``len(ref) == 1`` (an SNV beside an insertion), offset 0 is the only reference
+    base. For ``len(ref) > 1``, infer the unique single-base SNV position from carried
+    non-reference alleles via ``trim_allele_pair``; return None when no SNV is carried
+    or two carried SNVs sit at different offsets (avoiding false matches on a left
+    anchor base).
+    """
+    ref = variant.ref
+    if not ref:
+        return None
+    if len(ref) == 1:
+        return variant.position
+    snv_positions: set[int] = set()
+    for allele in (variant.allele1, variant.allele2):
+        if not allele or allele in (NO_CALL_MARKER, ref):
+            continue
+        pos, t_ref, t_alt = trim_allele_pair(variant.position, ref, allele)
+        if is_single_base(t_ref) and is_single_base(t_alt):
+            snv_positions.add(pos)
+    if len(snv_positions) != 1:
+        return None
+    return next(iter(snv_positions))
+
+
+def _padded_record_key(
+    variant: Variant, proj: _PaddedProjection, risk_allele: str | None
+) -> tuple[str, int, str, str] | None:
+    """Record key linking a projected padded GWAS finding back to its input VCF record."""
+    if variant.ref is None:
+        return None
+    if risk_allele and risk_allele != proj.ref_base:
+        for raw, base in ((variant.allele1, proj.base1), (variant.allele2, proj.base2)):
+            if base == risk_allele and raw != variant.ref:
+                return (variant.chromosome, variant.position, variant.ref, raw)
+    if proj.snp_pos != variant.position:
+        # Keep the input record's position for ploidy/site attribution without
+        # matching an indel ALT in --vcf-out when the risk allele is REF or unknown.
+        return (variant.chromosome, variant.position, variant.ref, variant.ref)
+    return None
 
 
 def _trait_group(mapped_trait_uri: str | None, trait: str) -> tuple[str, str]:

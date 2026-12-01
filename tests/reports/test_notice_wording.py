@@ -255,3 +255,46 @@ def test_descriptive_field(name: str) -> None:
 def test_kept_filtered_rows_are_checked() -> None:
     stats = VcfQualityStats(is_gvcf=True, filtered_rows=3, kept_filtered=True)
     assert not input_left_unchecked(stats, None, None)
+
+
+@pytest.mark.parametrize(
+    ("sources_ran", "expect_clinvar", "expect_gwas"),
+    [
+        (frozenset(), False, False),
+        (frozenset({"pharmgkb", "snpedia"}), False, False),
+        (frozenset({"clinvar"}), True, False),
+        (frozenset({"gwas"}), False, True),
+        (frozenset({"clinvar", "gwas"}), True, True),
+    ],
+    ids=["none", "diploid_only", "clinvar_only", "gwas_only", "both"],
+)
+def test_half_call_notes_only_name_sources_that_ran(
+    sources_ran: frozenset[str],
+    expect_clinvar: bool,
+    expect_gwas: bool,
+) -> None:
+    """Half-call and split-site half-call notes never claim disabled sources ran."""
+    stats = VcfQualityStats(is_gvcf=True, half_calls=2, split_site_half_calls=3)
+    lines = vcf_quality_lines(stats, sources_ran=sources_ran)
+    assert len(lines) == 2
+    for line in lines:
+        assert ("ClinVar" in line) is expect_clinvar, line
+        assert ("GWAS Catalog" in line) is expect_gwas, line
+        if not expect_clinvar and not expect_gwas:
+            assert "no active source" in line, line
+
+
+def test_html_report_half_call_notes_omit_disabled_sources(tmp_path: Path) -> None:
+    """Rendered HTML passes active sources into vcf_quality_lines."""
+    from tests.reports.test_html import _result
+
+    result = dataclasses.replace(
+        _result([]),
+        annotators_used=[("pharmgkb", "2026-01-01")],
+        vcf_quality=VcfQualityStats(half_calls=1, split_site_half_calls=1),
+    )
+    out = tmp_path / "half.html"
+    render_html(result, output_path=out)
+    page = out.read_text(encoding="utf-8")
+    assert "no active source in this run assesses single-allele half calls" in page
+    assert "ClinVar and the GWAS Catalog assessed" not in page
