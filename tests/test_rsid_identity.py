@@ -363,9 +363,12 @@ def _enrichment38(data_dir: Path) -> None:
                 ("1", 1_000_100, "G", "A", "rs_decoy", 0.99),
             ],
         )
+        from allelix.databases._versions import GNOMAD_SCHEMA_VERSION
+
         conn.execute(
             "INSERT INTO database_versions (name, source_url, version, downloaded_at, "
-            "record_count, local_version_tag) VALUES ('gnomad', 't', '4.1', 'x', 4, 'sv:1')"
+            "record_count, local_version_tag) VALUES ('gnomad', 't', '4.1', 'x', 4, ?)",
+            (f"sv:{GNOMAD_SCHEMA_VERSION}",),
         )
         conn.commit()
     with contextlib.closing(sqlite3.connect(data_dir / "alphamissense.sqlite")) as conn:

@@ -468,7 +468,7 @@ _STAGING_DIRECTORY_PREFIXES: frozenset[str] = frozenset(
 # Suffixes allelix adds to a name above: SQLite's side files, and the staging
 # names earlier releases shared between writers (``<name>.tmp``, ``.part``,
 # ``.partial``), with their own side files.
-_SIDE_SUFFIXES: tuple[str, ...] = ("-wal", "-shm", "-journal")
+_SIDE_SUFFIXES: tuple[str, ...] = ("-wal", "-shm", "-journal", ".integrity")
 _SHARED_STAGING_SUFFIXES: tuple[str, ...] = (".tmp", ".part", ".partial")
 
 

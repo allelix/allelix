@@ -23,7 +23,11 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+from allelix.annotators.alphamissense import AlphaMissenseAnnotator
+from allelix.annotators.cadd import CaddAnnotator
 from allelix.annotators.clinvar import ClinVarAnnotator, clinvar_db_filename
+from allelix.annotators.gnomad import GnomadAnnotator
+from allelix.annotators.rsid_identity import RsidIdentityAnnotator
 from allelix.cli import main
 from allelix.databases._versions import (
     ALPHAMISSENSE_SCHEMA_VERSION,
@@ -111,6 +115,36 @@ def _alphamissense(path: Path, *, wal: bool = False) -> Path:
     )
 
 
+def _cadd(path: Path, *, wal: bool = False) -> Path:
+    return _cache(
+        path,
+        CADD_SCHEMA,
+        "cadd",
+        f"sv:{CADD_SCHEMA_VERSION}",
+        (
+            "INSERT INTO cadd_scores (chrom, pos, ref, alt, phred) "
+            "VALUES ('1', 100, 'A', 'G', 20.0)",
+            (),
+        ),
+        wal=wal,
+    )
+
+
+def _rsid_identity(path: Path, *, wal: bool = False) -> Path:
+    return _cache(
+        path,
+        RSID_IDENTITY_SCHEMA,
+        "rsid_identity",
+        f"sv:{RSID_IDENTITY_SCHEMA_VERSION}",
+        (
+            "INSERT INTO rsid_identity (rsid, chrom, pos37, ref37, alt37, pos38, ref38, alt38, "
+            "palindromic) VALUES ('rs900780001', '1', 100, 'A', 'G', 200, 'A', 'G', 0)",
+            (),
+        ),
+        wal=wal,
+    )
+
+
 def _data_dir(root: Path, build_clinvar, mock_pharmgkb_dir: Path, mock_gwas_tsv: Path) -> Path:
     """Every cache type: ClinVar, ClinPGx, GWAS, SNPedia, gnomAD installed through
     the installer from a WAL file, AlphaMissense placed directly in WAL mode,
@@ -143,28 +177,8 @@ def _data_dir(root: Path, build_clinvar, mock_pharmgkb_dir: Path, mock_gwas_tsv:
         gz, data / "gnomad.sqlite", "gnomad", schema_version_tag=f"sv:{GNOMAD_SCHEMA_VERSION}"
     )
     _alphamissense(data / "alphamissense.sqlite", wal=True)
-    _cache(
-        data / "cadd.sqlite",
-        CADD_SCHEMA,
-        "cadd",
-        f"sv:{CADD_SCHEMA_VERSION}",
-        (
-            "INSERT INTO cadd_scores (chrom, pos, ref, alt, phred) "
-            "VALUES ('1', 100, 'A', 'G', 20.0)",
-            (),
-        ),
-    )
-    _cache(
-        data / "rsid_identity.sqlite",
-        RSID_IDENTITY_SCHEMA,
-        "rsid_identity",
-        f"sv:{RSID_IDENTITY_SCHEMA_VERSION}",
-        (
-            "INSERT INTO rsid_identity (rsid, chrom, pos37, ref37, alt37, pos38, ref38, alt38, "
-            "palindromic) VALUES ('rs900780001', '1', 100, 'A', 'G', 200, 'A', 'G', 0)",
-            (),
-        ),
-    )
+    _cadd(data / "cadd.sqlite")
+    _rsid_identity(data / "rsid_identity.sqlite")
     return data
 
 
@@ -668,7 +682,10 @@ class TestInstaller:
             (data / f"gnomad.sqlite{suffix}").write_bytes(b"left from the old cache")
         install_prebuilt_gz_cache(gz, data / "gnomad.sqlite", "gnomad")
         assert not is_wal(data / "gnomad.sqlite")
-        assert sorted(p.name for p in data.iterdir()) == ["gnomad.sqlite"]
+        assert sorted(p.name for p in data.iterdir()) == [
+            "gnomad.sqlite",
+            "gnomad.sqlite.integrity",
+        ]
 
     def test_update_step_converts_an_installed_wal_cache(self, tmp_path: Path) -> None:
         from allelix.cli._helpers import _prepare_caches
@@ -1060,3 +1077,199 @@ class TestUpdateStepOnly:
         assert result.exit_code == 0, result.output
         assert "alphamissense.sqlite: converted to rollback-journal mode" in result.output
         assert not is_wal(path)
+
+
+class TestPrebuiltCacheIntegrity:
+    """Before-use content integrity checks for all HF-pinned prebuilt caches."""
+
+    @pytest.mark.parametrize(
+        ("source", "filename", "builder", "annotator_cls", "pin_attr", "loader_mod"),
+        [
+            (
+                "gnomad",
+                "gnomad.sqlite",
+                _gnomad,
+                GnomadAnnotator,
+                "GNOMAD_EXPECTED_SHA256",
+                "allelix.annotators.gnomad",
+            ),
+            (
+                "alphamissense",
+                "alphamissense.sqlite",
+                _alphamissense,
+                AlphaMissenseAnnotator,
+                "ALPHAMISSENSE_EXPECTED_SHA256",
+                "allelix.annotators.alphamissense",
+            ),
+            (
+                "cadd",
+                "cadd.sqlite",
+                _cadd,
+                CaddAnnotator,
+                "CADD_EXPECTED_SHA256",
+                "allelix.annotators.cadd",
+            ),
+            (
+                "rsid_identity",
+                "rsid_identity.sqlite",
+                _rsid_identity,
+                RsidIdentityAnnotator,
+                "RSID_IDENTITY_EXPECTED_SHA256",
+                "allelix.annotators.rsid_identity",
+            ),
+        ],
+        ids=["gnomad", "alphamissense", "cadd", "rsid_identity"],
+    )
+    def test_warm_stat_drift_tamper_missing_stamp_and_pin_mismatch(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        source: str,
+        filename: str,
+        builder,
+        annotator_cls,
+        pin_attr: str,
+        loader_mod: str,
+    ) -> None:
+        import importlib
+
+        from allelix.cli._helpers import unready_line
+        from allelix.databases import cache_state as cs
+
+        pin = "a" * 64
+        monkeypatch.setattr(importlib.import_module(loader_mod), pin_attr, pin)
+
+        staged = builder(tmp_path / f"staged-{filename}")
+        gz = tmp_path / f"{filename}.gz"
+        with staged.open("rb") as f_in, gzip.open(gz, "wb") as f_out:
+            shutil.copyfileobj(f_in, f_out)
+        data = tmp_path / "data"
+        data.mkdir()
+        db_path = data / filename
+        schema_tag = {
+            "gnomad": f"sv:{GNOMAD_SCHEMA_VERSION}",
+            "alphamissense": f"sv:{ALPHAMISSENSE_SCHEMA_VERSION}",
+            "cadd": f"sv:{CADD_SCHEMA_VERSION}",
+            "rsid_identity": f"sv:{RSID_IDENTITY_SCHEMA_VERSION}",
+        }[source]
+        install_prebuilt_gz_cache(
+            gz,
+            db_path,
+            source,
+            remote_signal=f"sha256:{pin}",
+            schema_version_tag=schema_tag,
+        )
+        stamp = cs.integrity_stamp_path(db_path)
+        assert stamp.exists()
+
+        # 1. Warm fast path: matching (size, mtime_ns) does NOT call sha256_file.
+        with monkeypatch.context() as m:
+            m.setattr(cs, "sha256_file", lambda _p: pytest.fail("warm path must not re-hash"))
+            with annotator_cls(data) as ann:
+                assert ann.cache_status().ready
+
+        # 2. Drift with identical bytes (mtime bumped): re-hashes and stays READY.
+        st = db_path.stat()
+        os.utime(db_path, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
+        rehashed: list[Path] = []
+        real_hash = cs.sha256_file
+        with monkeypatch.context() as m:
+            m.setattr(cs, "sha256_file", lambda p: rehashed.append(p) or real_hash(p))
+            with annotator_cls(data) as ann:
+                assert ann.cache_status().ready
+        assert rehashed == [db_path]
+
+        # 3. Pin mismatch in code -> OUTDATED with db update guidance.
+        with monkeypatch.context() as m:
+            m.setattr(importlib.import_module(loader_mod), pin_attr, "b" * 64)
+            with annotator_cls(data) as ann:
+                status = ann.cache_status()
+                assert status.state is CacheState.OUTDATED
+                assert "allelix db update" in unready_line(ann, status)
+
+        # 4. Tampered SQLite bytes -> CORRUPT with db update guidance.
+        with contextlib.closing(sqlite3.connect(db_path)) as conn:
+            conn.execute("UPDATE database_versions SET version = 'tampered'")
+            conn.commit()
+        st_tampered = db_path.stat()
+        os.utime(db_path, ns=(st_tampered.st_atime_ns, st_tampered.st_mtime_ns + 1_000_000_000))
+        with annotator_cls(data) as ann:
+            status = ann.cache_status()
+            assert status.state is CacheState.CORRUPT
+            assert status.detail == "content checksum mismatch"
+            assert "allelix db update" in unready_line(ann, status)
+
+        # 5. Malformed stamp -> CORRUPT.
+        stamp.write_text("{not valid json", encoding="utf-8")
+        with annotator_cls(data) as ann:
+            status = ann.cache_status()
+            assert status.state is CacheState.CORRUPT
+
+        # 6. Missing stamp on a pinned cache -> CORRUPT (fail closed).
+        stamp.unlink()
+        with annotator_cls(data) as ann:
+            status = ann.cache_status()
+            assert status.state is CacheState.CORRUPT
+            assert status.detail == "missing integrity stamp"
+            assert "allelix db update" in unready_line(ann, status)
+
+    def test_db_clean_removes_integrity_stamps_and_keep_cadd_preserves_cadd_stamp(
+        self, tmp_path: Path
+    ) -> None:
+        from allelix.cli.db import _clean_plan
+
+        data = tmp_path / "data"
+        data.mkdir()
+        for name in (
+            "gnomad.sqlite",
+            "gnomad.sqlite.integrity",
+            "cadd.sqlite",
+            "cadd.sqlite.integrity",
+        ):
+            (data / name).write_bytes(b"placeholder")
+        remove, keep = _clean_plan(data, keep_cadd=False)
+        assert sorted(p.name for p in remove) == [
+            "cadd.sqlite",
+            "cadd.sqlite.integrity",
+            "gnomad.sqlite",
+            "gnomad.sqlite.integrity",
+        ]
+        assert keep == []
+        remove_kc, keep_kc = _clean_plan(data, keep_cadd=True)
+        assert sorted(p.name for p in remove_kc) == ["gnomad.sqlite", "gnomad.sqlite.integrity"]
+        assert keep_kc == []
+
+    def test_transcripts_cache_fails_closed_on_tamper_and_missing_stamp(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from allelix.annotators.transcripts import TranscriptAnnotator
+        from allelix.databases import cache_state as cs
+
+        data = tmp_path / "data"
+        data.mkdir()
+        _install_transcripts(tmp_path, data, monkeypatch)
+        db_path = data / "transcripts.GRCh38.sqlite"
+        stamp = cs.integrity_stamp_path(db_path)
+        assert stamp.exists()
+
+        # Warm path does not re-hash.
+        with monkeypatch.context() as m:
+            m.setattr(cs, "sha256_file", lambda _p: pytest.fail("warm path must not re-hash"))
+            with TranscriptAnnotator(data) as tr:
+                assert tr.cache_status("GRCh38").ready
+
+        # Tamper bytes -> CORRUPT.
+        with contextlib.closing(sqlite3.connect(db_path)) as conn:
+            conn.execute("UPDATE database_versions SET version = 'tampered'")
+            conn.commit()
+        with TranscriptAnnotator(data) as tr:
+            status = tr.cache_status("GRCh38")
+            assert status.state is CacheState.CORRUPT
+            assert status.detail == "content checksum mismatch"
+
+        # Missing stamp -> CORRUPT.
+        stamp.unlink()
+        with TranscriptAnnotator(data) as tr:
+            status = tr.cache_status("GRCh38")
+            assert status.state is CacheState.CORRUPT
+            assert status.detail == "missing integrity stamp"

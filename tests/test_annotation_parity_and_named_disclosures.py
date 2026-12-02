@@ -487,8 +487,19 @@ def _high_value_section(tmp_path, surface, report):
     if surface == "html":
         raw = (tmp_path / "report.html").read_text()
         sections = []
-        for match in re.finditer(r"<(div|section|aside)\b[^>]*>(.*?)</\1>", raw, re.S | re.I):
-            body = match.group(2)
+        for match in re.finditer(r"<(div|section|aside|details)\b[^>]*>", raw, re.I):
+            tag = match.group(1).lower()
+            start = match.end()
+            depth = 1
+            pos = start
+            for tok in re.finditer(rf"<(/?){tag}\b[^>]*>", raw[start:], re.I):
+                depth += -1 if tok.group(1) else 1
+                if depth == 0:
+                    pos = start + tok.start()
+                    break
+            else:
+                continue
+            body = raw[start:pos]
             if re.search(r"<(?:strong|h[1-6])\b[^>]*>[^<]*high[- ]value", body, re.I):
                 sections.append(html.unescape(re.sub(r"<[^>]+>", " ", body)))
         return " ".join(sections)

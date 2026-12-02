@@ -125,55 +125,64 @@ def _flat(text):
 
 
 class Banner(HTMLParser):
-    """Read only the unchecked banner, retaining top-level and detail list items."""
+    """Read the coverage drawer: compact site tags, count lines, and full detail items."""
 
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.active = False
         self.depth = 0
-        self.details = 0
+        self.in_all = False
         self.li = None
-        self.top = []
+        self.tag_buf = None
+        self.tags = []
+        self.counts = []
         self.all = []
         self.open_details = []
         self.text = []
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
-        if tag == "div" and attrs.get("class") == "notice-warn" and not self.active:
+        if tag == "details" and attrs.get("class") == "coverage-drawer" and not self.active:
             self.active, self.depth = True, 1
-            self.top, self.all, self.text = [], [], []
-        elif self.active and tag == "div":
-            self.depth += 1
+            self.tags, self.counts, self.all, self.text = [], [], [], []
+            self.open_details = ["open" in attrs]
+            return
         if not self.active:
             return
         if tag == "details":
-            self.details += 1
+            self.depth += 1
             self.open_details.append("open" in attrs)
+            if attrs.get("class") == "unchecked-all":
+                self.in_all = True
+        if tag == "span" and attrs.get("class") == "site-tag":
+            self.tag_buf = []
         if tag == "li":
             self.li = []
 
     def handle_data(self, data):
         if self.active:
             self.text.append(data)
+            if self.tag_buf is not None:
+                self.tag_buf.append(data)
             if self.li is not None:
                 self.li.append(data)
 
     def handle_endtag(self, tag):
         if not self.active:
             return
+        if tag == "span" and self.tag_buf is not None:
+            self.tags.append("".join(self.tag_buf))
+            self.tag_buf = None
         if tag == "li" and self.li is not None:
-            (self.all if self.details else self.top).append("".join(self.li))
+            (self.all if self.in_all else self.counts).append("".join(self.li))
             self.li = None
         if tag == "details":
-            self.details -= 1
-        if tag == "div":
+            if self.in_all and self.depth == 2:
+                self.in_all = False
             self.depth -= 1
             if not self.depth:
                 self.active = False
-                if "High-value sites not checked." in "".join(self.text):
-                    # Stop before an unrelated later notice can replace the result.
-                    raise StopIteration
+                raise StopIteration
 
 
 def _banner(raw):
@@ -224,7 +233,7 @@ def test_json_and_warning_are_unchanged_by_the_terminal_flag(tmp_path, build, co
     before.pop("generated_at", None)
     after.pop("generated_at", None)
     assert before == after
-    assert before["schema_version"] == "16"
+    assert before["schema_version"] == "17"
     assert all(
         set(s) == {"rsid", "gene", "name", "reason", "call", "message"}
         for s in before["high_value_unchecked"]
@@ -244,13 +253,16 @@ def test_html_collapses_the_complete_list_without_losing_order(tmp_path, build, 
     raw, _ = _run(tmp_path, data, source, build, command, "html")
     b = _banner(raw)
     sites = report["high_value_unchecked"]
-    expected = [s["message"] for s in sites if s["rsid"] in INLINE] + ["1 " + s for s in GROUPS]
-    assert b.top == expected
+    assert "High-value sites not checked." not in raw
+    assert {tag.split("(")[-1].rstrip(")") for tag in b.tags} == set(INLINE)
+    assert b.counts == ["1 " + s for s in GROUPS]
     assert b.all == [s["message"] for s in sites]
-    assert b.open_details == [False]
+    assert b.open_details == [False, False]
+    assert 'class="coverage-drawer"' in raw
     assert 'class="unchecked-all"' in raw
     assert "All 9 sites not checked" in raw
-    assert raw.index('class="unchecked-all"') < raw.index("<table")
+    assert raw.index('<div class="summary">') < raw.index('class="coverage-drawer"')
+    assert raw.index('class="coverage-drawer"') < raw.index('<div class="controls">')
 
 
 @pytest.mark.parametrize("build", BUILDS)
@@ -259,8 +271,14 @@ def test_html_flag_does_not_expand_or_change_the_banner(tmp_path, build):
     before, _ = _run(tmp_path, data, source, build, surface="html")
     after, _ = _run(tmp_path, data, source, build, surface="html", show=True)
     a, b = _banner(before), _banner(after)
-    assert (a.top, a.all, a.open_details, a.text) == (b.top, b.all, b.open_details, b.text)
-    assert a.open_details == [False]
+    assert (a.tags, a.counts, a.all, a.open_details, a.text) == (
+        b.tags,
+        b.counts,
+        b.all,
+        b.open_details,
+        b.text,
+    )
+    assert a.open_details == [False, False]
 
 
 @pytest.mark.parametrize("build", BUILDS)
@@ -278,8 +296,11 @@ def test_no_counted_sites_keep_the_released_terminal_and_html_block(tmp_path, bu
         assert s["message"] in output
     raw, _ = _run(tmp_path, data, source, build, surface="html")
     b = _banner(raw)
-    assert b.top == [s["message"] for s in sites]
-    assert not b.all and not b.open_details
+    assert "High-value sites not checked." not in raw
+    assert {tag.split("(")[-1].rstrip(")") for tag in b.tags} == set(INLINE)
+    assert not b.counts
+    assert b.all == [s["message"] for s in sites]
+    assert b.open_details == [False, False]
 
 
 @pytest.mark.parametrize("build", BUILDS)

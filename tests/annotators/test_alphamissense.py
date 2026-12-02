@@ -429,7 +429,7 @@ class TestInstallPrebuiltCache:
         assert dest_db.exists()
         assert stale_tmp.read_text() == "stale"
         assert sorted(p.name for p in tmp_path.iterdir()) == sorted(
-            [src_db.name, gz_path.name, dest_db.name, stale_tmp.name]
+            [src_db.name, gz_path.name, dest_db.name, f"{dest_db.name}.integrity", stale_tmp.name]
         )
 
     def test_stamps_signal_when_versions_table_missing(self, tmp_path: Path) -> None:

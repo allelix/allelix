@@ -152,7 +152,7 @@ def test_annotation_and_json_keep_aggregate_and_row_tier(tmp_path, build, batch)
     path = tmp_path / "report.json"
     render_json(result(tmp_path, build, rows), output_path=path)
     payload = json.loads(path.read_text())
-    assert payload["schema_version"] == "16", "One shared 2.8 schema bump"
+    assert payload["schema_version"] == "17", "One shared 2.8 schema bump"
     (finding,) = payload["annotations"]
     assert finding["review_status"] == SINGLE
     assert finding.get("aggregate_review_status") == MULTI

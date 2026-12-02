@@ -870,6 +870,20 @@ class TestFormattingHelpers:
         # Sanitization replaces the space in trait/attribution with underscores.
         assert result == ("gwas", "LDL_cholesterol|1.2e-09|Kessler_et_al_2021")
 
+    def test_primary_gwas_extreme_pvalue_mlog(self) -> None:
+        from allelix.reports.vcf import _format_primary
+
+        result = _format_primary(
+            _ann(
+                source="gwas",
+                trait="Alzheimer disease",
+                p_value=None,
+                pvalue_mlog=499.301029995664,
+                attribution="GWAS Catalog",
+            )
+        )
+        assert result == ("gwas", "Alzheimer_disease|5.0e-500|GWAS_Catalog")
+
     def test_primary_pharmgkb(self) -> None:
         from allelix.reports.vcf import _format_primary
 
@@ -1035,3 +1049,28 @@ class TestUnknownAnnotator:
         # Attribution line (no LicenseDescriptor to source from).
         assert "##ALLELIX_Database=<Name=does_not_exist,Version=1.0>" in text
         assert "##ALLELIX_Attribution=<Name=does_not_exist" not in text
+
+
+class TestHeaderUtf8Normalization:
+    def test_bom_stripped_and_invalid_utf8_header_bytes_replaced(self, tmp_path: Path) -> None:
+        """Documented UTF-8 normalization: leading BOM stripped, non-UTF-8 bytes -> U+FFFD."""
+        input_vcf = tmp_path / "latin1_bom.vcf"
+        input_vcf.write_bytes(
+            b"\xef\xbb\xbf##fileformat=VCFv4.2\n"
+            b"##caller=caf\xe9\n"
+            b"#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\n"
+            b"1\t100\trs1\tA\tG\t50\tPASS\t.\tGT\t0/1\n"
+        )
+        out = tmp_path / "out.vcf"
+        render_vcf(
+            input_path=input_vcf,
+            output_path=out,
+            build="GRCh38",
+            annotators_used=[],
+            annotations_by_key={},
+            run_date=_fixed_date(),
+        )
+        raw = out.read_bytes()
+        assert raw.startswith(b"##fileformat=VCFv4.2\n")
+        assert b"##caller=caf\xef\xbf\xbd\n" in raw
+        assert b"1\t100\trs1\tA\tG\t50\tPASS\t.\tGT\t0/1\n" in raw

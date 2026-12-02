@@ -48,7 +48,7 @@ if TYPE_CHECKING:
 
     from allelix.models import Annotation
 
-_SUPPORTED_SCHEMA_VERSIONS = {str(version) for version in range(1, 17)}
+_SUPPORTED_SCHEMA_VERSIONS = {str(version) for version in range(1, 18)}
 
 # magnitude comparison tolerance. Magnitudes are scored on a
 # 0-10 scale; representation noise from JSON round-tripping (e.g. 7.5
@@ -90,6 +90,9 @@ class DiffResult:
     # Paired findings whose gene effects were not compared: one report has
     # none for them (2.8).
     consequence_uncompared: int = 0
+    # Published sites per rsID across the full compared reports (including
+    # unchanged findings), used to disambiguate changed/new/removed rows.
+    known_sites: dict[str, set[tuple[str, int]]] = field(default_factory=dict)
 
     @property
     def notes(self) -> list[str]:
@@ -107,13 +110,50 @@ class DiffResult:
         return bool(self.new or self.removed or self.changed)
 
 
+_CLINVAR_ALLELE_PREFIX = "clinvar:allele/"
+
+
+def _stable_cross_build_id(refs: object) -> str | None:
+    """Build-independent ClinVar allele identity from ``references``, else None.
+
+    NCBI ClinVar assigns one AlleleID across GRCh37 and GRCh38, so an rsID-less
+    ClinVar finding can pair across builds without heuristic text matching.
+    """
+    if not isinstance(refs, list):
+        return None
+    ids = sorted(
+        {
+            r
+            for r in refs
+            if isinstance(r, str)
+            and r.startswith(_CLINVAR_ALLELE_PREFIX)
+            and len(r) > len(_CLINVAR_ALLELE_PREFIX)
+        }
+    )
+    if not ids:
+        return None
+    return "ref:" + ",".join(ids)
+
+
 # The variant is named by its rsID, or by its locus when it has none
-# (ADR-0046), so findings without an rsID do not collide.
-def _diff_key_from_annotation(a: Annotation) -> tuple[str, str, str]:
+# (ADR-0046), so findings without an rsID do not collide. Across known
+# different builds (``ignore_sites``), an rsID-less finding with a stable
+# ClinVar allele ID in ``references`` uses that build-independent identity.
+def _diff_key_from_annotation(
+    a: Annotation, *, ignore_sites: bool = False
+) -> tuple[str, str, str]:
+    if ignore_sites and not a.rsid:
+        stable = _stable_cross_build_id(a.references)
+        if stable is not None:
+            return (a.source, stable, a.condition)
     return (a.source, annotation_label(a), a.condition)
 
 
-def _diff_key_from_dict(d: dict) -> tuple[str, str, str]:
+def _diff_key_from_dict(d: dict, *, ignore_sites: bool = False) -> tuple[str, str, str]:
+    if ignore_sites and not d.get("rsid"):
+        stable = _stable_cross_build_id(d.get("references"))
+        if stable is not None:
+            return (d["source"], stable, _baseline_condition(d))
     return (d["source"], public_dict_label(d), _baseline_condition(d))
 
 
@@ -322,14 +362,16 @@ def compute_diff(
     prev_groups: dict[_DiffKey, list[dict]] = defaultdict(list)
     for p in previous_annotations:
         site = None if ignore_sites else _site(p)
-        prev_groups[(*_diff_key_from_dict(p), p.get("alt"), site)].append(p)
+        prev_groups[
+            (*_diff_key_from_dict(p, ignore_sites=ignore_sites), p.get("alt"), site)
+        ].append(p)
 
     # A current finding takes the exact key when the baseline has it, else
     # the key of an older entry without the allele, the site or both. The
     # site is the published (trimmed) locus, as the baseline wrote it.
     curr_groups: dict[_DiffKey, list[Annotation]] = defaultdict(list)
     for c in pool:
-        identity = _diff_key_from_annotation(c)
+        identity = _diff_key_from_annotation(c, ignore_sites=ignore_sites)
         site = None if ignore_sites else _site(annotation_to_public_dict(c))
         candidates: list[_DiffKey] = [
             (*identity, c.alt, site),
@@ -414,12 +456,34 @@ def compute_diff(
     new.sort(key=lambda a: (-a.magnitude, a.rsid))
     removed.sort(key=lambda d: (-d.get("magnitude", 0.0), d.get("rsid", "")))
 
+    current_entries = [
+        *(annotation_to_public_dict(a) for a in current),
+        *(annotation_to_public_dict(c.current) for c in changed),
+    ]
+    current_sites = _collect_rsid_sites(current_entries)
+    previous_sites = _collect_rsid_sites(previous_annotations)
+    known_sites: dict[str, set[tuple[str, int]]] = defaultdict(set)
+    if ignore_sites:
+        # Cross-build runs compare distinct coordinate systems: only an rsID
+        # with multiple sites within one build's report is site-ambiguous.
+        for rsid, site_set in current_sites.items():
+            if len(site_set) >= 2:
+                known_sites[rsid].update(site_set)
+        for rsid, site_set in previous_sites.items():
+            if len(site_set) >= 2:
+                known_sites[rsid].update(site_set)
+    else:
+        for source_map in (current_sites, previous_sites):
+            for rsid, site_set in source_map.items():
+                known_sites[rsid].update(site_set)
+
     return DiffResult(
         new=new,
         removed=removed,
         changed=changed,
         previous_generated_at=previous_generated_at,
         consequence_uncompared=uncompared,
+        known_sites=dict(known_sites),
     )
 
 
@@ -442,18 +506,9 @@ def baseline_build_differs(previous: dict, build: str) -> str | None:
     return None
 
 
-def diff_sites(diff: DiffResult) -> dict[str, set[tuple[str, int]]]:
-    """The published sites of each rsID across the diff's new, changed and removed findings.
-
-    The site is what the diff pairs on (``_site``): the chromosome and
-    position each report publishes. A finding without one adds nothing.
-    """
+def _collect_rsid_sites(entries: list[dict]) -> dict[str, set[tuple[str, int]]]:
+    """Published ``(chrom, pos)`` sites per rsID across ``entries``."""
     sites: dict[str, set[tuple[str, int]]] = defaultdict(set)
-    entries = [
-        *(annotation_to_public_dict(a) for a in diff.new),
-        *(annotation_to_public_dict(c.current) for c in diff.changed),
-        *diff.removed,
-    ]
     for d in entries:
         site = _site(d)
         rsid = d.get("rsid")
@@ -462,11 +517,33 @@ def diff_sites(diff: DiffResult) -> dict[str, set[tuple[str, int]]]:
     return sites
 
 
-def diff_site_label(d: dict, sites: dict[str, set[tuple[str, int]]]) -> str | None:
-    """``chrom:pos`` of a diff entry whose rsID is at two or more sites in the diff, else None.
+def diff_sites(diff: DiffResult) -> dict[str, set[tuple[str, int]]]:
+    """The published sites of each rsID across the compared reports and diff entries.
 
-    Only then can two rows of one rsID be told apart by their site: a
-    finding that moved shows where it left and where it arrived (2.7.0).
+    Includes unchanged findings from ``diff.known_sites`` (populated by
+    ``compute_diff``) as well as new, changed, and removed findings so a
+    changed row names its site whenever another site of the same rsID is
+    present in either report. A finding without a published site adds nothing.
+    """
+    sites: dict[str, set[tuple[str, int]]] = defaultdict(
+        set, {rsid: set(site_set) for rsid, site_set in diff.known_sites.items()}
+    )
+    entries = [
+        *(annotation_to_public_dict(a) for a in diff.new),
+        *(annotation_to_public_dict(c.current) for c in diff.changed),
+        *diff.removed,
+    ]
+    for rsid, site_set in _collect_rsid_sites(entries).items():
+        sites[rsid].update(site_set)
+    return sites
+
+
+def diff_site_label(d: dict, sites: dict[str, set[tuple[str, int]]]) -> str | None:
+    """``chrom:pos`` of a diff entry whose rsID appears at two or more sites, else None.
+
+    Only then can rows of one rsID be told apart by their site — whether a
+    finding moved or another site of the same rsID stayed unchanged in the
+    compared reports.
     """
     site = _site(d)
     rsid = d.get("rsid")

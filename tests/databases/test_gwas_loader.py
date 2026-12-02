@@ -234,3 +234,78 @@ class TestMinRowsFloor:
         count = load_gwas_tsv(mock_gwas_tsv, db, source_url="test://at-floor", min_rows=1)
         assert count >= 1
         assert db.exists()
+
+
+class TestPvalueMlog:
+    """Extreme GWAS p-values (< 1e-308) are preserved in -log10(p) space without 0.0 underflow."""
+
+    @pytest.mark.parametrize(
+        ("p_raw", "mlog_raw", "expect_p", "expect_mlog"),
+        [
+            ("2E-15", "14.69897", 2e-15, 14.69897),
+            ("2E-15", "", 2e-15, 14.698970004336019),
+            ("1E-308", "308", 1e-308, 308.0),
+            ("1E-309", "309", None, 309.0),
+            ("5E-500", "499.30103", None, 499.30103),
+            ("5E-500", "", None, 499.301029995664),
+            ("0", "350.5", None, 350.5),
+            ("0", "", None, None),
+            ("", "8.0", 1e-8, 8.0),
+            ("", "400.0", None, 400.0),
+            ("NR", "NR", None, None),
+            ("nan", "inf", None, None),
+            ("-1e-5", "-3.0", None, None),
+        ],
+    )
+    def test_parse_gwas_pvalues(
+        self,
+        p_raw: str,
+        mlog_raw: str,
+        expect_p: float | None,
+        expect_mlog: float | None,
+    ) -> None:
+        from allelix.databases.gwas_loader import _parse_gwas_pvalues
+
+        p_val, mlog = _parse_gwas_pvalues(p_raw, mlog_raw)
+        if expect_p is None:
+            assert p_val is None
+        else:
+            assert p_val == pytest.approx(expect_p, rel=1e-9)
+        if expect_mlog is None:
+            assert mlog is None
+        else:
+            assert mlog == pytest.approx(expect_mlog, rel=1e-9)
+
+    def test_dedup_ranks_extreme_pvalues_by_mlog_and_persists_column(self, tmp_path: Path) -> None:
+        """Two studies below 1e-308 (1E-400 vs 1E-500) rank by PVALUE_MLOG, never tying at 0.0."""
+        from allelix.databases.gwas_loader import load_gwas_tsv
+
+        header = (
+            "SNPS\tDISEASE/TRAIT\tSTRONGEST SNP-RISK ALLELE\tP-VALUE\tPVALUE_MLOG\t"
+            "OR or BETA\t95% CI (TEXT)\tMAPPED_GENE\tSTUDY ACCESSION\tPUBMEDID\t"
+            "RISK ALLELE FREQUENCY\tCONTEXT\tMAPPED_TRAIT\tMAPPED_TRAIT_URI\n"
+        )
+        rows = (
+            "rs123456\tLDL cholesterol\trs123456-A\t1E-400\t400.0\t1.5\t[1.3-1.7]\t"
+            "APOE\tGCST0001\t111111\t0.2\tmissense\tLDL\thttp://example/1\n"
+            "rs123456\tLDL cholesterol\trs123456-A\t5E-500\t499.30103\t1.8\t[1.5-2.1]\t"
+            "APOE\tGCST0002\t222222\t0.2\tmissense\tLDL\thttp://example/1\n"
+        )
+        tsv = tmp_path / "gwas.tsv"
+        tsv.write_text(header + rows, encoding="utf-8")
+        db = tmp_path / "gwas.sqlite"
+        assert load_gwas_tsv(tsv, db, source_url="test://mlog") == 1
+        assert schema_is_current(db)
+
+        conn = sqlite3.connect(db)
+        try:
+            row = conn.execute(
+                "SELECT p_value, pvalue_mlog, study_accession FROM gwas_associations "
+                "WHERE rsid = 'rs123456'"
+            ).fetchone()
+        finally:
+            conn.close()
+        assert row is not None
+        assert row[0] is None
+        assert row[1] == pytest.approx(499.30103)
+        assert row[2] == "GCST0002"

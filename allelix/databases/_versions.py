@@ -40,7 +40,10 @@ CLINVAR_INTERPRETER_VERSION = 11
 # makes existing ClinPGx caches not ready, and `allelix db update` rebuilds
 # them, fetching the CPIC table again, so the change reaches them.
 PHARMGKB_INTERPRETER_VERSION = 1
-GNOMAD_SCHEMA_VERSION = 1
+# sv:2 adds ``faf95_max`` (gnomAD v4.1 outbred continental 95% lower-bound
+# filtering allele frequency, ``fafmax_faf95_max``) for BA1 common-allele
+# decisions while keeping missing singletons as NULL.
+GNOMAD_SCHEMA_VERSION = 2
 ALPHAMISSENSE_SCHEMA_VERSION = 1
 CADD_SCHEMA_VERSION = 1
 RSID_IDENTITY_SCHEMA_VERSION = 1

@@ -216,11 +216,13 @@ def test_a_split_sites_alt_name_does_not_depend_on_the_siblings_genotype(
 # ----- the documents say so -----
 
 
-def test_the_docs_state_that_sec_follows_vep_116_as_a_known_limitation():
+def test_the_docs_state_that_sec_follows_vep_116_with_padded_parity():
     text = docs("docs/formats.md")
     assert (
         "reads every TGA there as a stop, a Sec codon the edit leaves unchanged included" in text
     )
+    assert "padded with unchanged flanking bases that span a selenocysteine codon" in text
+    assert "padded and minimal spellings agree" in text
     for gone in (
         "remains Sec where",
         "kept Sec",
@@ -231,7 +233,6 @@ def test_the_docs_state_that_sec_follows_vep_116_as_a_known_limitation():
     changelog = docs("CHANGELOG.md").split("## [2.7.1]", 1)[0]
     known = changelog.split("### Known issues", 1)[1]
     assert "follow VEP 116 at selenocysteine (Sec) codons in the 25 selenoprotein genes" in known
-    assert "revisited in 2.9" in known
 
 
 def test_formats_narrows_vep_s_codon_one_answer_and_withholds_both_spellings():

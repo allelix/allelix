@@ -47,11 +47,13 @@ def _cache(path, coords):
             "INSERT INTO gnomad_frequencies (chrom,pos,ref,alt,rsid,af) VALUES (?,?,?,?,?,0.1)",
             coords,
         )
+        from allelix.databases._versions import GNOMAD_SCHEMA_VERSION
+
         conn.execute(
             "INSERT INTO database_versions "
             "(name,source_url,version,downloaded_at,record_count,local_version_tag) "
-            "VALUES ('gnomad','test://','synthetic','2001-01-01',?,'sv:1')",
-            (len(coords),),
+            "VALUES ('gnomad','test://','synthetic','2001-01-01',?,?)",
+            (len(coords), f"sv:{GNOMAD_SCHEMA_VERSION}"),
         )
         conn.commit()
     return path

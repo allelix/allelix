@@ -12,7 +12,7 @@ import pytest
 if TYPE_CHECKING:
     from pathlib import Path
 
-from allelix.models import Annotation
+from allelix.models import Annotation, annotation_to_public_dict
 from allelix.reports.diff import (
     ChangedAnnotation,
     DiffResult,
@@ -714,3 +714,189 @@ class TestBaselineInputValidation:
         baseline.write_text(json.dumps(payload), encoding="utf-8")
         loaded = load_previous_report(baseline)
         assert loaded["schema_version"] == "16"
+
+
+class TestCrossBuildRsidlessPairing:
+    """Cross-build --diff pairs rsID-less ClinVar findings by stable allele ID only."""
+
+    @staticmethod
+    def _rsidless_clinvar(
+        *,
+        pos: int,
+        allele_id: str | None = "42",
+        significance: str = "clinvar_pathogenic",
+        magnitude: float = 8.0,
+        alt: str = "A",
+        genotype_match: str = "AG",
+        condition: str = "Synthetic syndrome",
+        gene: str = "SYN1",
+    ) -> Annotation:
+        refs = [f"clinvar:allele/{allele_id}"] if allele_id is not None else []
+        return Annotation(
+            source="clinvar",
+            rsid="",
+            significance=significance,
+            category="clinical",
+            magnitude=magnitude,
+            description=f"{gene}: {condition}",
+            attribution="ClinVar",
+            genotype_match=genotype_match,
+            gene=gene,
+            condition=condition,
+            alt=alt,
+            locus=("1", pos),
+            locus_ref="G",
+            references=refs,
+        )
+
+    def test_same_allele_id_pairs_across_builds_as_unchanged(self) -> None:
+        prev = _public([self._rsidless_clinvar(pos=200100, allele_id="777")])
+        curr = [self._rsidless_clinvar(pos=300100, allele_id="777")]
+        diff = compute_diff(curr, prev, "2026-01-01", ignore_sites=True)
+        assert diff.new == [] and diff.removed == [] and diff.changed == []
+
+    def test_same_allele_id_reclassification_pairs_as_changed_across_builds(self) -> None:
+        prev = _public(
+            [
+                self._rsidless_clinvar(
+                    pos=200100, allele_id="777", significance="clinvar_pathogenic", magnitude=8.0
+                )
+            ]
+        )
+        curr = [
+            self._rsidless_clinvar(
+                pos=300100, allele_id="777", significance="clinvar_benign", magnitude=1.0
+            )
+        ]
+        diff = compute_diff(curr, prev, "2026-01-01", ignore_sites=True)
+        assert diff.new == [] and diff.removed == []
+        assert len(diff.changed) == 1
+        assert diff.changed[0].previous_significance == "clinvar_pathogenic"
+        assert diff.changed[0].current.significance == "clinvar_benign"
+
+    def test_distinct_allele_ids_with_same_gene_condition_ref_alt_never_pair(self) -> None:
+        prev = _public([self._rsidless_clinvar(pos=200100, allele_id="777")])
+        curr = [self._rsidless_clinvar(pos=300100, allele_id="888")]
+        diff = compute_diff(curr, prev, "2026-01-01", ignore_sites=True)
+        assert len(diff.new) == 1 and len(diff.removed) == 1 and diff.changed == []
+
+    def test_rsidless_without_stable_reference_never_pairs_heuristically(self) -> None:
+        prev = _public([self._rsidless_clinvar(pos=200100, allele_id=None)])
+        curr = [self._rsidless_clinvar(pos=300100, allele_id=None)]
+        diff = compute_diff(curr, prev, "2026-01-01", ignore_sites=True)
+        assert len(diff.new) == 1 and len(diff.removed) == 1 and diff.changed == []
+
+    def test_multiplicity_and_multiallelic_distinctions_preserved_across_builds(self) -> None:
+        prev = _public(
+            [
+                self._rsidless_clinvar(pos=200100, allele_id="777", alt="A", genotype_match="AG"),
+                self._rsidless_clinvar(pos=200100, allele_id="777", alt="A", genotype_match="AA"),
+                self._rsidless_clinvar(pos=200100, allele_id="778", alt="C", genotype_match="CG"),
+            ]
+        )
+        curr = [
+            self._rsidless_clinvar(pos=300100, allele_id="777", alt="A", genotype_match="AG"),
+            self._rsidless_clinvar(pos=300100, allele_id="778", alt="C", genotype_match="CG"),
+        ]
+        diff = compute_diff(curr, prev, "2026-01-01", ignore_sites=True)
+        assert diff.new == [] and diff.changed == []
+        assert len(diff.removed) == 1 and diff.removed[0]["genotype_match"] == "AA"
+
+    def test_same_build_still_uses_locus_even_when_allele_id_matches(self) -> None:
+        prev = _public([self._rsidless_clinvar(pos=200100, allele_id="777")])
+        curr = [self._rsidless_clinvar(pos=300100, allele_id="777")]
+        diff = compute_diff(curr, prev, "2026-01-01", ignore_sites=False)
+        assert len(diff.new) == 1 and len(diff.removed) == 1 and diff.changed == []
+
+
+class TestUnchangedSiblingSiteLabeling:
+    """Changed/new/removed rows show chrom:pos when another site of the same rsID is unchanged."""
+
+    @staticmethod
+    def _site_ann(pos: int, sig: str, mag: float) -> Annotation:
+        return Annotation(
+            source="clinvar",
+            rsid="rs900529101",
+            significance=sig,
+            category="clinical",
+            magnitude=mag,
+            description=f"Site {pos}",
+            attribution="ClinVar",
+            genotype_match="AG",
+            gene="GENE1",
+            condition="Condition",
+            alt="A",
+            locus=("1", pos),
+            locus_ref="G",
+        )
+
+    def test_changed_row_labeled_when_sibling_site_is_unchanged(self, tmp_path: Path) -> None:
+        from io import StringIO
+
+        from rich.console import Console
+
+        from allelix.reports._pipeline import AnalysisResult
+        from allelix.reports.diff import diff_site_label, diff_sites
+        from allelix.reports.html import render_html
+        from allelix.reports.terminal import render_terminal_diff
+
+        prev = _public(
+            [
+                self._site_ann(1000, "clinvar_pathogenic", 8.0),
+                self._site_ann(5000, "clinvar_benign", 1.0),
+            ]
+        )
+        curr = [
+            self._site_ann(1000, "clinvar_pathogenic", 8.0),  # unchanged!
+            self._site_ann(5000, "clinvar_pathogenic", 8.0),  # changed!
+        ]
+        diff = compute_diff(curr, prev, "2026-01-01")
+        assert len(diff.changed) == 1 and not diff.new and not diff.removed
+        sites = diff_sites(diff)
+        assert sites["rs900529101"] == {("1", 1000), ("1", 5000)}
+        assert diff_site_label(annotation_to_public_dict(diff.changed[0].current), sites) == (
+            "1:5000"
+        )
+
+        # Terminal diff shows 1:5000 under the rsID.
+        buf = StringIO()
+        render_terminal_diff(diff, Console(file=buf, force_terminal=False, width=200))
+        term = buf.getvalue()
+        assert "rs900529101" in term and "1:5000" in term
+
+        # HTML diff banner shows "rs900529101 at 1:5000".
+        result = AnalysisResult(
+            file_path=tmp_path / "sample.vcf",
+            parser_name="vcf",
+            parser_display_name="VCF",
+            sample_id="S1",
+            build="GRCh38",
+            total_variants=2,
+            skipped_count=0,
+            annotators_used=[("clinvar", "20260101")],
+            annotations=curr,
+        )
+        out_html = tmp_path / "report.html"
+        render_html(result, output_path=out_html, min_magnitude=0.0, diff=diff)
+        assert "rs900529101 at 1:5000" in out_html.read_text(encoding="utf-8")
+
+    def test_single_site_changed_row_stays_unlabeled(self) -> None:
+        from allelix.reports.diff import diff_site_label, diff_sites
+
+        prev = _public([self._site_ann(5000, "clinvar_benign", 1.0)])
+        curr = [self._site_ann(5000, "clinvar_pathogenic", 8.0)]
+        diff = compute_diff(curr, prev, "2026-01-01")
+        sites = diff_sites(diff)
+        assert diff_site_label(annotation_to_public_dict(diff.changed[0].current), sites) is None
+
+    def test_cross_build_single_site_reclassification_is_not_falsely_labeled_ambiguous(
+        self,
+    ) -> None:
+        from allelix.reports.diff import diff_site_label, diff_sites
+
+        prev = _public([self._site_ann(200100, "clinvar_benign", 1.0)])
+        curr = [self._site_ann(300100, "clinvar_pathogenic", 8.0)]
+        diff = compute_diff(curr, prev, "2026-01-01", ignore_sites=True)
+        assert len(diff.changed) == 1
+        sites = diff_sites(diff)
+        assert diff_site_label(annotation_to_public_dict(diff.changed[0].current), sites) is None

@@ -174,3 +174,48 @@ def test_same_or_unknown_build_does_not_erase_known_site_identity(tmp_path, buil
     _run(_source(tmp_path, "new", build, (100,)), data, out, build, baseline)
     diff = json.loads(out.read_text())["diff"]
     assert tuple(len(diff[k]) for k in ("new", "removed", "changed")) == (1, 1, 0)
+
+
+@pytest.mark.parametrize("old,new", [("GRCh37", "GRCh38"), ("GRCh38", "GRCh37")])
+@pytest.mark.parametrize("reclassified", [False, True])
+def test_rsidless_clinvar_finding_pairs_across_builds_by_allele_id(
+    tmp_path, old, new, reclassified
+):
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "config.toml").write_text(
+        "[sources]\nclinvar=true\npharmgkb=false\nsnpedia=false\ngwas=false\n"
+        "gnomad=false\nalphamissense=false\ncadd=false\nrsid_identity=false\n"
+    )
+    for build, pos in POSITIONS.items():
+        _write_clinvar(
+            data,
+            build,
+            [
+                _cv("", "1", pos, "G", "A", allele_id=901),
+            ],
+        )
+
+    def vcf_for(folder, build):
+        directory = tmp_path / folder
+        directory.mkdir(exist_ok=True)
+        return _vcf(
+            directory / "person.vcf",
+            [("1", POSITIONS[build], ".", "G", "A", 50, "PASS", ".", "GT:GQ", "0/1:99")],
+            build=build,
+        )
+
+    baseline = tmp_path / "baseline.json"
+    _run(vcf_for("old", old), data, baseline, old)
+    if reclassified:
+        with contextlib.closing(sqlite3.connect(data / clinvar_db_filename(new))) as conn, conn:
+            conn.execute(
+                "UPDATE clinvar_variants SET clinical_significance='Benign', aggregate='Benign'"
+            )
+    out = tmp_path / "current.json"
+    _run(vcf_for("new", new), data, out, new, baseline)
+    diff = json.loads(out.read_text())["diff"]
+    if reclassified:
+        assert tuple(len(diff[k]) for k in ("new", "removed", "changed")) == (0, 0, 1), diff
+    else:
+        assert tuple(len(diff[k]) for k in ("new", "removed", "changed")) == (0, 0, 0), diff

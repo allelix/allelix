@@ -130,7 +130,7 @@ def test_current_cache_tag_requires_the_new_vote(tmp_path, build, pos):
     from allelix.databases.gwas_loader import _CATEGORIZER_VERSION, schema_is_current
 
     data = caches(tmp_path / "data", gwas=[(R1, "A")])
-    assert _CATEGORIZER_VERSION == 6
+    assert _CATEGORIZER_VERSION == 7
     with contextlib.closing(sqlite3.connect(data / "gwas.sqlite")) as con, con:
         con.execute("UPDATE database_versions SET local_version_tag='cv:5' WHERE name='gwas'")
     assert not schema_is_current(data / "gwas.sqlite")

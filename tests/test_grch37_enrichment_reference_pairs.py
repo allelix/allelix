@@ -197,7 +197,9 @@ def _run(
             "INSERT INTO gnomad_frequencies (chrom, pos, ref, alt, rsid, af) VALUES (?,?,?,?,?,?)",
             freqs,
         )
-        _stamp(conn, "gnomad", len(freqs))
+        from allelix.databases._versions import GNOMAD_SCHEMA_VERSION
+
+        _stamp(conn, "gnomad", len(freqs), f"sv:{GNOMAD_SCHEMA_VERSION}")
         conn.commit()
     with contextlib.closing(sqlite3.connect(data / "alphamissense.sqlite")) as conn:
         conn.executescript(ALPHAMISSENSE_SCHEMA)

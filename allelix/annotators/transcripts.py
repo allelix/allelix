@@ -159,7 +159,13 @@ class TranscriptAnnotator(Annotator):
             (tx_path, pins.TRANSCRIPT_RECORD_NAME, ("transcripts", "exons"), tx_pin),
             (win_path, pins.WINDOW_RECORD_NAME, ("windows",), win_pin),
         ):
-            status = cache_state(path, record, tag=pins.SCHEMA_TAG, tables=tables)
+            status = cache_state(
+                path,
+                record,
+                tag=pins.SCHEMA_TAG,
+                tables=tables,
+                expected_source_sha256=pin,
+            )
             if not status.ready:
                 return status
             if not pin:

@@ -180,24 +180,18 @@ def resolve_batch(
         alt, chain_final = _plain_call(v, v.rsid)
         if alt is not None:
             alone[id(v)] = alt
-        (final if chain_final and CHAIN_FINAL else rest).append(v)
+        (final if chain_final else rest).append(v)
     # A plain VCF call that carries an ALT is named by the naming chain alone,
-    # which sets its rsID whatever the position lookups below would give it:
-    # they are skipped for it. One the chain finds to be the whole-call conflict
-    # keeps its read rsID there, so it takes the position lookups after the
-    # chain, as it took them before it (``_plain_call``).
-    plain = alone if FAST_PATH else {}
+    # skipping redundant pre-chain position lookups. A call the chain finds to
+    # be a whole-call conflict keeps its read rsID there and runs through the
+    # position lookups afterward so downstream conflict reporting stays exact.
+    _resolve_positions(rest, clinvar, gnomad, identity, resolved_coords)
+    name_by_chain(variants, before, clinvar=clinvar, gnomad=gnomad, identity=identity, alone=alone)
     if final:
-        _resolve_positions(rest, clinvar, gnomad, identity, resolved_coords)
-        name_by_chain(
-            variants, before, clinvar=clinvar, gnomad=gnomad, identity=identity, alone=plain
-        )
         conflicts = [v for v in final if v.naming_conflict]
         if conflicts:
             _resolve_positions(conflicts, clinvar, gnomad, identity, resolved_coords)
         if resolved_coords is not None:
-            # the chain's final name of a plain call that had none is a recovered
-            # rsID at the call's site, as the position lookups would record it
             for v in final:
                 alt = alone.get(id(v))
                 if (
@@ -209,14 +203,6 @@ def resolve_batch(
                     resolved_coords.setdefault(
                         v.rsid, (v.chromosome, v.position, (v.ref or "").upper(), alt)
                     )
-        return
-    _resolve_positions(variants, clinvar, gnomad, identity, resolved_coords)
-    name_by_chain(variants, before, clinvar=clinvar, gnomad=gnomad, identity=identity, alone=plain)
-
-
-# The naming chain alone names a plain VCF call that carries an ALT (``resolve_batch``);
-# False runs every call through the position lookups first, as the differential check does.
-CHAIN_FINAL = True
 
 
 def _plain_call(v: Variant, written0: str) -> tuple[str | None, bool]:
@@ -323,51 +309,6 @@ def _resolve_positions(
             variants[i].original_rsid = variants[i].rsid
             variants[i].rsid = view.rsid
     _name_listed(listed, identity)
-
-
-def _name_by_lowest_placement(
-    variants: list[Variant],
-    identity: RsidIdentityAnnotator | None,
-    resolved_coords: ResolvedCoords | None,
-) -> None:
-    """Name, in place, a call still without an rsID whose ALT the identity table places several on.
-
-    The last step of the order: where no written, listed or single placed
-    rsID named the carried ALT, and the identity table places more than one
-    rsID on that same ALT, the lowest-numbered of them names it, so the
-    choice does not depend on the table's row order. A split site's ALTs are
-    named by ``alt_naming``, which applies the same order.
-    """
-    if identity is None or not identity.is_ready():
-        return
-    pending = [
-        v
-        for v in variants
-        if not v.rsid.startswith("rs")
-        and v.split_site is None
-        and not v.rsid_view
-        and v.ref is not None
-        and (not v.is_no_call or v.is_half_call)
-        and v.chromosome
-        and v.position > 0
-        and v.build in _IDENTITY_BUILDS
-    ]
-    coords: ResolvedCoords = resolved_coords if resolved_coords is not None else {}
-    for build in {v.build for v in pending}:
-        group = [v for v in pending if v.build == build]
-        rows_at = identity.alleles_at_loci(build, {variant_locus(v) for v in group})
-        for v in group:
-            rows = rows_at.get(variant_locus(v))
-            if not rows:
-                continue
-            hit = resolve_rsid_at_locus(v.ref, *v.carried_pair, rows, lowest_on_tie=True)
-            if hit is None:
-                continue
-            rsid, pair = hit
-            v.original_rsid = v.original_rsid or v.rsid
-            v.rsid = rsid
-            if pair is not None:
-                coords[rsid] = (v.chromosome, v.position, *pair)
 
 
 def _name_listed_alleles(variants: list[Variant], identity: RsidIdentityAnnotator | None) -> None:
@@ -902,10 +843,7 @@ def name_by_chain(
                 v.rsid = v.listed_rsids[0]
             continue
         written0 = before.get(id(v), "")
-        if alone is not None:
-            alt = alone.get(id(v))
-        else:
-            alt = _alone_alt(v, written0) if FAST_PATH else None
+        alt = alone.get(id(v)) if alone is not None else _plain_call(v, written0)[0]
         if alt is not None:
             plain.setdefault(v.build, []).append((v, alt))
         elif recs := _records_of(v, written0):
@@ -915,7 +853,7 @@ def name_by_chain(
             (v.record_index, variant_locus(v)[0], v.position, v.ref, alt) for v, alt in singles
         ]
         names = name_plain(
-            items,  # type: ignore[arg-type]  # _alone_alt checked the index and REF
+            items,  # type: ignore[arg-type]  # _plain_call checked the index and REF
             build,
             clinvar=clinvar,
             identity=identity,
@@ -947,20 +885,8 @@ def name_by_chain(
             _apply_names(v, recs, named, before.get(id(v), v.rsid), split_named.get(i))
 
 
-# The one-record fast path (``name_alone``); False names every call by the general path, as
-# the equality check of the two does.
-FAST_PATH = True
-
-
-def _alone_alt(v: Variant, written0: str) -> str | None:
-    """The ALT of a call ``name_plain`` names, else None (``_plain_call``)."""
-    if v.rsid_view:
-        return None
-    return _plain_call(v, written0)[0]
-
-
 def _apply_alone(v: Variant, alt: str, named: Named, before: str) -> None:
-    """``_apply_names`` for a call ``name_alone`` named: one record and ALT, no rsID of its own."""
+    """``_apply_names`` for a call ``name_plain`` named: one record and ALT, no rsID of its own."""
     carried = [a.upper() for a in (v.allele1, v.allele2) if a and a != NO_CALL_MARKER]
     # the whole-call conflict, as ``_whole_call_conflict`` reads a plain call with no written
     # rsID: ClinVar's own or a recovered (gnomAD) rsID for the ALT foreign to the call (placed,
@@ -1251,11 +1177,6 @@ def _judged(one: RecordIn, carried: set[str], r: RecordIn) -> bool:
     ALTs (then every ALT is judged, as for the record itself).
     """
     return bool(set(one.alts) & carried) or not set(r.alts) & carried
-
-
-def _record_conflict(r: RecordIn, named: dict, carried: set[str]) -> bool:
-    """Whether any ALT the record's call carries is the identity conflict (``_conflict_alts``)."""
-    return bool(_conflict_alts(r, named, carried))
 
 
 def _whole_call_conflict(

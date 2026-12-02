@@ -121,6 +121,15 @@ def enriched_data(tmp_path, build_synthetic_clinvar_cache, mock_pharmgkb_dir, mo
         with contextlib.closing(sqlite3.connect(data / f"{name}.sqlite")) as conn:
             conn.execute(sql)
             conn.commit()
+    from allelix.databases.cache_state import (
+        integrity_stamp_path,
+        sha256_file,
+        write_integrity_stamp,
+    )
+
+    gnomad_db = data / "gnomad.sqlite"
+    if integrity_stamp_path(gnomad_db).exists():
+        write_integrity_stamp(gnomad_db, sha256=sha256_file(gnomad_db))
     (data / "config.toml").write_text("[sources]\ncadd = true\n", encoding="utf-8")
     return data
 
@@ -184,7 +193,7 @@ def test_enrichment_success_repeat_and_deduplicated_ownership(enriched_data, tmp
     "name,method",
     [
         ("rsid_identity", "translate_to_grch38"),
-        ("gnomad", "bulk_lookup_by_position"),
+        ("gnomad", "bulk_lookup_point_frequencies_by_position"),
         ("alphamissense", "bulk_lookup_by_position"),
         ("cadd", "bulk_lookup"),
     ],

@@ -150,8 +150,8 @@ def render_terminal_diff(
     from allelix.reports.diff import diff_site_label, diff_sites, summarize_diff
 
     summary = summarize_diff(diff)
-    # An rsID at two or more sites in the diff shows each row's site under it,
-    # as the main table does, so a moved finding's two rows can be told apart.
+    # An rsID at two or more sites across the compared reports (unchanged sites
+    # included) shows each row's site under it, as the main table does.
     sites = diff_sites(diff)
 
     def label(d: dict, fallback: str) -> str:

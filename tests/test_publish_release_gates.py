@@ -135,3 +135,18 @@ def test_preupload_steps_cannot_ignore_gate_errors():
     for step in _gate_steps():
         assert not step.get("continue-on-error"), step
         assert "always()" not in str(step.get("if", "")), step
+
+
+def test_ci_skips_full_test_matrix_on_version_tags():
+    ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    jobs = ci["jobs"]
+    lint_if = str(jobs["lint-and-test"].get("if", ""))
+    guard_if = str(jobs["version-tag-guard"].get("if", ""))
+    assert "!startsWith(github.ref, 'refs/tags/v')" in lint_if
+    assert "startsWith(github.ref, 'refs/tags/v')" in guard_if
+
+
+def test_publish_verifies_main_test_legs_and_tag_guard():
+    runs = "\n".join(str(step.get("run", "")) for step in _gate_steps())
+    assert 'check_ci_run "main" "lint-and-test (3.12)" "lint-and-test (3.14)"' in runs
+    assert 'check_ci_run "$TAG" "version-tag-guard"' in runs

@@ -71,3 +71,41 @@ def test_summary_card_values_wrap_long_unbroken_words(tmp_path):
     css = "".join(re.findall(r"<style>(.*?)</style>", page, re.S))
     rule = re.search(r"(?m)^\.card \.value\s*\{([^}]*)\}", css)
     assert rule and "overflow-wrap: anywhere" in rule.group(1)
+
+
+def test_coverage_drawer_and_site_tags_wrap_on_narrow_viewports(tmp_path):
+    """Coverage drawer, summary, site tags, and filter bar wrap cleanly at 320 px / 375 px."""
+    from allelix.reports.high_value import UNCHECKED_IDENTITY_CONFLICT, UncheckedSite
+
+    site = UncheckedSite(
+        rsid="rs786204890",
+        gene="VERY_LONG_GENE_SYMBOL_EXAMPLE",
+        name="",
+        reason=UNCHECKED_IDENTITY_CONFLICT,
+        call="A/G",
+        detail="chr10:87933147",
+        own_plp=True,
+    )
+    out = tmp_path / "drawer.html"
+    render_html(
+        _result([_ann()]),
+        output_path=out,
+        high_value_unchecked=[site.text],
+        high_value_unchecked_named=[site.text],
+        high_value_unchecked_sites=[site],
+    )
+    page = out.read_text()
+    assert '<details class="coverage-drawer">' in page
+    assert "VERY_LONG_GENE_SYMBOL_EXAMPLE (rs786204890)" in page
+    css = "".join(re.findall(r"<style>(.*?)</style>", page, re.S))
+    drawer_rule = re.search(r"(?m)^\.coverage-drawer\s*\{([^}]*)\}", css)
+    summary_rule = re.search(r"(?m)^\.coverage-drawer > summary\s*\{([^}]*)\}", css)
+    tags_rule = re.search(r"(?m)^\.site-tags\s*\{([^}]*)\}", css)
+    tag_rule = re.search(r"(?m)^\.site-tag\s*\{([^}]*)\}", css)
+    filters_rule = re.search(r"(?m)^\.filters\s*\{([^}]*)\}", css)
+    assert drawer_rule and "overflow-wrap: anywhere" in drawer_rule.group(1)
+    assert summary_rule and "overflow-wrap: anywhere" in summary_rule.group(1)
+    assert tags_rule and "flex-wrap: wrap" in tags_rule.group(1)
+    assert tag_rule and "overflow-wrap: anywhere" in tag_rule.group(1)
+    assert "max-width: 100%" in tag_rule.group(1)
+    assert filters_rule and "flex-wrap: wrap" in filters_rule.group(1)

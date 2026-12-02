@@ -438,3 +438,35 @@ def test_a_merged_record_without_an_id_is_the_conflict_where_its_split_form_is(
             count(report, "position_found_rsid_dropped"),
         )
     assert seen["merged"] == seen["bcftools"] == seen["vt"], seen
+
+
+@pytest.mark.parametrize("conflict_first", [True, False], ids=["conflict-first", "sibling-first"])
+def test_conflict_listed_record_beside_half_call_counts_no_listed_warnings(
+    tmp_path, conflict_first
+):
+    """A conflict record with listed rsIDs beside a sibling half call counts
+    neither listed_rsid_unbound nor listed_rsid_unnamed in either record order."""
+    rx1, rx2 = "rs880271291", "rs880271292"
+    r_ok = "rs880271293"
+    data = caches(
+        tmp_path / "data",
+        clinvar=[("", "1", P38, "G", "A"), ("", "1", P38, "G", "T")],
+        identity=[
+            (rx1, "1", ELSEWHERE, "G", "A"),
+            (rx2, "1", ELSEWHERE + 10, "G", "A"),
+            (r_ok, "1", P38, "G", "T"),
+        ],
+    )
+    # Non-complementary split site (both 0/1 -> Outcome.HALVES): the A record
+    # lists two foreign rsIDs (whole-call conflict on its own), while the T
+    # record is a valid half call sharing the split site.
+    conflict_rec = ("1", P38, f"{rx1};{rx2}", "G", "A", "0/1")
+    sibling_rec = ("1", P38, r_ok, "G", "T", "0/1")
+    rows = [conflict_rec, sibling_rec] if conflict_first else [sibling_rec, conflict_rec]
+    report = analyze(
+        data, vcf(tmp_path / "halves.vcf", rows, "GRCh38"), tmp_path / "out.json", "GRCh38"
+    )
+    assert count(report, "identity_locus_conflict") == 1, report["report_warnings"]
+    assert count(report, "listed_rsid_unbound") == 0, report["report_warnings"]
+    assert count(report, "listed_rsid_unnamed") == 0, report["report_warnings"]
+    assert clinvar_alts(report, build="GRCh38") == ["T"]

@@ -19,6 +19,13 @@ from allelix.reports._pipeline import AnalysisResult, BuildDiagnostics
 from allelix.reports._sources import SKIPPED, ReportWarning, SourceRecord
 from allelix.reports.association_text import strand_abstention_lines
 from allelix.reports.clinvar_text import common_allele_line, scored_down_line
+from allelix.reports.high_value import (
+    UNCHECKED_DI_CALL,
+    UNCHECKED_FOREIGN_ALLELES,
+    UNCHECKED_IDENTITY_CONFLICT,
+    UNCHECKED_PLACED_ELSEWHERE,
+    UncheckedSite,
+)
 from allelix.reports.html import (
     _DETAILS_SUMMARY_PLAIN,
     _DETAILS_UNCHECKED,
@@ -88,6 +95,24 @@ def _split(page: str) -> tuple[str, str]:
     return page[:start] + page[end:], page[start:end]
 
 
+def _coverage_drawer(page: str) -> str:
+    """Extract the ``<details class="coverage-drawer">...</details>`` block."""
+    start = page.index('<details class="coverage-drawer">')
+    # Handle one nested <details class="unchecked-all"> inside the drawer.
+    pos = start + len('<details class="coverage-drawer">')
+    depth = 1
+    while depth:
+        next_open = page.find("<details", pos)
+        next_close = page.index("</details>", pos)
+        if next_open != -1 and next_open < next_close:
+            depth += 1
+            pos = next_open + len("<details")
+        else:
+            depth -= 1
+            pos = next_close + len("</details>")
+    return page[start:pos]
+
+
 def _render(result: AnalysisResult, tmp_path: Path, **kwargs) -> str:
     out = tmp_path / "r.html"
     render_html(result, output_path=out, **kwargs)
@@ -129,18 +154,23 @@ def test_short_disclaimer_visible_full_notice_inside(page: str) -> None:
 
 def test_counts_and_notes_are_inside(page: str) -> None:
     outside, inside = _split(page)
-    texts = [
+    tech_texts = [
         *vcf_quality_lines(_full().vcf_quality),
-        scored_down_line(12),
-        common_allele_line(1),
-        "2 ClinVar row(s) not shown: their classification is not one Allelix scores yet.",
         *strand_abstention_lines(_full().strand_abstentions),
         "Not run by choice: CADD (turned off in config).",
     ]
-    texts = [_escape(text) for text in texts]
-    for text in texts:
+    for text in (_escape(t) for t in tech_texts):
         assert text and text in inside, text
         assert text not in outside, text
+    drawer = _coverage_drawer(page)
+    clinvar_texts = [
+        scored_down_line(12),
+        common_allele_line(1),
+        "2 ClinVar row(s) not shown: their classification is not one Allelix scores yet.",
+    ]
+    for text in (_escape(t) for t in clinvar_texts):
+        assert text and text in drawer, text
+        assert text not in inside, text
 
 
 def test_imputed_input_caution_is_visible(page: str) -> None:
@@ -158,13 +188,13 @@ def test_measured_input_method_is_inside(tmp_path: Path) -> None:
 
 
 def test_summary_line_sits_above_the_details(page: str) -> None:
-    line = (
-        '<p class="details-summary">Some calls could not be checked. '
-        "13 ClinVar rows were scored down. 2 ClinVar rows were not shown. "
-        "Details below.</p>"
-    )
+    line = '<p class="details-summary">Some calls could not be checked. Details below.</p>'
     assert line in page
     assert page.index(line) < page.index('<details class="tech-details">')
+    drawer = _coverage_drawer(page)
+    assert "13 ClinVar rows scored down" in drawer
+    assert "2 ClinVar rows not shown" in drawer
+    assert page.index('<div class="summary">') < page.index('<details class="coverage-drawer">')
 
 
 def test_plain_summary_without_counts(tmp_path: Path) -> None:
@@ -175,10 +205,115 @@ def test_plain_summary_without_counts(tmp_path: Path) -> None:
     assert "scored down" not in page
     assert REGULATORY_NOTICE in inside
     assert 'class="notice-warn"' not in outside
+    assert '<details class="coverage-drawer">' not in page
 
 
 def test_details_closed_by_default(page: str) -> None:
     assert '<details class="tech-details" open' not in page
+    assert '<details class="coverage-drawer" open' not in page
+
+
+def test_routine_chip_notices_consolidate_into_calm_coverage_drawer(tmp_path: Path) -> None:
+    """Routine chip/data-quality notices sit in one neutral drawer below summary cards,
+    never as loud top-of-page ``notice-warn`` banners."""
+    result = _result(
+        report_warnings=[
+            ReportWarning(
+                "identity_locus_conflict",
+                "3 call(s) carry an rsID that the rsID identity table places elsewhere on GRCh38.",
+                3,
+            ),
+            ReportWarning(
+                "clinvar_rsid_placed_elsewhere",
+                "2 call(s) carry the exact allele of a ClinVar row at their position.",
+                2,
+            ),
+        ],
+        clinvar_scored_down=4,
+    )
+    sites = [
+        UncheckedSite(
+            rsid=f"rs10000{i:02d}",
+            gene=f"GENE{i}",
+            name="",
+            reason=UNCHECKED_FOREIGN_ALLELES,
+            call="C/C",
+            own_plp=True,
+        )
+        for i in range(20)
+    ]
+    page = _render(
+        result,
+        tmp_path,
+        high_value_unchecked=[s.text for s in sites],
+        high_value_unchecked_named=[s.text for s in sites],
+        high_value_unchecked_sites=sites,
+    )
+    # Zero loud top-of-page warning banners for routine notices.
+    assert '<div class="notice-warn">' not in page
+    assert page.count('<details class="coverage-drawer">') == 1
+    assert page.index('<div class="summary">') < page.index('<details class="coverage-drawer">')
+    drawer = _coverage_drawer(page)
+    assert "20 unchecked sites" in drawer
+    assert "4 ClinVar rows scored down" in drawer
+    assert "2 placement notes" in drawer
+    # Reason explanation is stated once for all 20 sites (never repeated 20x).
+    assert drawer.count("Allele outside rsID&#x27;s known alleles (20):") == 1
+    for i in range(20):
+        assert f">GENE{i} (rs10000{i:02d})</span>" in drawer
+    # Routine warnings are inside the drawer, not loud orange banners.
+    assert "rsID identity table places elsewhere" in drawer
+    assert "exact allele of a ClinVar row" in drawer
+
+
+def test_multi_reason_rsid_is_deduplicated_in_coverage_drawer(tmp_path: Path) -> None:
+    """An rsID with multiple unchecked reasons (such as PTEN rs786204890) appears
+    once in the grouped site tags, with all reasons preserved in its tooltip."""
+    sites = [
+        UncheckedSite(
+            rsid="rs786204890",
+            gene="PTEN",
+            name="",
+            reason=UNCHECKED_IDENTITY_CONFLICT,
+            call="A/G",
+            detail="chr10:87933147",
+            own_plp=True,
+        ),
+        UncheckedSite(
+            rsid="rs786204890",
+            gene="PTEN",
+            name="",
+            reason=UNCHECKED_PLACED_ELSEWHERE,
+            call="A/G",
+            own_plp=True,
+        ),
+        UncheckedSite(
+            rsid="rs6025",
+            gene="F5",
+            name="Factor V Leiden",
+            reason=UNCHECKED_DI_CALL,
+            call="D/I",
+            high_value=True,
+        ),
+    ]
+    page = _render(
+        _result(),
+        tmp_path,
+        high_value_unchecked=[s.text for s in sites],
+        high_value_unchecked_named=[s.text for s in sites],
+        high_value_unchecked_sites=sites,
+    )
+    assert '<div class="notice-warn">' not in page
+    drawer = _coverage_drawer(page)
+    # 2 distinct rsIDs (PTEN deduplicated across 2 reasons + F5).
+    assert "2 unchecked sites" in drawer
+    assert drawer.count(">PTEN (rs786204890)</span>") == 1
+    assert drawer.count(">F5 (rs6025)</span>") == 1
+    # Secondary reason does not create a duplicate group for PTEN.
+    assert "rsID placed elsewhere in ClinVar" not in drawer
+    # Both per-site texts remain in the tooltip and collapsed detail list.
+    assert "ClinVar places this rsID elsewhere" in drawer
+    assert "rsID identity table does not give for this rsID" in drawer
 
 
 def test_notice_reader_uses_utf8_with_a_cp1252_platform_default(

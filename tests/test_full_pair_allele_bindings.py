@@ -172,5 +172,5 @@ def test_schema_16_is_written_and_read_as_the_one_28_schema(tmp_path):
     root = data(tmp_path / "data", [(RS, "A")], genotype="AC")
     path = source(tmp_path / "in.vcf", "GRCh38", "split", (RS, RS), alts="AC")
     report, _ = analyze(root, path, tmp_path / "out.json", "GRCh38")
-    assert report["schema_version"] == "16"
-    assert load_previous_report(tmp_path / "out.json")["schema_version"] == "16"
+    assert report["schema_version"] == "17"
+    assert load_previous_report(tmp_path / "out.json")["schema_version"] == "17"

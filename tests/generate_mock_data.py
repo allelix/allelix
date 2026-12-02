@@ -285,11 +285,12 @@ def generate_mock_gnomad(fixtures_dir: Path) -> None:
                 conn.execute(stmt)
         conn.executemany(
             "INSERT INTO gnomad_frequencies"
-            " (chrom, pos, ref, alt, rsid, af) VALUES (?, ?, ?, ?, ?, ?)",
+            " (chrom, pos, ref, alt, rsid, af, af_popmax, faf95_max)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             [
-                ("1", 11796321, "G", "A", "rs1801133", 0.35),
-                ("22", 19963748, "G", "A", "rs4680", 0.50),
-                ("19", 44908684, "T", "C", "rs429358", 0.15),
+                ("1", 11796321, "G", "A", "rs1801133", 0.35, 0.42, 0.40),
+                ("22", 19963748, "G", "A", "rs4680", 0.50, 0.55, 0.52),
+                ("19", 44908684, "T", "C", "rs429358", 0.15, 0.22, 0.20),
             ],
         )
         conn.execute(

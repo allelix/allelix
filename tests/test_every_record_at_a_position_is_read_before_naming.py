@@ -35,14 +35,9 @@ def _calls(tmp_path, build, alt_field, late_c, *, combine=True):
 @pytest.mark.parametrize("build", ["GRCh37", "GRCh38"])
 @pytest.mark.parametrize("alt_field", ["A", "A,<NON_REF>"])
 @pytest.mark.parametrize("late_c", [False, True])
-@pytest.mark.parametrize("optimized", [False, True])
-def test_the_third_record_can_reject_the_first_records_name(
-    tmp_path, monkeypatch, build, alt_field, late_c, optimized
-):
+def test_the_third_record_can_reject_the_first_records_name(tmp_path, build, alt_field, late_c):
     data = caches(tmp_path / "data", identity=[(R1, P38, "G", "C")])
     pos, calls = _calls(tmp_path, build, alt_field, late_c)
-    monkeypatch.setattr(_resolution, "FAST_PATH", optimized)
-    monkeypatch.setattr(_resolution, "CHAIN_FINAL", optimized)
     with RsidIdentityAnnotator(data) as identity:
         _resolution.resolve_batch(calls, clinvar=None, gnomad=None, identity=identity)
     (own,) = [v for v in calls if v.position == pos]

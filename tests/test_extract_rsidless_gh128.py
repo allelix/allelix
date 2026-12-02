@@ -107,6 +107,8 @@ def gnomad_data_dir(tmp_path: Path) -> Path:
                 ("19", 44908684, "T", "G", "rs429358", 0.08),
             ],
         )
+        from allelix.databases._versions import GNOMAD_SCHEMA_VERSION
+
         conn.execute(
             "INSERT INTO database_versions"
             " (name, source_url, version, downloaded_at, record_count,"
@@ -118,7 +120,7 @@ def gnomad_data_dir(tmp_path: Path) -> Path:
                 "4.1",
                 "2026-01-01T00:00:00Z",
                 4,
-                "sv:1",
+                f"sv:{GNOMAD_SCHEMA_VERSION}",
             ),
         )
         conn.commit()

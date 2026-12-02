@@ -83,13 +83,25 @@ def test_cli_never_substitutes_an_unnamed_overlap_but_vcf_keeps_it(
     tmp_path, monkeypatch, build, gene, has_effect
 ):
     from allelix.annotators.clinvar import clinvar_db_filename
+    from allelix.databases.cache_state import (
+        integrity_stamp_path,
+        sha256_file,
+        write_integrity_stamp,
+    )
 
     retained = _models()[0]
     data = _ready(tmp_path, monkeypatch, build, models=[retained])
     with contextlib.closing(sqlite3.connect(data / clinvar_db_filename(build))) as conn, conn:
         conn.execute("UPDATE clinvar_variants SET gene=?", (gene,))
-    with contextlib.closing(sqlite3.connect(data / f"transcripts.{build}.sqlite")) as conn, conn:
+    tx_db = data / f"transcripts.{build}.sqlite"
+    with contextlib.closing(sqlite3.connect(tx_db)) as conn, conn:
         write_dropped(conn, [(t.transcript, t.symbol, "rna_differs") for t in _transcripts()])
+    import json
+
+    stamp_data = json.loads(integrity_stamp_path(tx_db).read_text(encoding="utf-8"))
+    write_integrity_stamp(
+        tx_db, sha256=sha256_file(tx_db), source_sha256=stamp_data["source_sha256"]
+    )
     report, text, records, _, _ = _run(tmp_path / "run", data, build, [_line(alt="A", gt="0/1")])
     findings = [a for a in report["annotations"] if a["source"] == "clinvar"]
     assert len(findings) == 1 and findings[0]["gene"] == gene

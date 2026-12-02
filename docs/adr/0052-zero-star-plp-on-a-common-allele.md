@@ -1,6 +1,6 @@
 # ADR-0052: A zero-star ClinVar P/LP submission on a common allele leaves the default report
 
-**Status:** Accepted
+**Status:** Accepted (frequency metric for BA1 commonness superseded in part by ADR-0073)
 **Date:** 2026-10-17
 **Amends:** ADR-0045 (ClinVar rows scored against ClinVar's own
 classification). **Builds on:** ADR-0040 (gnomAD keys and the identity

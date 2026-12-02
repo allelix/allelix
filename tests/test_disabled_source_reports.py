@@ -263,7 +263,7 @@ def test_common_allele_cap_uses_only_enabled_evidence(tmp_path, build, source):
         f"clinvar.{build}.sqlite",
         "UPDATE clinvar_variants SET review_status='no assertion criteria provided'",
     )
-    sql(data, "gnomad.sqlite", "UPDATE gnomad_frequencies SET af=0.2")
+    sql(data, "gnomad.sqlite", "UPDATE gnomad_frequencies SET af=0.2, faf95_max=0.2")
     _configure(data)
     control, _ = _bytes(tmp_path, data, path, build, "analyze", FLOORS, "on")
     assert control["clinvar"]["common_allele_rows_scored_down"] > 0

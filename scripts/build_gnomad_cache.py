@@ -41,6 +41,8 @@ import contextlib
 import gzip
 import io
 import logging
+import multiprocessing
+import re
 import sqlite3
 import sys
 import time
@@ -55,6 +57,7 @@ if TYPE_CHECKING:
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from allelix.databases import manager
+from allelix.databases._versions import GNOMAD_SCHEMA_VERSION
 from allelix.databases.loader_utils import publish_cache
 from allelix.databases.schema import GNOMAD_SCHEMA
 from allelix.databases.staging import owned_staging
@@ -70,6 +73,17 @@ GNOMAD_FILENAME = "gnomad.exomes.v4.1.sites.chr{chrom}.vcf.bgz"
 ALL_CHROMOSOMES = [str(i) for i in range(1, 23)] + ["X", "Y"]
 
 _BATCH_SIZE = 50_000
+_MAX_RETRIES = 3
+_INSERT_SQL = (
+    "INSERT OR REPLACE INTO gnomad_frequencies "
+    "(chrom, pos, ref, alt, rsid, af, af_popmax, popmax, "
+    "af_afr, af_amr, af_asj, af_eas, af_fin, af_nfe, af_sas, faf95_max) "
+    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+)
+_NEEDED_INFO_RE = re.compile(
+    r"(?:^|;)(AF|AF_grpmax|grpmax|AF_afr|AF_amr|AF_asj|AF_eas|AF_fin|AF_nfe|AF_sas|"
+    r"fafmax_faf95_max)=([^;\r\n]*)"
+)
 
 
 def _parse_info_field(info: str) -> dict[str, str]:
@@ -110,6 +124,7 @@ _FreqRow = tuple[
     float | None,  # af_fin
     float | None,  # af_nfe
     float | None,  # af_sas
+    float | None,  # faf95_max (fafmax_faf95_max; NULL when omitted, e.g. singletons)
 ]
 
 
@@ -118,21 +133,30 @@ def _iter_vcf_records(
     rsid_filter: set[str] | None = None,
 ) -> Iterator[_FreqRow]:
     """Yield frequency records from a decompressed VCF text stream."""
+    find_needed = _NEEDED_INFO_RE.findall
     for line in fileobj:
         if line.startswith("#"):
             continue
-        fields = line.split("\t", 8)
-        if len(fields) < 8:
+        # Fast pre-filter on column 2 (ID) before allocating the multi-KB INFO string.
+        t1 = line.find("\t")
+        if t1 < 0:
             continue
-        rsid = fields[2]
+        t2 = line.find("\t", t1 + 1)
+        if t2 < 0:
+            continue
+        t3 = line.find("\t", t2 + 1)
+        if t3 < 0:
+            continue
+        rsid = line[t2 + 1 : t3]
         if rsid == "." or not rsid.startswith("rs"):
             continue
         if rsid_filter is not None and rsid not in rsid_filter:
             continue
 
+        fields = line.split("\t", 8)
+        if len(fields) < 8:
+            continue
         # Strip "chr" prefix — gnomAD VCFs use "chr1", we store "1".
-        # CADD also uses "1" (matches). AlphaMissense GRCh38 uses "chr1"
-        # — future joins will need to normalize both sides.
         chrom = fields[0].removeprefix("chr")
         try:
             pos = int(fields[1])
@@ -140,7 +164,7 @@ def _iter_vcf_records(
             continue
         ref = fields[3]
         alt = fields[4]
-        info = _parse_info_field(fields[7])
+        info = dict(find_needed(fields[7]))
 
         yield (
             chrom,
@@ -158,6 +182,7 @@ def _iter_vcf_records(
             _safe_float(info.get("AF_fin")),
             _safe_float(info.get("AF_nfe")),
             _safe_float(info.get("AF_sas")),
+            _safe_float(info.get("fafmax_faf95_max")),
         )
 
 
@@ -170,8 +195,10 @@ def _stream_vcf_gz_filtered(
     req = urllib.request.Request(url)
     # Allelix's own opener: a redirect to anything but HTTPS is refused.
     with manager.open_url(req, timeout=600) as resp:
-        decompressor = gzip.GzipFile(fileobj=resp)
-        text_stream = io.TextIOWrapper(decompressor, encoding="utf-8")
+        buffered_net = io.BufferedReader(resp, buffer_size=1024 * 1024)
+        decompressor = gzip.GzipFile(fileobj=buffered_net)
+        buffered_dec = io.BufferedReader(decompressor, buffer_size=1024 * 1024)
+        text_stream = io.TextIOWrapper(buffered_dec, encoding="utf-8")
         yield from _iter_vcf_records(text_stream, rsid_filter=rsid_filter)
 
 
@@ -199,6 +226,76 @@ def _load_manifest(path: Path) -> set[str]:
     return rsids
 
 
+def _iter_chrom_with_retries(
+    chrom: str,
+    *,
+    local_dir: Path | None,
+    rsid_filter: set[str] | None,
+    strict: bool,
+) -> Iterator[list[_FreqRow]]:
+    """Yield batches of frequency rows for one chromosome, retrying transient stream errors."""
+    attempts = _MAX_RETRIES if (local_dir is None and strict) else 1
+    for attempt in range(1, attempts + 1):
+        try:
+            if local_dir is not None:
+                vcf_path = local_dir / GNOMAD_FILENAME.format(chrom=chrom)
+                records = _read_local_vcf_gz(vcf_path, rsid_filter)
+            else:
+                url = GNOMAD_BASE_URL.format(chrom=chrom)
+                records = _stream_vcf_gz_filtered(url, rsid_filter)
+
+            batch: list[_FreqRow] = []
+            for record in records:
+                batch.append(record)
+                if len(batch) >= _BATCH_SIZE:
+                    yield batch
+                    batch = []
+            if batch:
+                yield batch
+            return
+        except (urllib.error.URLError, FileNotFoundError, OSError, EOFError) as exc:
+            if attempt < attempts:
+                wait_s = 5 * attempt
+                print(
+                    f"  RETRY chr{chrom} ({attempt}/{attempts}) after error: {exc} "
+                    f"(sleeping {wait_s}s)",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                time.sleep(wait_s)
+                continue
+            raise
+
+
+def _mp_worker_loop(
+    task_queue: multiprocessing.Queue[str | None],
+    result_queue: multiprocessing.Queue[tuple[str, list[_FreqRow] | None, str | None, float]],
+    local_dir: Path | None,
+    rsid_filter: set[str] | None,
+    strict: bool,
+) -> None:
+    """Worker process that streams assigned chromosomes and pushes row batches."""
+    while True:
+        chrom = task_queue.get()
+        if chrom is None:
+            return
+        chrom_t0 = time.monotonic()
+        print(f"Processing chr{chrom} (streaming, proc)...", flush=True)
+        try:
+            for batch in _iter_chrom_with_retries(
+                chrom,
+                local_dir=local_dir,
+                rsid_filter=rsid_filter,
+                strict=strict,
+            ):
+                result_queue.put((chrom, batch, None, 0.0))
+            result_queue.put((chrom, None, None, time.monotonic() - chrom_t0))
+        except Exception as exc:
+            result_queue.put(
+                (chrom, None, f"{type(exc).__name__}: {exc}", time.monotonic() - chrom_t0)
+            )
+
+
 def build_cache(
     output_path: Path,
     *,
@@ -206,6 +303,8 @@ def build_cache(
     manifest_path: Path | None = None,
     chromosomes: list[str] | None = None,
     local_dir: Path | None = None,
+    workers: int = 1,
+    strict: bool = False,
 ) -> None:
     """Build the gnomAD SQLite cache from local files or HTTPS streams."""
     chroms = chromosomes or ALL_CHROMOSOMES
@@ -226,81 +325,142 @@ def build_cache(
             )
             sys.exit(1)
 
+    worker_count = max(1, min(workers, 4, len(chroms)))
+    schema_stmts = [s.strip() for s in GNOMAD_SCHEMA.split(";") if s.strip()]
+    table_stmts = [s for s in schema_stmts if not s.upper().startswith("CREATE INDEX")]
+    index_stmts = [s for s in schema_stmts if s.upper().startswith("CREATE INDEX")]
+
     # A staging file of this build's own: another build of the same output can
     # neither publish nor remove it, and a failed build leaves none behind.
     with owned_staging(output_path) as tmp_path:
         with contextlib.closing(sqlite3.connect(tmp_path)) as conn:
             conn.execute("PRAGMA journal_mode = WAL")
             conn.execute("PRAGMA synchronous = NORMAL")
-            for stmt in GNOMAD_SCHEMA.split(";"):
-                stmt = stmt.strip()
-                if stmt:
-                    conn.execute(stmt)
+            for stmt in table_stmts:
+                conn.execute(stmt)
             conn.commit()
 
             total_records = 0
             t0 = time.monotonic()
 
-            for chrom in chroms:
-                chrom_t0 = time.monotonic()
-                if local_dir is not None:
-                    vcf_path = local_dir / GNOMAD_FILENAME.format(chrom=chrom)
-                    print(f"Processing {vcf_path}...")
-                else:
-                    print(f"Processing chr{chrom} (streaming)...")
-
-                try:
+            if worker_count == 1:
+                for chrom in chroms:
+                    chrom_t0 = time.monotonic()
                     if local_dir is not None:
-                        records = _read_local_vcf_gz(vcf_path, rsid_filter)
+                        vcf_path = local_dir / GNOMAD_FILENAME.format(chrom=chrom)
+                        print(f"Processing {vcf_path}...", flush=True)
                     else:
-                        url = GNOMAD_BASE_URL.format(chrom=chrom)
-                        records = _stream_vcf_gz_filtered(url, rsid_filter)
-
-                    batch: list[_FreqRow] = []
-                    chrom_count = 0
-                    for record in records:
-                        batch.append(record)
-                        if len(batch) >= _BATCH_SIZE:
-                            conn.executemany(
-                                "INSERT OR REPLACE INTO gnomad_frequencies "
-                                "(chrom, pos, ref, alt, rsid, af, af_popmax, popmax, "
-                                "af_afr, af_amr, af_asj, af_eas, af_fin, af_nfe, af_sas) "
-                                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                                batch,
-                            )
+                        print(f"Processing chr{chrom} (streaming)...", flush=True)
+                    try:
+                        chrom_count = 0
+                        for batch in _iter_chrom_with_retries(
+                            chrom,
+                            local_dir=local_dir,
+                            rsid_filter=rsid_filter,
+                            strict=strict,
+                        ):
+                            conn.executemany(_INSERT_SQL, batch)
                             chrom_count += len(batch)
-                            batch.clear()
-                    if batch:
-                        conn.executemany(
-                            "INSERT OR REPLACE INTO gnomad_frequencies "
-                            "(chrom, pos, ref, alt, rsid, af, af_popmax, popmax, "
-                            "af_afr, af_amr, af_asj, af_eas, af_fin, af_nfe, af_sas) "
-                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                            batch,
+                        conn.commit()
+                        total_records += chrom_count
+                        elapsed = time.monotonic() - chrom_t0
+                        print(
+                            f"  chr{chrom}: {chrom_count:,} records ({elapsed:.1f}s)", flush=True
                         )
-                        chrom_count += len(batch)
-                    conn.commit()
-                    total_records += chrom_count
-                    elapsed = time.monotonic() - chrom_t0
-                    print(f"  chr{chrom}: {chrom_count:,} records ({elapsed:.1f}s)")
-                except (urllib.error.URLError, FileNotFoundError, OSError) as exc:
-                    print(f"  ERROR processing chr{chrom}: {exc}", file=sys.stderr)
-                    continue
+                    except (urllib.error.URLError, FileNotFoundError, OSError, EOFError) as exc:
+                        print(f"  ERROR processing chr{chrom}: {exc}", file=sys.stderr, flush=True)
+                        if strict:
+                            raise
+                        continue
+            else:
+                ctx = multiprocessing.get_context("spawn")
+                task_queue: multiprocessing.Queue[str | None] = ctx.Queue()
+                result_queue: multiprocessing.Queue[
+                    tuple[str, list[_FreqRow] | None, str | None, float]
+                ] = ctx.Queue(maxsize=worker_count * 4)
+                for c in chroms:
+                    task_queue.put(c)
+                for _ in range(worker_count):
+                    task_queue.put(None)
 
+                procs = [
+                    ctx.Process(
+                        target=_mp_worker_loop,
+                        args=(task_queue, result_queue, local_dir, rsid_filter, strict),
+                    )
+                    for _ in range(worker_count)
+                ]
+                for p in procs:
+                    p.start()
+
+                chrom_counts: dict[str, int] = dict.fromkeys(chroms, 0)
+                pending_since_commit = 0
+                finished = 0
+                errors: list[tuple[str, str]] = []
+                try:
+                    while finished < len(chroms):
+                        chrom, batch, err_msg, elapsed = result_queue.get()
+                        if batch is not None:
+                            conn.executemany(_INSERT_SQL, batch)
+                            chrom_counts[chrom] += len(batch)
+                            pending_since_commit += len(batch)
+                            if pending_since_commit >= 250_000:
+                                conn.commit()
+                                pending_since_commit = 0
+                            continue
+                        finished += 1
+                        if err_msg is not None:
+                            print(
+                                f"  ERROR processing chr{chrom}: {err_msg}",
+                                file=sys.stderr,
+                                flush=True,
+                            )
+                            errors.append((chrom, err_msg))
+                            if strict:
+                                break
+                        else:
+                            total_records += chrom_counts[chrom]
+                            print(
+                                f"  chr{chrom}: {chrom_counts[chrom]:,} records ({elapsed:.1f}s)",
+                                flush=True,
+                            )
+                finally:
+                    for p in procs:
+                        if errors and strict and p.is_alive():
+                            p.terminate()
+                        p.join(timeout=10)
+                conn.commit()
+                if errors and strict:
+                    failed = ", ".join(f"{c} ({m})" for c, m in errors)
+                    msg = f"Strict build failed on chromosomes: {failed}"
+                    raise RuntimeError(msg)
+
+            print("Building indexes...", flush=True)
+            idx_t0 = time.monotonic()
+            for stmt in index_stmts:
+                conn.execute(stmt)
+            conn.commit()
+            print(f"  Indexes built ({time.monotonic() - idx_t0:.1f}s)", flush=True)
+
+            total_records = int(
+                conn.execute("SELECT COUNT(*) FROM gnomad_frequencies").fetchone()[0]
+            )
             if local_dir is not None:
                 source_url = str(local_dir)
             else:
                 source_url = GNOMAD_BASE_URL.replace("{chrom}", "*")
             conn.execute(
                 "INSERT OR REPLACE INTO database_versions "
-                "(name, source_url, version, downloaded_at, record_count) "
-                "VALUES (?, ?, ?, datetime('now'), ?)",
-                ("gnomad", source_url, "4.1", total_records),
+                "(name, source_url, version, downloaded_at, record_count, local_version_tag) "
+                "VALUES (?, ?, ?, datetime('now'), ?, ?)",
+                ("gnomad", source_url, "4.1", total_records, f"sv:{GNOMAD_SCHEMA_VERSION}"),
             )
             conn.commit()
 
-            print("Compacting database...")
-            conn.execute("VACUUM")
+            # Switch out of WAL before publishing so the SQLite file is a clean
+            # single-file rollback-journal database (ADR-0048).
+            conn.execute("PRAGMA journal_mode = DELETE")
+            conn.commit()
 
         publish_cache(tmp_path, output_path)
 
@@ -349,6 +509,17 @@ def main() -> None:
         help="Comma-separated list of chromosomes to process (e.g., '22,X').",
     )
     parser.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="Concurrent chromosome streams (1-4; default: 1).",
+    )
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="Retry transient stream errors and fail closed if any chromosome fails.",
+    )
+    parser.add_argument(
         "-v",
         "--verbose",
         action="store_true",
@@ -381,6 +552,8 @@ def main() -> None:
         manifest_path=args.manifest,
         chromosomes=chroms,
         local_dir=args.local_dir,
+        workers=args.workers,
+        strict=args.strict,
     )
 
 

@@ -91,7 +91,7 @@ def detail_fields(ann: Annotation) -> list[tuple[str, str]]:
             (
                 "Scored",
                 "Lowered: a zero-star submission (no assertion criteria) on an allele "
-                f"with a gnomAD frequency of {af:.3f}, 5% or more",
+                f"with a gnomAD FAF95 of {af:.3f}, 5% or more",
             )
         )
     return fields

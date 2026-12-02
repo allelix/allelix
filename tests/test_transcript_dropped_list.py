@@ -24,8 +24,21 @@ DROPPED = [
 
 
 def _drop(data, build, rows):
-    with contextlib.closing(sqlite3.connect(data / f"transcripts.{build}.sqlite")) as conn, conn:
+    import json
+
+    from allelix.databases.cache_state import (
+        integrity_stamp_path,
+        sha256_file,
+        write_integrity_stamp,
+    )
+
+    tx_db = data / f"transcripts.{build}.sqlite"
+    with contextlib.closing(sqlite3.connect(tx_db)) as conn, conn:
         write_dropped(conn, rows)
+    stamp_data = json.loads(integrity_stamp_path(tx_db).read_text(encoding="utf-8"))
+    write_integrity_stamp(
+        tx_db, sha256=sha256_file(tx_db), source_sha256=stamp_data["source_sha256"]
+    )
 
 
 def test_the_dropped_list_is_read_back_sorted_from_the_installed_cache(tmp_path, monkeypatch):

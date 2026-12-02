@@ -152,11 +152,13 @@ def _rare_in_gnomad(data: Path, rows: tuple[tuple[str, str, int, str, str, str],
             "VALUES (?, ?, ?, ?, ?, 0.000001)",
             [(chrom, pos, ref, alt, rsid) for rsid, chrom, pos, ref, alt, _ in rows],
         )
+        from allelix.databases._versions import GNOMAD_SCHEMA_VERSION
+
         conn.execute(
             "INSERT INTO database_versions (name, source_url, version, downloaded_at, "
             "record_count, local_version_tag) VALUES ('gnomad', 'test://', '1', '2001-01-01', ?, "
-            "'sv:1')",
-            (len(rows),),
+            "?)",
+            (len(rows), f"sv:{GNOMAD_SCHEMA_VERSION}"),
         )
         conn.commit()
 
@@ -280,6 +282,26 @@ class TestMultipleHomozygousWarning:
         # The Conflicting aggregate and the X call do not count.
         assert [w["count"] for w in warnings] == [3]
         assert warnings[0]["message"].startswith("3 variants are called homozygous")
+
+    def test_ancestry_enriched_af_popmax_does_not_trigger_multi_homozygote_warning(
+        self, tmp_path: Path, data: Path
+    ) -> None:
+        """ADR-0073: global af < 0.0001 with af_popmax >= 0.0001 is not rare."""
+        _clinvar(data, _HOM_ROWS)
+        _rare_in_gnomad(data, _HOM_ROWS)
+        # Raise af_popmax above homozygous_max_af on one autosomal P/LP variant
+        # while keeping global af = 1e-6 and faf95_max = NULL.
+        with contextlib.closing(sqlite3.connect(data / "gnomad.sqlite")) as conn:
+            conn.execute(
+                "UPDATE gnomad_frequencies SET af_popmax = 0.002, faf95_max = NULL "
+                "WHERE rsid = 'rs900950021'"
+            )
+            conn.commit()
+        calls = [(rsid, chrom, pos, "AA") for rsid, chrom, pos, *_ in _HOM_ROWS]
+        payload = _report(tmp_path, data, _array(tmp_path / "a.txt", calls))
+        assert not [
+            w for w in payload["report_warnings"] if w["code"] == "multiple_homozygous_plp"
+        ]
 
     def test_the_console_prints_it(self, tmp_path: Path, data: Path) -> None:
         _clinvar(data, _HOM_ROWS)

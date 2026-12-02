@@ -1418,9 +1418,9 @@ def _run_analysis_command(
         if other_build is not None:
             console.print(
                 f"[bold yellow]Note:[/bold yellow] the --diff baseline is on {other_build} and "
-                f"this run is on {result.build}; the builds differ, so findings with an rsID "
-                "are compared by variant and allele, not by position (a finding known only by "
-                "its position can still show as removed and new)."
+                f"this run is on {result.build}; the builds differ, so findings are compared by "
+                "rsID or stable ClinVar allele ID and allele, not by position (a finding known "
+                "only by its position without either ID can still show as removed and new)."
             )
         previous_input = (prev.get("input") or {}).get("file")
         if previous_input and previous_input != file_path.name:
@@ -1485,6 +1485,7 @@ def _run_analysis_command(
                 high_value_unchecked=[site.text for site in unchecked] or None,
                 high_value_unchecked_named=[site.text for site in inline],
                 high_value_unchecked_counts=counted,
+                high_value_unchecked_sites=unchecked or None,
             )
         console.print(f"[green]Wrote {rendered:,} annotation(s) to {literal(str(output))}[/green]")
 

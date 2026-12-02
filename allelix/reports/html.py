@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
@@ -65,7 +66,18 @@ from allelix.reports.clinvar_text import (
     scored_down_line,
     scored_down_variant_text,
 )
-from allelix.reports.high_value import DI_CALLS_NOT_CHECKED
+from allelix.reports.high_value import (
+    DI_CALLS_NOT_CHECKED,
+    UNCHECKED_DI_CALL,
+    UNCHECKED_FOREIGN_ALLELES,
+    UNCHECKED_IDENTITY_CONFLICT,
+    UNCHECKED_NOT_IN_FILE,
+    UNCHECKED_PLACED_ELSEWHERE,
+    UNCHECKED_SPLIT_SITE,
+    UNCHECKED_UNKNOWN_ALLELES,
+    UNCHECKED_UNPLACED,
+    UNCHECKED_VENDOR_PROBE,
+)
 from allelix.utils.plausibility import IMPLAUSIBLE, SUSPICIOUS, most_severe
 
 if TYPE_CHECKING:
@@ -76,6 +88,7 @@ if TYPE_CHECKING:
     from allelix.reports._pipeline import AnalysisResult, PanelCoverage
     from allelix.reports._sources import ReportWarning, SourceRecord
     from allelix.reports.diff import ChangedAnnotation, DiffResult
+    from allelix.reports.high_value import UncheckedSite
 
 
 # ---------------------------------------------------------------------------
@@ -234,6 +247,63 @@ a { color: var(--link); }
   padding: 1rem; margin: 1.5rem 0; border-radius: 4px; font-size: .95rem;
   overflow-wrap: anywhere;
 }
+.coverage-drawer {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--text-muted);
+  border-radius: 6px;
+  padding: .75rem 1rem;
+  margin: 0 0 1.5rem;
+  font-size: .9rem;
+  overflow-wrap: anywhere;
+}
+.coverage-drawer > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.coverage-drawer[open] > summary { margin-bottom: .75rem; }
+.coverage-section {
+  padding-top: .6rem;
+  margin-top: .6rem;
+  border-top: 1px solid var(--border-light);
+}
+.coverage-section:first-of-type {
+  padding-top: 0;
+  margin-top: 0;
+  border-top: none;
+}
+.coverage-section h3 {
+  font-size: .9rem;
+  margin: 0 0 .35rem;
+  color: var(--text);
+}
+.coverage-section p { margin: .25rem 0; }
+.coverage-section ul { margin: .35rem 0; padding-left: 1.25rem; }
+.coverage-reason { margin: .5rem 0; }
+.coverage-reason-note {
+  margin: 0 0 .35rem;
+  color: var(--text-muted);
+  font-size: .85rem;
+}
+.site-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin: .25rem 0 .5rem;
+}
+.site-tag {
+  display: inline-block;
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  font-family: 'SF Mono', 'Cascadia Code', Consolas, monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
 .notice table.panel-coverage {
   margin-top: .75rem; border-collapse: collapse; font-size: .85rem;
 }
@@ -282,7 +352,7 @@ details.education[open] summary { margin-bottom: .5rem; }
   background: var(--bg-surface); color: var(--text);
 }
 #search:focus { border-color: #1976d2; box-shadow: 0 0 0 2px rgba(25,118,210,.15); }
-.filters { display: flex; gap: 4px; }
+.filters { display: flex; flex-wrap: wrap; gap: 4px; }
 .filter-btn {
   padding: 6px 14px; border: 1px solid var(--border); border-radius: 6px;
   background: var(--bg-surface); cursor: pointer; font-size: 13px; color: var(--text);
@@ -739,17 +809,45 @@ def _vcf_quality_banner(lines: list[str]) -> str:
     return f'<div class="notice"><strong>Input quality.</strong><ul>{items}</ul></div>'
 
 
-def _report_warnings_banner(warnings: list[ReportWarning]) -> str:
-    """Report-level warnings (``report_warnings``), one ``notice-warn`` each.
+# Routine chip/data-quality warning codes consolidated into the neutral
+# coverage drawer below summary cards. Any other ReportWarning code stays
+# fail-open as a top-of-page warning banner.
+_COVERAGE_DRAWER_WARNING_CODES: frozenset[str] = frozenset(
+    {
+        "identity_locus_conflict",
+        "clinvar_rsid_placed_elsewhere",
+        "listed_rsid_unbound",
+        "listed_rsid_unnamed",
+        "position_found_rsid_dropped",
+        "compound_haplotype_records",
+    }
+)
 
-    ``di_calls_not_checked`` is left to the high-value section: since 2.6.2 it
-    names the D/I calls at high-value rsIDs and counts the rest by reason; the
-    JSON report names each.
+
+def _report_warnings_banner(warnings: list[ReportWarning]) -> str:
+    """Top-of-page hazard warnings (``report_warnings``), one ``notice-warn`` each.
+
+    ``di_calls_not_checked`` and routine chip/data-quality codes
+    (``_COVERAGE_DRAWER_WARNING_CODES``) are consolidated into the collapsible
+    coverage drawer below the summary cards; genuine run/file hazards stay
+    visible at the top.
     """
     return "".join(
         f'<div class="notice-warn"><strong>Warning.</strong> {_escape(w.message)}</div>'
         for w in warnings
-        if w.code != DI_CALLS_NOT_CHECKED
+        if w.code != DI_CALLS_NOT_CHECKED and w.code not in _COVERAGE_DRAWER_WARNING_CODES
+    )
+
+
+def _coverage_warnings_section(warnings: list[ReportWarning]) -> tuple[str, int]:
+    """Routine placement and rsID notes rendered neutrally inside the coverage drawer."""
+    routine = [w for w in warnings if w.code in _COVERAGE_DRAWER_WARNING_CODES]
+    if not routine:
+        return "", 0
+    items = "".join(f"<li>{_escape(w.message)}</li>" for w in routine)
+    return (
+        f'<div class="coverage-section"><h3>Placement &amp; rsID notes</h3><ul>{items}</ul></div>',
+        len(routine),
     )
 
 
@@ -784,15 +882,15 @@ def _sources_off_line(sources: list[SourceRecord]) -> str:
     return f'<p class="sources-off">Not run by choice: {names}.</p>'
 
 
-def _clinvar_banner(
+def _clinvar_coverage_section(
     scored_down: int,
     unrecognised: int,
     common_allele: int,
     scored_down_variants: list[Annotation] | None = None,
-) -> str:
-    """ADR-0045, ADR-0052: ClinVar rows that left the default report, and why.
+) -> tuple[str, int, int]:
+    """ADR-0045, ADR-0052: ClinVar rows scored down or not shown, inside the coverage drawer.
 
-    The scored-down variants are named, each with its submitter split.
+    Returns ``(html, total_scored_down, unrecognised)``.
     """
     lines = [
         line for line in (scored_down_line(scored_down), common_allele_line(common_allele)) if line
@@ -805,9 +903,13 @@ def _clinvar_banner(
             "Allelix scores yet."
         )
     if not lines:
-        return ""
+        return "", 0, 0
     items = "".join(f"<li>{_escape(line)}</li>" for line in lines)
-    return f'<div class="notice"><strong>ClinVar.</strong><ul>{items}</ul></div>'
+    return (
+        f'<div class="coverage-section"><h3>ClinVar scoring notes</h3><ul>{items}</ul></div>',
+        scored_down + common_allele,
+        unrecognised,
+    )
 
 
 def _strand_banner(abstentions: dict[str, dict[str, int]]) -> str:
@@ -829,9 +931,10 @@ def _gwas_banner(direction_conflict: int, abstentions: dict[str, dict[str, int]]
     return f'<div class="notice"><strong>GWAS Catalog.</strong> {text}</div>'
 
 
-# The top of the HTML report: a short disclaimer and the warnings that change
-# what a reader should do stay visible; the other notices, unchanged, sit in a
-# collapsed "Technical details" section. JSON and terminal output keep them all.
+# The top of the HTML report: a short disclaimer and genuine run/file hazard
+# warnings stay visible; general run notes sit in "Technical details", and
+# routine coverage/data-quality notes sit in one calm drawer below the summary
+# cards. JSON and terminal output keep every item unchanged.
 _SHORT_DISCLAIMER = (
     "This report shows what public databases say about the variants in your file. "
     "It is for information only, not medical advice or a diagnosis."
@@ -849,14 +952,7 @@ def _rows(count: int, verb: str) -> str:
 
 
 def _details_summary(*, unchecked: bool, scored_down: int, not_shown: int) -> str:
-    """The line above "Technical details", naming only what the section holds.
-
-    ``unchecked``: calls not checked (input quality or strand);
-    ``scored_down``: ClinVar rows scored down (aggregate cap and the
-    zero-star common-allele rule); ``not_shown``: ClinVar rows with a
-    classification Allelix does not score. With none of them, the
-    section holds only general notes and the line says so.
-    """
+    """The line above "Technical details", naming only what the section holds."""
     parts = [_DETAILS_UNCHECKED] if unchecked else []
     if scored_down:
         parts.append(_rows(scored_down, "scored down"))
@@ -888,47 +984,287 @@ def _hv_nocall_banner(warnings: list[str] | None) -> str:
     )
 
 
-def _hv_unchecked_banner(
+# Priority order when one rsID has multiple unchecked reasons in the HTML
+# coverage drawer: each distinct rsID is shown once under its primary reason.
+_UNCHECKED_REASON_ORDER: tuple[str, ...] = (
+    UNCHECKED_SPLIT_SITE,
+    UNCHECKED_IDENTITY_CONFLICT,
+    UNCHECKED_DI_CALL,
+    UNCHECKED_NOT_IN_FILE,
+    UNCHECKED_UNPLACED,
+    UNCHECKED_PLACED_ELSEWHERE,
+    UNCHECKED_FOREIGN_ALLELES,
+    UNCHECKED_UNKNOWN_ALLELES,
+    UNCHECKED_VENDOR_PROBE,
+)
+
+# Concise once-per-reason descriptions for the HTML coverage drawer. None
+# claims a disabled or missing source read the call.
+_UNCHECKED_REASON_INFO: dict[str, tuple[str, str]] = {
+    UNCHECKED_SPLIT_SITE: (
+        "Contradicting split VCF records",
+        "Sites written across multiple VCF records that contradict each other, "
+        "so no source read them. Not assessed: neither a finding nor a normal result.",
+    ),
+    UNCHECKED_IDENTITY_CONFLICT: (
+        "rsID placed at another locus",
+        "Calls at a position the rsID identity table does not give for that rsID, "
+        "so no source read the conflicting allele. Not assessed: neither a finding "
+        "nor a normal result.",
+    ),
+    UNCHECKED_DI_CALL: (
+        "Deletion/insertion (D/I) codes",
+        "Array calls written as D or I codes cannot be matched against variant "
+        "databases. Not assessed: neither a finding nor a normal result.",
+    ),
+    UNCHECKED_NOT_IN_FILE: (
+        "Reference-carried sites absent from VCF",
+        "No record in this VCF; the reference genome carries the ClinVar variant "
+        "allele here, so a homozygous carrier has no record either (a gVCF or "
+        "all-sites VCF distinguishes them). Not assessed.",
+    ),
+    UNCHECKED_UNPLACED: (
+        "Unplaced rsID list rows",
+        "Rows of the rsID and genotype list that could not be placed on this "
+        "build, so ClinVar could not check them.",
+    ),
+    UNCHECKED_PLACED_ELSEWHERE: (
+        "rsID placed elsewhere in ClinVar",
+        "ClinVar places these rsIDs elsewhere on this build, so ClinVar did not "
+        "report another variant's row at this position under them.",
+    ),
+    UNCHECKED_FOREIGN_ALLELES: (
+        "Allele outside rsID's known alleles",
+        "Calls naming a base that is not one of the rsID's own known alleles at "
+        "this position, so ClinVar did not match them to another rsID's row there.",
+    ),
+    UNCHECKED_UNKNOWN_ALLELES: (
+        "rsID alleles unknown at this position",
+        "Calls whose rsID has no known alleles at this position in any source, "
+        "so ClinVar did not check them against the variant there.",
+    ),
+    UNCHECKED_VENDOR_PROBE: (
+        "Vendor probes without an rsID",
+        "ClinVar does not match a vendor probe to the variant at its position, "
+        "so ClinVar did not check these sites.",
+    ),
+}
+
+_UNCHECKED_LINE_RE = re.compile(r"^(?P<site>.+?):\s+(?P<body>.+)$")
+_PARENS_ID_RE = re.compile(r"^(?P<label>.+?)\s+\((?P<id>[^()]+)\)$")
+_CALLED_PREFIX_RE = re.compile(r"^called\s+\S+,\s*", re.IGNORECASE)
+
+
+def _site_tag_label(gene: str, name: str, rsid: str) -> str:
+    """Compact ``GENE (rsID)`` tag for the coverage drawer."""
+    if gene:
+        return f"{gene} ({rsid})"
+    if name:
+        return f"{name} ({rsid})"
+    return rsid
+
+
+def _deduplicate_unchecked_sites(
+    sites: list[UncheckedSite],
+) -> list[tuple[str, str, str, str, tuple[str, ...]]]:
+    """Deduplicate multi-reason rsIDs, returning ``(reason, gene, name, rsid, texts)``."""
+    by_rsid: dict[str, list[UncheckedSite]] = defaultdict(list)
+    for site in sites:
+        by_rsid[site.rsid].append(site)
+
+    rank = {reason: idx for idx, reason in enumerate(_UNCHECKED_REASON_ORDER)}
+    deduped: list[tuple[str, str, str, str, tuple[str, ...]]] = []
+    for rsid, group in by_rsid.items():
+        ordered = sorted(group, key=lambda s: (rank.get(s.reason, len(rank)), s.reason))
+        primary = ordered[0]
+        gene = primary.gene or next((s.gene for s in ordered if s.gene), "")
+        name = primary.name or next((s.name for s in ordered if s.name), "")
+        texts = tuple(dict.fromkeys(s.text for s in ordered))
+        deduped.append((primary.reason, gene, name, rsid, texts))
+    return deduped
+
+
+def _parse_unchecked_line(line: str) -> tuple[str, str, str]:
+    """Fallback parser for raw unchecked site strings: ``(tag_label, site_id, reason_body)``."""
+    m = _UNCHECKED_LINE_RE.match(line)
+    if not m:
+        return line, line, ""
+    site_part, body = m.group("site").strip(), m.group("body").strip()
+    pm = _PARENS_ID_RE.match(site_part)
+    if pm:
+        label, site_id = pm.group("label").strip(), pm.group("id").strip()
+        gene = label.split()[0] if label else ""
+        tag = f"{gene} ({site_id})" if gene else site_id
+    else:
+        site_id = site_part
+        tag = site_part
+    reason_body = _CALLED_PREFIX_RE.sub("", body)
+    return tag, site_id, reason_body
+
+
+def _unchecked_coverage_section(
     sites: list[str] | None,
     named: list[str] | None = None,
     counts: list[str] | None = None,
-) -> str:
-    """High-value and Pathogenic sites the run could not check.
+    structured_sites: list[UncheckedSite] | None = None,
+) -> tuple[str, int]:
+    """High-value and Pathogenic sites not checked, grouped once per reason.
 
-    2.6.2: with ``counts`` (one line per kind of site not named), the banner
-    names only ``named`` and gives the counts; every site is in a collapsed
-    list below them. Without, each site is named, as before.
+    Inside the coverage drawer, named sites are deduplicated by rsID across
+    reasons and displayed as compact ``GENE (rsID)`` tags under a single
+    explanation per reason. Counted roll-up lines follow, and every full
+    per-site detail stays available in a nested collapsed ``<details>``.
+    Returns ``(section_html, distinct_site_count)``.
     """
-    if not sites:
-        return ""
-    items = "".join(f"<li>{_escape(s)}</li>" for s in sites)
-    if not counts:
-        return (
-            '<div class="notice-warn"><strong>High-value sites not checked.</strong> '
-            "These clinically important sites could not be fully checked; each line says "
-            f"what was not checked:<ul>{items}</ul></div>"
+    all_lines = list(sites) if sites else [s.text for s in (structured_sites or ())]
+    if not all_lines:
+        return "", 0
+
+    parts: list[str] = []
+    if structured_sites:
+        inline_sites = (
+            [s for s in structured_sites if s.named_inline] if counts else list(structured_sites)
         )
-    shown = "".join(f"<li>{_escape(s)}</li>" for s in [*(named or []), *counts])
-    total, n_named = len(sites), len(named or [])
-    subject = (
-        "1 clinically important site could not be fully checked"
-        if total == 1
-        else f"{total:,} clinically important sites could not be fully checked"
-    )
-    if n_named == 0:
-        clause = "none is named here and " + (
-            "it is counted by reason:" if total == 1 else "all are counted by reason:"
-        )
-    elif n_named == 1:
-        clause = "1 is named here and the rest are counted by reason:"
+        deduped = _deduplicate_unchecked_sites(inline_sites)
+        grouped: dict[str, list[tuple[str, str, str, tuple[str, ...]]]] = defaultdict(list)
+        for reason, gene, name, rsid, texts in deduped:
+            grouped[reason].append((gene, name, rsid, texts))
+        order = list(_UNCHECKED_REASON_ORDER)
+        for reason in sorted(
+            grouped, key=lambda r: (order.index(r) if r in order else len(order), r)
+        ):
+            entries = sorted(
+                grouped[reason], key=lambda item: (item[0].upper() or "\uffff", item[2])
+            )
+            heading, explanation = _UNCHECKED_REASON_INFO.get(
+                reason,
+                (reason.replace("_", " ").capitalize(), "Could not be fully checked."),
+            )
+            tags = "".join(
+                f'<span class="site-tag" title="{_escape(" | ".join(texts))}">'
+                f"{_escape(_site_tag_label(gene, name, rsid))}</span>"
+                for gene, name, rsid, texts in entries
+            )
+            parts.append(
+                '<div class="coverage-reason">'
+                f'<p class="coverage-reason-note"><strong>{_escape(heading)} '
+                f"({len(entries):,}):</strong> {_escape(explanation)}</p>"
+                f'<div class="site-tags">{tags}</div></div>'
+            )
+        distinct_total = len({s.rsid for s in structured_sites})
     else:
-        clause = f"{n_named:,} are named here and the rest are counted by reason:"
-    summary = "The 1 site not checked" if total == 1 else f"All {total:,} sites not checked"
+        inline_lines = list(named or []) if counts else list(all_lines)
+        seen_ids: dict[str, tuple[str, str, list[str]]] = {}
+        for line in inline_lines:
+            tag, site_id, reason_body = _parse_unchecked_line(line)
+            if site_id not in seen_ids:
+                seen_ids[site_id] = (tag, reason_body, [line])
+            else:
+                seen_ids[site_id][2].append(line)
+        by_body: dict[str, list[tuple[str, str, list[str]]]] = defaultdict(list)
+        for site_id, (tag, reason_body, lines_for_id) in seen_ids.items():
+            by_body[reason_body].append((tag, site_id, lines_for_id))
+        for reason_body, body_entries in by_body.items():
+            note = reason_body or "Could not be fully checked."
+            tags = "".join(
+                f'<span class="site-tag" title="{_escape(" | ".join(lines_for_id))}">'
+                f"{_escape(tag)}</span>"
+                for tag, _sid, lines_for_id in body_entries
+            )
+            parts.append(
+                '<div class="coverage-reason">'
+                f'<p class="coverage-reason-note"><strong>{len(body_entries):,} site(s):</strong> '
+                f"{_escape(note)}</p>"
+                f'<div class="site-tags">{tags}</div></div>'
+            )
+        distinct_total = len({_parse_unchecked_line(line)[1] for line in all_lines})
+
+    if counts:
+        count_items = "".join(f"<li>{_escape(line)}</li>" for line in counts)
+        parts.append(f'<ul class="coverage-counts">{count_items}</ul>')
+
+    total_entries = len(all_lines)
+    detail_items = "".join(f"<li>{_escape(line)}</li>" for line in all_lines)
+    detail_summary = (
+        "The 1 site not checked"
+        if total_entries == 1
+        else f"All {total_entries:,} sites not checked"
+    )
+    parts.append(
+        f'<details class="unchecked-all"><summary>{detail_summary}</summary>'
+        f"<ul>{detail_items}</ul></details>"
+    )
+
+    section_html = (
+        '<div class="coverage-section">'
+        "<h3>High-value &amp; pathogenic sites not checked</h3>"
+        f"{''.join(parts)}</div>"
+    )
+    return section_html, distinct_total
+
+
+def _coverage_drawer(
+    *,
+    warnings: list[ReportWarning],
+    unchecked_sites_text: list[str] | None,
+    unchecked_named: list[str] | None,
+    unchecked_counts: list[str] | None,
+    unchecked_structured: list[UncheckedSite] | None,
+    clinvar_scored_down: int,
+    clinvar_unrecognised: int,
+    clinvar_common_allele: int,
+    clinvar_scored_down_variants: list[Annotation] | None,
+) -> str:
+    """One calm, neutral-styled collapsible drawer below summary cards.
+
+    Consolidates routine chip/data-quality notices (``identity_locus_conflict``,
+    ``clinvar_rsid_placed_elsewhere``, ``High-value sites not checked``,
+    ``ClinVar rows scored down``) without emitting loud top-of-page warning
+    banners. Omitted when none of these items are present.
+    """
+    unchecked_html, n_unchecked = _unchecked_coverage_section(
+        unchecked_sites_text,
+        unchecked_named,
+        unchecked_counts,
+        unchecked_structured,
+    )
+    placement_html, n_placement = _coverage_warnings_section(warnings)
+    clinvar_html, n_scored_down, n_not_shown = _clinvar_coverage_section(
+        clinvar_scored_down,
+        clinvar_unrecognised,
+        clinvar_common_allele,
+        clinvar_scored_down_variants,
+    )
+    sections = [s for s in (unchecked_html, placement_html, clinvar_html) if s]
+    if not sections:
+        return ""
+
+    summary_parts: list[str] = []
+    if n_unchecked:
+        summary_parts.append(
+            "1 unchecked site" if n_unchecked == 1 else f"{n_unchecked:,} unchecked sites"
+        )
+    if n_scored_down:
+        summary_parts.append(
+            "1 ClinVar row scored down"
+            if n_scored_down == 1
+            else f"{n_scored_down:,} ClinVar rows scored down"
+        )
+    if n_not_shown:
+        summary_parts.append(
+            "1 ClinVar row not shown"
+            if n_not_shown == 1
+            else f"{n_not_shown:,} ClinVar rows not shown"
+        )
+    if n_placement:
+        summary_parts.append(
+            "1 placement note" if n_placement == 1 else f"{n_placement:,} placement notes"
+        )
+    summary_suffix = f" ({' · '.join(summary_parts)})" if summary_parts else ""
     return (
-        '<div class="notice-warn"><strong>High-value sites not checked.</strong> '
-        f"{subject}; {clause}"
-        f'<ul>{shown}</ul><details class="unchecked-all"><summary>{summary}'
-        f"</summary><ul>{items}</ul></details></div>"
+        '<details class="coverage-drawer">'
+        f"<summary>Coverage &amp; data-quality notes{_escape(summary_suffix)}</summary>"
+        f"{''.join(sections)}</details>"
     )
 
 
@@ -1634,12 +1970,14 @@ def render_html(
     high_value_unchecked: list[str] | None = None,
     high_value_unchecked_named: list[str] | None = None,
     high_value_unchecked_counts: list[str] | None = None,
+    high_value_unchecked_sites: list[UncheckedSite] | None = None,
 ) -> int:
     """Write a self-contained HTML report. Returns the number of annotations rendered.
 
-    ``high_value_unchecked`` lists every unchecked site; with
-    ``high_value_unchecked_counts`` the banner names only
-    ``high_value_unchecked_named`` and counts the rest (2.6.2).
+    Routine chip/data-quality notices (unchecked clinically important sites,
+    placement/rsID notes, and ClinVar rows scored down) are consolidated into
+    one calm collapsible coverage drawer below the summary cards. Top-of-page
+    warning banners are reserved for genuine run/file hazards.
     """
     filtered = result.filter(
         min_magnitude=min_magnitude,
@@ -1662,8 +2000,16 @@ def render_html(
         f"{_display(name)} ({version or 'unknown'})" for name, version in result.annotators_used
     )
 
-    unchecked_banner = _hv_unchecked_banner(
-        high_value_unchecked, high_value_unchecked_named, high_value_unchecked_counts
+    coverage_drawer = _coverage_drawer(
+        warnings=result.report_warnings,
+        unchecked_sites_text=high_value_unchecked,
+        unchecked_named=high_value_unchecked_named,
+        unchecked_counts=high_value_unchecked_counts,
+        unchecked_structured=high_value_unchecked_sites,
+        clinvar_scored_down=result.clinvar_scored_down,
+        clinvar_unrecognised=result.clinvar_unrecognised,
+        clinvar_common_allele=result.clinvar_common_allele,
+        clinvar_scored_down_variants=result.clinvar_scored_down_variants,
     )
     build_warn = ""
     diag = result.build_diagnostics
@@ -1686,8 +2032,8 @@ def render_html(
         from allelix.models import annotation_to_public_dict
         from allelix.reports.diff import diff_site_label, diff_sites, summarize_diff
 
-        # A changed finding names its site when its rsID is at two or more
-        # sites in the diff, as the terminal tables do.
+        # A changed finding names its site when its rsID appears at two or more
+        # sites across the compared reports (unchanged sites included).
         sites = diff_sites(diff)
 
         def at_site(c: ChangedAnnotation) -> str:
@@ -1825,17 +2171,10 @@ def render_html(
         + array_quality_lines(result.array_quality, result.probe_classes)
         + placement_lines(result.placement)
     )
-    common = result.clinvar_common_allele
     # An imputed input's caution (confirm by direct genotyping) stays in view.
     imputed = is_imputed(result.input_method)
     counts = [
         _vcf_quality_banner(input_quality),
-        _clinvar_banner(
-            result.clinvar_scored_down,
-            result.clinvar_unrecognised,
-            common,
-            result.clinvar_scored_down_variants,
-        ),
         _strand_banner(result.strand_abstentions),
         _gwas_banner(result.gwas_direction_conflict, result.strand_abstentions),
     ]
@@ -1844,8 +2183,8 @@ def render_html(
             result.vcf_quality, result.array_quality, result.probe_classes
         )
         or bool(strand_abstention_lines(result.strand_abstentions)),
-        scored_down=result.clinvar_scored_down + common,
-        not_shown=result.clinvar_unrecognised,
+        scored_down=0,
+        not_shown=0,
     )
     details = _technical_details(
         [
@@ -1907,7 +2246,6 @@ def render_html(
         f"{_report_warnings_banner(result.report_warnings)}"
         f"{_sources_failed_banner(result.sources, result.report_warnings)}"
         f"{_hv_nocall_banner(high_value_no_calls)}"
-        f"{unchecked_banner}"
         f"{_input_method_banner(result.input_method) if imputed else ''}"
         f"{details}"
         f"{_panel_coverage_section(result.panel_coverage(filtered), result.parser_name)}"
@@ -1915,6 +2253,7 @@ def render_html(
         f"{_MAGNITUDE_LEGEND}"
         f"{diff_banner}"
         f'<div class="summary">{summary_cards}</div>'
+        f"{coverage_drawer}"
         f"{floor_note}"
         f"{controls}"
         f"{body}"

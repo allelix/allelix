@@ -1,6 +1,6 @@
 # ADR-0050: Zygosity codes, file-declared haploid calls, a named "not assessed", and the multi-homozygote warning
 
-**Status:** Accepted
+**Status:** Accepted (frequency metric for rarity/plausibility superseded in part by ADR-0073)
 **Date:** 2026-10-15
 **Amends:** ADR-0041 (plausibility). **Builds on:** ADR-0047 (half calls),
 ADR-0049 (`report_warnings`).

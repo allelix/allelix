@@ -11,10 +11,12 @@ from __future__ import annotations
 import contextlib
 import csv
 import hashlib
+import math
 import re
 import sqlite3
 from collections import Counter
 from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, cast
 
 from allelix.databases.loader_utils import publish_cache
@@ -34,7 +36,9 @@ GWAS_DB_FILENAME = "gwas.sqlite"
 
 INSERT_BATCH_SIZE = 5_000
 
-_CATEGORIZER_VERSION = 6
+# cv:7 stores PVALUE_MLOG (-log10(p)) so extreme p-values (< 1e-308) preserve
+# ranking and display precision without underflowing to IEEE-754 0.0.
+_CATEGORIZER_VERSION = 7
 
 # Source rows skipped because their risk allele is not the row's own SNP's:
 # the risk field names another rsID, or something that is not an rsID.
@@ -78,6 +82,7 @@ _REQUIRED_GWAS_COLUMNS = frozenset(
         "risk_allele",
         "trait",
         "p_value",
+        "pvalue_mlog",
         "or_beta",
         "ci_text",
         "gene",
@@ -448,13 +453,83 @@ def _risk_allele_for(snp: str, field: str) -> tuple[str | None, str | None]:
     return None, RISK_OTHER_SNP if _RSID_RE.match(prefix) else RISK_UNATTRIBUTED
 
 
+# Values below 1e-308 approach or cross IEEE-754 float64 underflow and are
+# preserved in -log10(p) space (`pvalue_mlog`) with `p_value = None` rather
+# than underflowing to 0.0.
+_MIN_NORMAL_P = 1e-308
+_MAX_NORMAL_MLOG = 308.0
+
+
 def _safe_float(value: str) -> float | None:
     if not value or value.strip().upper() == "NR":
         return None
     try:
-        return float(value)
+        parsed = float(value)
     except ValueError:
         return None
+    return parsed if math.isfinite(parsed) else None
+
+
+def _parse_gwas_pvalues(p_raw: str, mlog_raw: str) -> tuple[float | None, float | None]:
+    """Parse ``(P-VALUE, PVALUE_MLOG)`` into ``(p_value, pvalue_mlog)``.
+
+    Preserves extreme p-values (``< 1e-308``) in ``-log10(p)`` space without
+    IEEE-754 underflow to ``0.0``:
+    - Uses EBI's ``PVALUE_MLOG`` column when valid and non-negative; otherwise
+      computes ``-log10(p)`` from ``P-VALUE`` in arbitrary-precision Decimal
+      space.
+    - Stores ``p_value = None`` (never ``0.0``) whenever the p-value is zero
+      or below ``1e-308``, keeping the exact significance in ``pvalue_mlog``.
+    """
+    mlog = _safe_float(mlog_raw)
+    if mlog is not None and mlog < 0.0:
+        mlog = None
+
+    p_dec: Decimal | None = None
+    stripped_p = p_raw.strip()
+    if stripped_p and stripped_p.upper() != "NR":
+        try:
+            candidate = Decimal(stripped_p)
+        except InvalidOperation:
+            candidate = None
+        if candidate is not None and candidate.is_finite() and candidate > 0:
+            p_dec = candidate
+
+    if mlog is None and p_dec is not None:
+        exp = p_dec.adjusted()
+        mantissa = float(p_dec.scaleb(-exp))
+        mlog = max(0.0, -(math.log10(mantissa) + exp))
+
+    p_value: float | None = None
+    if p_dec is not None:
+        if mlog is None or mlog <= _MAX_NORMAL_MLOG:
+            val = float(p_dec)
+            if math.isfinite(val) and val >= _MIN_NORMAL_P:
+                p_value = val
+    elif (not stripped_p or stripped_p.upper() == "NR") and (
+        mlog is not None and mlog <= _MAX_NORMAL_MLOG
+    ):
+        val = 10.0 ** (-mlog)
+        if math.isfinite(val) and val >= _MIN_NORMAL_P:
+            p_value = val
+
+    return p_value, mlog
+
+
+def _is_more_significant(
+    mlog: float | None,
+    p_value: float | None,
+    existing_mlog: float | None,
+    existing_p: float | None,
+) -> bool:
+    """True when the candidate row is strictly more significant than existing."""
+    if mlog is not None:
+        if existing_mlog is None:
+            return True
+        return mlog > existing_mlog
+    if existing_mlog is not None:
+        return False
+    return p_value is not None and (existing_p is None or p_value < existing_p)
 
 
 class GwasRecords:
@@ -521,7 +596,9 @@ def _gwas_records(tsv_path: Path, skipped: Counter[str]) -> Iterator[dict[str, o
             if not trait:
                 continue
 
-            p_value = _safe_float(row.get("P-VALUE", ""))
+            p_value, pvalue_mlog = _parse_gwas_pvalues(
+                row.get("P-VALUE", ""), row.get("PVALUE_MLOG", "")
+            )
             risk_allele, skip = _risk_allele_for(
                 snp_field, row.get("STRONGEST SNP-RISK ALLELE") or ""
             )
@@ -553,6 +630,7 @@ def _gwas_records(tsv_path: Path, skipped: Counter[str]) -> Iterator[dict[str, o
                 "risk_allele": risk_allele,
                 "trait": trait,
                 "p_value": p_value,
+                "pvalue_mlog": pvalue_mlog,
                 "or_beta": or_beta,
                 "ci_text": ci_text,
                 "gene": gene,
@@ -565,12 +643,13 @@ def _gwas_records(tsv_path: Path, skipped: Counter[str]) -> Iterator[dict[str, o
             }
 
             existing = best.get(key)
-            if existing is None:
+            if existing is None or _is_more_significant(
+                pvalue_mlog,
+                p_value,
+                cast("float | None", existing["pvalue_mlog"]),
+                cast("float | None", existing["p_value"]),
+            ):
                 best[key] = record
-            else:
-                ep = cast("float | None", existing["p_value"])
-                if p_value is not None and (ep is None or p_value < ep):
-                    best[key] = record
 
     yield from best.values()
 
@@ -756,10 +835,10 @@ def load_gwas_tsv(
             conn.execute("ALTER TABLE database_versions ADD COLUMN content_hash TEXT")
             insert_sql = (
                 "INSERT INTO gwas_associations "
-                "(rsid, risk_allele, trait, p_value, or_beta, ci_text, "
+                "(rsid, risk_allele, trait, p_value, pvalue_mlog, or_beta, ci_text, "
                 "gene, study_accession, pubmed_id, risk_allele_frequency, "
                 "context, mapped_trait_uri, trait_category) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
             )
             batch: list[tuple] = []
             count = 0
@@ -771,6 +850,7 @@ def load_gwas_tsv(
                         record["risk_allele"],
                         record["trait"],
                         record["p_value"],
+                        record["pvalue_mlog"],
                         record["or_beta"],
                         record["ci_text"],
                         record["gene"],

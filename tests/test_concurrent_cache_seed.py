@@ -31,6 +31,7 @@ def reproduce(root: Path) -> dict:
         risk_allele="A",
         trait="Synthetic trait",
         p_value=1e-9,
+        pvalue_mlog=9.0,
         or_beta=1.1,
         ci_text="",
         gene="TEST",

@@ -144,30 +144,47 @@ def test_only_general_notes_give_the_neutral_line(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("fields", "expected"),
+    ("fields", "expected_details", "expected_drawer"),
     [
         (
             {"vcf_quality": VcfQualityStats(is_gvcf=True, low_quality_calls=3)},
             "Some calls could not be checked. Details below.",
+            None,
         ),
-        ({"clinvar_scored_down": 1}, "1 ClinVar row was scored down. Details below."),
-        ({"clinvar_common_allele": 2}, "2 ClinVar rows were scored down. Details below."),
+        (
+            {"clinvar_scored_down": 1},
+            _DETAILS_SUMMARY_PLAIN,
+            "1 ClinVar row scored down",
+        ),
+        (
+            {"clinvar_common_allele": 2},
+            _DETAILS_SUMMARY_PLAIN,
+            "2 ClinVar rows scored down",
+        ),
         (
             {"clinvar_scored_down": 28, "clinvar_common_allele": 1},
-            "29 ClinVar rows were scored down. Details below.",
+            _DETAILS_SUMMARY_PLAIN,
+            "29 ClinVar rows scored down",
         ),
-        ({"clinvar_unrecognised": 1}, "1 ClinVar row was not shown. Details below."),
+        (
+            {"clinvar_unrecognised": 1},
+            _DETAILS_SUMMARY_PLAIN,
+            "1 ClinVar row not shown",
+        ),
         (
             {"strand_abstentions": {"snpedia": {STRAND_ABSTAIN_REASONS[0]: 5}}},
             "Some calls could not be checked. Details below.",
+            None,
         ),
         (
             {"probe_classes": {"i_probes_at_plp_loci": 4}},
             "Some calls could not be checked. Details below.",
+            None,
         ),
         (
             {"array_quality": ArrayInputStats(di_calls=2)},
             "Some calls could not be checked. Details below.",
+            None,
         ),
         (
             {
@@ -176,13 +193,23 @@ def test_only_general_notes_give_the_neutral_line(tmp_path: Path) -> None:
                 "clinvar_common_allele": 1,
                 "strand_abstentions": {"gwas": {STRAND_ABSTAIN_REASONS[0]: 4}},
             },
-            "Some calls could not be checked. 29 ClinVar rows were scored down. Details below.",
+            "Some calls could not be checked. Details below.",
+            "29 ClinVar rows scored down",
         ),
     ],
 )
-def test_summary_names_what_the_section_holds(tmp_path: Path, fields, expected) -> None:
+def test_summary_names_what_the_section_holds(
+    tmp_path: Path, fields, expected_details, expected_drawer
+) -> None:
     page = _render(_result(**fields), tmp_path)
-    assert _summary(page) == expected
+    assert _summary(page) == expected_details
+    if expected_drawer is None:
+        assert '<details class="coverage-drawer">' not in page
+    else:
+        assert '<details class="coverage-drawer">' in page
+        start = page.index('<details class="coverage-drawer">')
+        summary_end = page.index("</summary>", start)
+        assert expected_drawer in page[start:summary_end]
 
 
 @pytest.mark.parametrize(

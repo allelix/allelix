@@ -306,7 +306,14 @@ def _format_primary(ann: Annotation) -> tuple[str, str] | None:
             _pipe_fields(ann.significance, ann.rsid or ".", ann.gene or "."),
         )
     if source == "gwas":
-        pval = "." if ann.p_value is None else _format_number(ann.p_value)
+        if ann.p_value is not None:
+            pval = _format_number(ann.p_value)
+        elif ann.pvalue_mlog is not None:
+            from allelix.annotators.gwas import format_gwas_pvalue
+
+            pval = format_gwas_pvalue(None, ann.pvalue_mlog)
+        else:
+            pval = "."
         return (
             "gwas",
             _pipe_fields(ann.trait or ".", pval, ann.attribution),
@@ -678,10 +685,12 @@ def render_vcf(
     empty slots render as ``.``. Symbolic alleles (``<NON_REF>`` etc.)
     skip annotation lookup and preserve their column position.
 
-    Header behaviour: every input ``##`` and blank line passes through
-    verbatim, except the ``##INFO=<ID=ALLELIX_...`` declarations and
-    ``##ALLELIX_...`` provenance lines an earlier run wrote; those are
-    replaced by the current run's. ``ALLELIX_*`` INFO tokens on data rows
+    Header behaviour: every input ``##`` and blank line passes through as
+    UTF-8 text (stripping a leading UTF-8 BOM and replacing invalid UTF-8
+    byte sequences with ``U+FFFD``), except the ``##INFO=<ID=ALLELIX_...``
+    declarations and ``##ALLELIX_...`` provenance lines an earlier run
+    wrote; those are replaced by the current run's. ``ALLELIX_*`` INFO
+    tokens on data rows
     are removed the same way before the current result is stamped.
     If the input omitted declarations for contigs present in its
     own data rows, minimal ``##contig=<ID=...>`` declarations are synthesized

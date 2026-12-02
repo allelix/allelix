@@ -179,13 +179,21 @@ def test_a_split_sites_foreign_clinvar_rsid_is_the_conflict_and_keeps_genotype_s
 
 
 @pytest.mark.parametrize(
-    "rows",
-    [[(".", "G", "A", "0/1"), (".", "G", "T", "0/0")], [(".", "G", "A", "0/1")]],
-    ids=["beside G T 0/0", "alone"],
+    ("rows", "expected_dropped"),
+    [
+        ([(".", "G", "A", "0/1"), (".", "G", "T", "0/0")], 1),
+        ([(".", "G", "A", "0/1"), (".", "G", "C", "0/0")], 0),
+        ([(".", "G", "A", "0/1")], 0),
+    ],
+    ids=["beside G T 0/0", "beside G C 0/0", "alone"],
 )
-def test_a_clinvar_rsid_placed_on_another_alt_of_the_site_still_names_its_alt(tmp_path, rows):
-    # ClinVar's G>A row carries R3, which the table places on G>T at this site; its
-    # position-found binding is dropped and counted once, alone as beside a sibling
+def test_a_clinvar_rsid_placed_on_another_alt_of_the_site_still_names_its_alt(
+    tmp_path, rows, expected_dropped
+):
+    # ClinVar's G>A row carries R3, which the table places on G>T at this locus:
+    # when G>T is another ALT on the site its position-found binding is dropped
+    # and counted once; when G>T is absent from the site (alone or beside G>C
+    # 0/0), R3 is not rejected and counts zero dropped names.
     data = caches(tmp_path / "data", clinvar=[(R3, "G", "A")], identity=[(R3, P38, "G", "T")])
     report, site, shown, bim = _surfaces(tmp_path, data, rows, [R3])
     assert warning(report, "identity_locus_conflict") == 0
@@ -193,7 +201,7 @@ def test_a_clinvar_rsid_placed_on_another_alt_of_the_site_still_names_its_alt(tm
     a_row = next(r for r in site if r[4] == "A")
     assert a_row[2] == R3, a_row[:5]
     assert bim == [R3] and shown[R3] == "G/A", (bim, shown)
-    assert warning(report, "position_found_rsid_dropped") == 1
+    assert warning(report, "position_found_rsid_dropped") == expected_dropped
 
 
 @pytest.mark.parametrize("gt", ["0/1", "1/1"])

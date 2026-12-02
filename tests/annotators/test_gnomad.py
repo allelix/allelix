@@ -446,7 +446,7 @@ class TestInstallPrebuiltCache:
                 "FROM database_versions WHERE name = 'gnomad'"
             ).fetchone()
         assert row[0] == "etag:test123"
-        assert row[1] == "sv:1"
+        assert row[1] == f"sv:{GNOMAD_SCHEMA_VERSION}"
 
     def test_decompress_without_signal(self, tmp_path: Path) -> None:
         import gzip
@@ -481,7 +481,7 @@ class TestInstallPrebuiltCache:
                 "FROM database_versions WHERE name = 'gnomad'"
             ).fetchone()
         assert row[0] is None
-        assert row[1] == "sv:1"
+        assert row[1] == f"sv:{GNOMAD_SCHEMA_VERSION}"
 
     def test_stamps_signal_when_versions_table_missing(self, tmp_path: Path) -> None:
         """Pre-built cache without database_versions must not crash."""
@@ -616,3 +616,55 @@ class TestBulkLookupByPosition:
             assert ("1", 1, "A", "T") not in result
         finally:
             annotator.close()
+
+
+class TestPointOutbredAndFaf95Lookups:
+    """ADR-0073: point_outbred_af and position lookups for (af, af_popmax) and faf95_max."""
+
+    @pytest.mark.parametrize(
+        ("af", "af_popmax", "expected"),
+        [
+            (0.00001, 0.003, 0.003),
+            (0.05, 0.01, 0.05),
+            (0.0001, None, 0.0001),
+            (None, 0.002, 0.002),
+            (None, None, None),
+            (0.0, None, 0.0),
+        ],
+    )
+    def test_point_outbred_af(
+        self, af: float | None, af_popmax: float | None, expected: float | None
+    ) -> None:
+        from allelix.annotators.gnomad import point_outbred_af
+
+        assert point_outbred_af(af, af_popmax) == expected
+
+    def test_bulk_point_and_faf95_lookups(self, tmp_path: Path) -> None:
+        db = tmp_path / GNOMAD_DB_FILENAME
+        with contextlib.closing(sqlite3.connect(db)) as conn:
+            conn.executescript(GNOMAD_SCHEMA)
+            conn.executemany(
+                "INSERT INTO gnomad_frequencies "
+                "(chrom, pos, ref, alt, rsid, af, af_popmax, faf95_max) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    ("1", 100, "G", "A", "rs1", 0.02, 0.09, 0.07),
+                    ("1", 200, "C", "T", "rs2", 0.50, 0.50, None),
+                    ("1", 300, "A", "G", "rs3", None, None, None),
+                ],
+            )
+            conn.execute(
+                "INSERT INTO database_versions VALUES "
+                "('gnomad', 'test://', '4.1', '2026-01-01', 3, NULL, ?)",
+                (f"sv:{GNOMAD_SCHEMA_VERSION}",),
+            )
+            conn.commit()
+        keys = {("1", 100, "G", "A"), ("1", 200, "C", "T"), ("1", 300, "A", "G")}
+        with GnomadAnnotator(tmp_path) as ann:
+            assert ann.bulk_lookup_point_frequencies_by_position(keys) == {
+                ("1", 100, "G", "A"): (0.02, 0.09),
+                ("1", 200, "C", "T"): (0.50, 0.50),
+            }
+            assert ann.bulk_lookup_faf95_by_position(keys) == {
+                ("1", 100, "G", "A"): 0.07,
+            }

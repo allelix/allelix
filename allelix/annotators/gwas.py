@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import math
 import os
 import re
 import shutil
@@ -114,35 +115,83 @@ def _split_trait_and_phecode(raw_trait: str) -> tuple[str, str]:
     return raw_trait[: m.start()].rstrip(), m.group(1)
 
 
+_MLOG_5E_100 = -math.log10(5e-100)
+_MLOG_5E_20 = -math.log10(5e-20)
+_MLOG_5E_8 = -math.log10(5e-8)
+_MLOG_5E_6 = -math.log10(5e-6)
+_MLOG_5E_4 = -math.log10(5e-4)
+
+
+def _effective_mlog(p_value: float | None, pvalue_mlog: float | None) -> float | None:
+    """Return ``-log10(p)`` from ``pvalue_mlog`` when present, else from ``p_value``."""
+    if pvalue_mlog is not None and math.isfinite(pvalue_mlog) and pvalue_mlog >= 0.0:
+        return pvalue_mlog
+    if p_value is not None and math.isfinite(p_value) and p_value > 0.0:
+        return max(0.0, -math.log10(p_value))
+    return None
+
+
+def format_gwas_pvalue(p_value: float | None, pvalue_mlog: float | None = None) -> str:
+    """Format a GWAS p-value without IEEE-754 underflow to ``0.0e+00``."""
+    if p_value is not None and math.isfinite(p_value) and p_value > 0.0:
+        return f"{p_value:.1e}"
+    if pvalue_mlog is not None and math.isfinite(pvalue_mlog) and pvalue_mlog >= 0.0:
+        if pvalue_mlog == 0.0:
+            return "1.0e+00"
+        exp = math.ceil(pvalue_mlog)
+        mantissa = 10.0 ** (exp - pvalue_mlog)
+        if round(mantissa, 1) >= 10.0:
+            mantissa = 1.0
+            exp -= 1
+        return f"{mantissa:.1f}e-{exp}"
+    return "N/A"
+
+
 def _magnitude(
     p_value: float | None,
     or_beta: float | None,
     ci_text: str | None = None,
+    *,
+    pvalue_mlog: float | None = None,
 ) -> float:
-    """Derive magnitude from p-value and a confirmed odds ratio.
+    """Derive magnitude from p-value (or ``-log10(p)``) and a confirmed odds ratio.
 
-    boundary comparisons are inclusive (``<=``) so the canonical
-    genome-wide-significance threshold ``p = 5e-8`` lands inside the
-    significant bucket rather than the suggestive bucket below it.
-    Strict ``<`` made the exact threshold value fall a full magnitude
-    below a barely-significant hit.
+    Boundary comparisons are inclusive (``<=`` on p-value, ``>=`` on
+    ``-log10(p)``) so the canonical genome-wide-significance threshold
+    ``p = 5e-8`` lands inside the significant bucket rather than the suggestive
+    bucket below it. Extreme p-values (``< 1e-308``) have ``p_value=None`` and
+    score from ``pvalue_mlog`` without underflowing to ``0.0``.
 
     ``or_beta`` is not interpreted as an odds ratio unless
     ``ci_text`` positively identifies the Catalog's ratio-interval shape.
     Beta coefficients are unit-dependent and receive no modifier.
     """
-    if p_value is None:
-        base = 2.0
-    elif p_value <= 5e-100:
-        base = 8.0
-    elif p_value <= 5e-20:
-        base = 7.0
-    elif p_value <= 5e-8:
-        base = 6.0
-    elif p_value <= 5e-6:
-        base = 4.0
-    elif p_value <= 5e-4:
-        base = 3.0
+    if p_value is not None:
+        if p_value <= 5e-100:
+            base = 8.0
+        elif p_value <= 5e-20:
+            base = 7.0
+        elif p_value <= 5e-8:
+            base = 6.0
+        elif p_value <= 5e-6:
+            base = 4.0
+        elif p_value <= 5e-4:
+            base = 3.0
+        else:
+            base = 2.0
+    elif pvalue_mlog is not None and math.isfinite(pvalue_mlog) and pvalue_mlog >= 0.0:
+        if pvalue_mlog >= _MLOG_5E_100:
+            base = 8.0
+        elif pvalue_mlog >= _MLOG_5E_20:
+            base = 7.0
+        elif pvalue_mlog >= _MLOG_5E_8:
+            base = 6.0
+        elif pvalue_mlog >= _MLOG_5E_6:
+            base = 4.0
+        elif pvalue_mlog >= _MLOG_5E_4:
+            base = 3.0
+        else:
+            base = 2.0
     else:
         base = 2.0
 
@@ -472,7 +521,7 @@ class GWASCatalogAnnotator(Annotator):
             return []
 
         sql = (
-            "SELECT risk_allele, trait, p_value, or_beta, ci_text, gene, "
+            "SELECT risk_allele, trait, p_value, pvalue_mlog, or_beta, ci_text, gene, "
             "study_accession, pubmed_id, trait_category, mapped_trait_uri "
             "FROM gwas_associations WHERE rsid = ?"
         )
@@ -509,7 +558,7 @@ class GWASCatalogAnnotator(Annotator):
             chunk = rsids[start : start + _BATCH_CHUNK]
             placeholders = ",".join("?" * len(chunk))
             cursor = conn.execute(
-                f"SELECT rsid, risk_allele, trait, p_value, or_beta, ci_text, gene, "
+                f"SELECT rsid, risk_allele, trait, p_value, pvalue_mlog, or_beta, ci_text, gene, "
                 f"study_accession, pubmed_id, trait_category, mapped_trait_uri "
                 f"FROM gwas_associations WHERE rsid IN ({placeholders})",
                 chunk,
@@ -566,6 +615,7 @@ class GWASCatalogAnnotator(Annotator):
                 risk_allele,
                 trait,
                 p_value,
+                pvalue_mlog,
                 or_beta,
                 ci_text,
                 gene,
@@ -574,6 +624,7 @@ class GWASCatalogAnnotator(Annotator):
                 trait_category,
                 mapped_trait_uri,
             ) = row
+            effective_mlog = _effective_mlog(p_value, pvalue_mlog)
 
             if (
                 _raises_odds(risk_allele, or_beta, ci_text)
@@ -599,7 +650,7 @@ class GWASCatalogAnnotator(Annotator):
                     variant.allele1 != risk_allele and variant.allele2 != risk_allele
                 ):
                     continue
-                mag = _magnitude(p_value, or_beta, ci_text)
+                mag = _magnitude(p_value, or_beta, ci_text, pvalue_mlog=effective_mlog)
                 risk_note = ""
             else:
                 # ADR-0024: unknown risk allele fires on rsID match alone
@@ -607,14 +658,14 @@ class GWASCatalogAnnotator(Annotator):
                 # thresholds. Without knowing which allele is the risk allele,
                 # we can't apply the carrier rule (ADR-0007).
                 mag = min(
-                    _magnitude(p_value, or_beta, ci_text),
+                    _magnitude(p_value, or_beta, ci_text, pvalue_mlog=effective_mlog),
                     _UNKNOWN_RISK_ALLELE_MAG_CAP,
                 )
                 risk_note = " (risk allele not specified in study)"
 
             clean_trait, phecode = _split_trait_and_phecode(trait)
             phecode_suffix = f" (PheCode {phecode})" if phecode else ""
-            p_str = f"p={p_value:.1e}" if p_value is not None else "p=N/A"
+            p_str = f"p={format_gwas_pvalue(p_value, effective_mlog)}"
             gene_str = gene or "—"
             description = (
                 f"GWAS Catalog: {clean_trait}{phecode_suffix} "
@@ -658,6 +709,7 @@ class GWASCatalogAnnotator(Annotator):
                 is_must_include=variant.rsid in _MUST_INCLUDE_RSIDS,
                 trait=clean_trait,
                 p_value=p_value,
+                pvalue_mlog=effective_mlog,
                 phecode=phecode,
                 effect_direction=direction,
                 effect_measure=measure,
@@ -790,7 +842,7 @@ def _forward_conflicts(
     identity table (``sites`` None) the alleles are compared as written.
     """
     seen: dict[tuple[str, str], set[str]] = {}
-    for risk_allele, trait, _p, or_beta, ci_text, *_rest, mapped_trait_uri in rows:
+    for risk_allele, trait, _p, _mlog, or_beta, ci_text, *_rest, mapped_trait_uri in rows:
         if not _raises_odds(risk_allele, or_beta, ci_text):
             continue
         allele = risk_allele

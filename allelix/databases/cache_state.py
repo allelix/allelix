@@ -14,8 +14,11 @@ from __future__ import annotations
 import contextlib
 import ctypes
 import enum
+import hashlib
+import json
 import logging
 import os
+import re
 import sqlite3
 import sys
 from ctypes import wintypes
@@ -28,6 +31,10 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 _SQLITE_MAGIC = b"SQLite format 3\x00"
+_INTEGRITY_SUFFIX = ".integrity"
+_INTEGRITY_VERSION = 1
+_HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+_HASH_CHUNK_BYTES = 1024 * 1024
 # Header bytes 18 and 19 (write and read format): 1 rollback journal, 2 WAL.
 _WAL_FORMAT = 2
 _ERROR_INSUFFICIENT_BUFFER = 122
@@ -275,6 +282,127 @@ def is_wal(path: Path) -> bool:
     return len(header) == 20 and _WAL_FORMAT in (header[18], header[19])
 
 
+def integrity_stamp_path(path: Path) -> Path:
+    """Return the ``<name>.integrity`` sidecar path beside ``path``."""
+    return path.parent / f"{path.name}{_INTEGRITY_SUFFIX}"
+
+
+def sha256_file(path: Path) -> str:
+    """Stream the hex SHA-256 digest of ``path``."""
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        while chunk := fh.read(_HASH_CHUNK_BYTES):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def write_integrity_stamp(path: Path, *, sha256: str, source_sha256: str = "") -> Path:
+    """Atomically write ``<path>.integrity`` recording ``(sha256, size, mtime_ns)``."""
+    from allelix.databases.staging import owned_staging
+
+    st = path.stat()
+    payload = {
+        "version": _INTEGRITY_VERSION,
+        "sha256": sha256.lower(),
+        "size": st.st_size,
+        "mtime_ns": st.st_mtime_ns,
+        "source_sha256": source_sha256.lower(),
+    }
+    stamp_path = integrity_stamp_path(path)
+    with owned_staging(stamp_path) as tmp_path:
+        tmp_path.write_text(json.dumps(payload, sort_keys=True) + "\n", encoding="utf-8")
+        os.replace(tmp_path, stamp_path)
+    return stamp_path
+
+
+def _resolve_stamp_path(path: Path) -> Path | None:
+    """Find the integrity stamp beside ``path`` or beside its symlink target."""
+    direct = integrity_stamp_path(path)
+    if direct.exists():
+        return direct
+    if path.is_symlink():
+        try:
+            target = integrity_stamp_path(path.resolve())
+        except (OSError, RuntimeError):
+            return None
+        if target.exists():
+            return target
+    return None
+
+
+def _check_integrity(
+    path: Path,
+    *,
+    remote_signal: str | None,
+    expected_source_sha256: str | None,
+) -> CacheStatus | None:
+    """Verify before-use content integrity for a pinned prebuilt SQLite cache.
+
+    Warm path: checks ``(size, mtime_ns)`` against the ``.integrity`` sidecar
+    in O(1) without hashing gigabyte files. Any size/mtime drift triggers a
+    full streaming SHA-256 verification, failing closed with ``CacheState.CORRUPT``
+    on mismatch or damaged stamp, and ``CacheState.OUTDATED`` when the stamped
+    source pin disagrees with ``expected_source_sha256``.
+    """
+    expected = (expected_source_sha256 or "").strip().lower()
+    stamp_path = _resolve_stamp_path(path)
+    if stamp_path is None:
+        if remote_signal and remote_signal.startswith("sha256:"):
+            stamped_pin = remote_signal.removeprefix("sha256:").strip().lower()
+            if expected and stamped_pin != expected:
+                return CacheStatus(CacheState.OUTDATED, path, "not the pinned cache")
+            return CacheStatus(CacheState.CORRUPT, path, "missing integrity stamp")
+        return None
+
+    try:
+        raw = json.loads(stamp_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        return CacheStatus(CacheState.CORRUPT, path, f"integrity stamp is unreadable ({exc})")
+
+    if not isinstance(raw, dict) or raw.get("version") != _INTEGRITY_VERSION:
+        return CacheStatus(CacheState.CORRUPT, path, "integrity stamp is invalid")
+
+    stamped_sha = raw.get("sha256")
+    stamped_size = raw.get("size")
+    stamped_mtime = raw.get("mtime_ns")
+    stamped_source = raw.get("source_sha256", "")
+    if (
+        not isinstance(stamped_sha, str)
+        or not _HEX64_RE.fullmatch(stamped_sha.lower())
+        or not isinstance(stamped_size, int)
+        or isinstance(stamped_size, bool)
+        or stamped_size < 0
+        or not isinstance(stamped_mtime, int)
+        or isinstance(stamped_mtime, bool)
+        or not isinstance(stamped_source, str)
+    ):
+        return CacheStatus(CacheState.CORRUPT, path, "integrity stamp is malformed")
+
+    if expected and stamped_source and stamped_source.lower() != expected:
+        return CacheStatus(CacheState.OUTDATED, path, "not the pinned cache")
+    if expected and remote_signal and remote_signal.startswith("sha256:"):
+        db_pin = remote_signal.removeprefix("sha256:").strip().lower()
+        if db_pin != expected:
+            return CacheStatus(CacheState.OUTDATED, path, "not the pinned cache")
+
+    try:
+        st = path.stat()
+    except OSError as exc:
+        return CacheStatus(CacheState.UNREADABLE, path, str(exc))
+
+    if st.st_size == stamped_size and st.st_mtime_ns == stamped_mtime:
+        return None
+
+    try:
+        actual = sha256_file(path)
+    except OSError as exc:
+        return CacheStatus(CacheState.UNREADABLE, path, str(exc))
+
+    if actual != stamped_sha.lower():
+        return CacheStatus(CacheState.CORRUPT, path, "content checksum mismatch")
+    return None
+
+
 def cache_state(
     path: Path,
     name: str | None,
@@ -282,6 +410,7 @@ def cache_state(
     tag: str | None = None,
     tables: Iterable[str] = (),
     columns: Mapping[str, Iterable[str]] | None = None,
+    expected_source_sha256: str | None = None,
 ) -> CacheStatus:
     """Return the state of the cache at ``path``, record ``name`` in ``database_versions``.
 
@@ -291,8 +420,11 @@ def cache_state(
     ``tag`` is the ``local_version_tag`` the code needs (None: any).
     ``tables`` must exist besides ``database_versions``; the first is the
     main table, which must hold a row. ``columns`` maps a table to the
-    columns it must have. A missing table or an empty main table is
-    ``corrupt``; a missing column, version row or tag is ``outdated``.
+    columns it must have. ``expected_source_sha256``, when supplied for
+    pinned prebuilt caches, validates the ``.integrity`` sidecar and pinned
+    source digest before use. A missing table, empty main table, or checksum
+    mismatch is ``corrupt``; a missing column, version row, tag, or old pin
+    is ``outdated``.
     """
     tables = tuple(tables)
     if not path.exists():
@@ -316,6 +448,7 @@ def cache_state(
         if not directory_writable(parent):
             return CacheStatus(CacheState.READONLY_WAL, path)
         return CacheStatus(CacheState.WAL, path)
+    remote_signal: str | None = None
     try:
         with contextlib.closing(connect_readonly(path)) as conn:
             present = {
@@ -337,16 +470,25 @@ def cache_state(
                     )
             if name is None:
                 return READY
+            dv_cols = {row[1] for row in conn.execute("PRAGMA table_info(database_versions)")}
+            if "remote_signal" in dv_cols:
+                sig_row = conn.execute(
+                    "SELECT remote_signal FROM database_versions WHERE name = ?", (name,)
+                ).fetchone()
+                remote_signal = sig_row[0] if sig_row else None
             if tag is None:
                 row = conn.execute(
                     "SELECT 1 FROM database_versions WHERE name = ?", (name,)
                 ).fetchone()
-                return READY if row else CacheStatus(CacheState.OUTDATED, path, "no version row")
-            have_tag_column = any(
-                row[1] == "local_version_tag"
-                for row in conn.execute("PRAGMA table_info(database_versions)")
-            )
-            if not have_tag_column:
+                if not row:
+                    return CacheStatus(CacheState.OUTDATED, path, "no version row")
+                integrity = _check_integrity(
+                    path,
+                    remote_signal=remote_signal,
+                    expected_source_sha256=expected_source_sha256,
+                )
+                return integrity if integrity is not None else READY
+            if "local_version_tag" not in dv_cols:
                 return CacheStatus(CacheState.OUTDATED, path, f"no version tag, needs {tag}")
             row = conn.execute(
                 "SELECT local_version_tag FROM database_versions WHERE name = ?", (name,)
@@ -361,4 +503,9 @@ def cache_state(
     if row[0] != tag:
         built = row[0] or "no version tag"
         return CacheStatus(CacheState.OUTDATED, path, f"built for {built}, needs {tag}")
-    return READY
+    integrity = _check_integrity(
+        path,
+        remote_signal=remote_signal,
+        expected_source_sha256=expected_source_sha256,
+    )
+    return integrity if integrity is not None else READY

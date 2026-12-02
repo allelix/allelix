@@ -164,6 +164,7 @@ class CaddAnnotator(Annotator):
                 gz_path,
                 self._db_path,
                 source_url=CADD_CACHE_URL,
+                remote_signal=f"sha256:{CADD_EXPECTED_SHA256}",
             )
 
     def is_ready(self) -> bool:
@@ -195,6 +196,7 @@ class CaddAnnotator(Annotator):
             "cadd",
             tag=f"sv:{CADD_SCHEMA_VERSION}",
             tables=("cadd_scores",),
+            expected_source_sha256=CADD_EXPECTED_SHA256,
         )
 
     def version(self) -> str | None:

@@ -94,7 +94,7 @@ def test_user_high_value_file_keeps_every_reason_inline_and_html_escapes(
     assert "4 named here, 5 counted by reason." in _flat(output)
     raw, _ = _run(tmp_path, data, source, build, surface="html")
     b = _banner(raw)
-    assert site["message"] in b.top
+    assert f"TEST<&> ({IDS[index]})" in b.tags
     assert b.all == [s["message"] for s in report["high_value_unchecked"]]
     assert "Name&lt;&amp;&gt;" in raw
     assert "Name<&>" not in raw
@@ -142,25 +142,24 @@ def test_thousand_vendor_probes_do_not_expand_default_banner(tmp_path, build):
     assert flat.count(GROUPS[3]) == 1
     raw, _ = _run(tmp_path, data, source, build, surface="html")
     b = _banner(raw)
-    assert b.top == ["1,001 " + GROUPS[3]]
-    assert len(b.all) == 1001 and b.open_details == [False]
+    assert "High-value sites not checked." not in raw
+    assert not b.tags
+    assert b.counts == ["1,001 " + GROUPS[3]]
+    assert len(b.all) == 1001 and b.open_details == [False, False]
     assert "All 1,001 sites not checked" in raw
 
 
 @pytest.mark.parametrize("build", BUILDS)
-def test_no_count_html_is_byte_identical_to_released_banner(tmp_path, build):
+def test_no_count_html_uses_calm_grouped_coverage_drawer(tmp_path, build):
     data, source = _fixture(tmp_path, build, only_inline=True)
     report, _ = _run(tmp_path, data, source, build)
     raw, _ = _run(tmp_path, data, source, build, surface="html")
-    items = "".join(
-        f"<li>{html.escape(s['message'])}</li>" for s in report["high_value_unchecked"]
-    )
-    old = (
-        '<div class="notice-warn"><strong>High-value sites not '
-        "checked.</strong> These clinically important sites could not be fully "
-        "checked; each line says what was not checked:<ul>" + items + "</ul></div>"
-    )
-    assert old in raw
+    assert "High-value sites not checked." not in raw
+    assert '<details class="coverage-drawer">' in raw
+    assert raw.index('<div class="summary">') < raw.index('<details class="coverage-drawer">')
+    for s in report["high_value_unchecked"]:
+        assert f"<li>{html.escape(s['message'])}</li>" in raw
+        assert f"({s['rsid']})</span>" in raw
 
 
 def test_unplaced_own_plp_stays_inline_without_rollup(tmp_path):

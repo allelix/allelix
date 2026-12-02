@@ -654,3 +654,57 @@ def test_build_owns_its_staging(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
         output,
         lambda: build_cache(output, full=True, chromosomes=["1"]),
     )
+
+
+class TestFaf95ExtractionAndBuilderHardening:
+    """ADR-0073: fafmax_faf95_max stored as NULL when omitted, literal 0.0 preserved, sv:2 tag."""
+
+    def test_extracts_faf95_and_stores_missing_as_null_not_zero(self, tmp_path: Path) -> None:
+        from allelix.databases._versions import GNOMAD_SCHEMA_VERSION
+        from allelix.databases.cache_state import is_wal
+
+        vcf_dir = tmp_path / "vcfs"
+        vcf_dir.mkdir()
+        lines = [
+            "##fileformat=VCFv4.2\n",
+            "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\n",
+            # Common variant with fafmax_faf95_max present
+            "chr22\t100\trs101\tA\tG\t.\tPASS\tAF=0.03;AF_grpmax=0.11;fafmax_faf95_max=0.085\n",
+            # Singleton (AC=1, AN=2): AF=0.50, fafmax_faf95_max omitted -> NULL (never 0.0)
+            "chr22\t200\trs102\tC\tT\t.\tPASS\tAC=1;AN=2;AF=0.50;AF_grpmax=0.50\n",
+            # Explicit dot -> NULL
+            "chr22\t300\trs103\tG\tA\t.\tPASS\tAF=0.01;fafmax_faf95_max=.\n",
+            # Literal 0.0 encoding -> stored as 0.0 (and distinct from NULL)
+            "chr22\t400\trs104\tT\tC\t.\tPASS\tAF=0.0001;fafmax_faf95_max=0.00000\n",
+        ]
+        _write_local_bgz(vcf_dir, "22", lines)
+        out = tmp_path / "gnomad.sqlite"
+        build_cache(out, full=True, chromosomes=["22"], local_dir=vcf_dir, workers=2, strict=True)
+        assert not is_wal(out)
+        with contextlib.closing(sqlite3.connect(out)) as conn:
+            rows = {
+                r[0]: (r[1], r[2], r[3])
+                for r in conn.execute(
+                    "SELECT rsid, af, af_popmax, faf95_max FROM gnomad_frequencies"
+                ).fetchall()
+            }
+            tag, count = conn.execute(
+                "SELECT local_version_tag, record_count FROM database_versions WHERE name='gnomad'"
+            ).fetchone()
+        assert tag == f"sv:{GNOMAD_SCHEMA_VERSION}"
+        assert count == 4
+        assert rows["rs101"] == (pytest.approx(0.03), pytest.approx(0.11), pytest.approx(0.085))
+        assert rows["rs102"][0] == pytest.approx(0.50)
+        assert rows["rs102"][2] is None
+        assert rows["rs103"][2] is None
+        assert rows["rs104"][2] == 0.0
+
+    def test_strict_mode_fails_closed_on_missing_chromosome(self, tmp_path: Path) -> None:
+        vcf_dir = tmp_path / "vcfs"
+        vcf_dir.mkdir()
+        out = tmp_path / "gnomad.sqlite"
+        with pytest.raises((FileNotFoundError, RuntimeError)):
+            build_cache(
+                out, full=True, chromosomes=["22"], local_dir=vcf_dir, workers=1, strict=True
+            )
+        assert not out.exists()

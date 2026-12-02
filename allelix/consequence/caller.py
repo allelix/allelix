@@ -248,13 +248,13 @@ def _entry(
         return replace(merged, hgvsc=single.hgvsc, hgvsp=single.hgvsp, flags=single.flags)
     # On the mitochondrial code, unchanged bases around a same-length change are
     # padding for its terms: whether it alters a polyadenylation-completed stop,
-    # and whether codon 1 is left as it was, are read from its trimmed form. Its
-    # positions, codons and name keep VEP's allele, as on every other transcript.
-    padded = (
-        t.codon_table != 1
-        and change != named
-        and len(change.ref) == len(change.alt)
-        and len(named.ref) == len(named.alt)
+    # and whether codon 1 is left as it was, are read from its trimmed form. On
+    # a selenoprotein transcript, the same trimming applies when the padded span
+    # reaches a selenocysteine codon so unchanged padding bases never turn an
+    # intact Sec codon into a spurious stop_gained. Its positions and codons
+    # keep VEP's allele, as on every other transcript.
+    same_len_padded = (
+        change != named and len(change.ref) == len(change.alt) and len(named.ref) == len(named.alt)
     )
     loc = locate(change, t)
     if loc is None:
@@ -264,10 +264,15 @@ def _entry(
     terms = set(loc.terms)
     codons = Codons(change, t, reference) if loc.coding else None
     if codons is not None:
-        trimmed = Codons(named, t, reference) if padded else None
+        sec_padded = same_len_padded and _spans_sec(codons)
+        trimmed = (
+            Codons(named, t, reference)
+            if (same_len_padded and t.codon_table != 1) or sec_padded
+            else None
+        )
         if trimmed is not None and trimmed.cds_start is not None and trimmed.cds_end is not None:
             terms |= trimmed.terms()
-        else:
+        elif not sec_padded:
             terms |= codons.terms()
     if not terms:
         # VEP's fallback here is intergenic_variant, which is not in the
@@ -424,17 +429,16 @@ def _shifted_hgvsp(
         if named != change:
             return hgvsp(Codons(named, t, reference), terms, own=own)
     if named != change:
-        if len(change.ref) == len(change.alt) > 1 and _spans_sec(codons):
-            # VEP 116 names a same-length change from its own allele's codons and
-            # reads a Sec codon there as a stop, padding included (CTGAG>CTGAA over
-            # SELENON's Sec428 is p.Sec428_Gly429delinsTer; its minimal G>A is
-            # p.Gly429Ser): the name is from those codons
-            return hgvsp(codons, terms)
         own = codons if t.codon_table != 1 else None
         name = hgvsp(Codons(named, t, reference), terms, own=own)
-        if name.endswith("%3D") and len(change.ref) == len(change.alt) > 1:
+        if (
+            name.endswith("%3D")
+            and len(change.ref) == len(change.alt) > 1
+            and not _spans_sec(codons)
+        ):
             # VEP 116 names an unchanged peptide over its own allele's codons,
-            # unchanged bases included (p.AlaSer2=)
+            # unchanged bases included (p.AlaSer2=); skip when padding spans a
+            # Sec codon so an untouched Sec is not re-read as Ter.
             return hgvsp(codons, terms)
         return name
     return hgvsp(codons, terms)

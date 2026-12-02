@@ -25,18 +25,20 @@ from allelix.reports import json_report
 # a null input.consequence and the transcripts source's skipped record (no cache
 # installed here), verified against all eight prior digests. The GWAS
 # strand-class recapture adds only strand_abstentions.gwas.forward_conflict = 0,
-# verified against all eight prior digests.
+# verified against all eight prior digests. The schema-17 recapture (2.9.0)
+# changes only schema_version from 16 to 17 and adds pvalue_mlog on each
+# annotation, verified byte-for-byte against all eight prior digests.
 # The version label is fixed so a release number alone does not invalidate the control.
 # All report fields, including provenance and warnings, participate in the digest.
 EXPECTED = {
-    "GRCh37/ordinary/default": "2a0709893af51d754beecc58c32959ff2841c1191830bf74044d5f915c36c2f3",
-    "GRCh37/ordinary/all-on": "3ebc8e430dce15596afb4fc664d5985c218f13787774da4f8856d2bc25a11d9f",
-    "GRCh37/ref/default": "0fc777fa34d5eb0a94e41ea75dc36d5cbeb6b142d2eae9c441faf6e43b6c2aed",
-    "GRCh37/ref/all-on": "39e5ab2e54f083ba8ac12794ab0f840b51c8e6d601ff84cab775450c4bf717bc",
-    "GRCh38/ordinary/default": "bf6ec78f66b4d0cf439bfe06237f923f7196006839a72c94da470c5bef036222",
-    "GRCh38/ordinary/all-on": "e518f159b532b3ff823083f486b195790451d302c1087a17dbcbf41fe7b716cf",
-    "GRCh38/ref/default": "17a562772a8d0afd87eed7e08b4e38b4578886d6a1c5449c50973827f98445a1",
-    "GRCh38/ref/all-on": "bb9a87a728589d24163522ed8661ce0c6c3f08105653610199f1a237e10f7380",
+    "GRCh37/ordinary/default": "af7ab33638d4f032be95736ef6246f21946c2ab2f2f0297d87d20a33432c4880",
+    "GRCh37/ordinary/all-on": "94171063e9b0b1c17bd7ab9b7bafe6436a49fe6fea784770817c06f00e792468",
+    "GRCh37/ref/default": "44305a953daa7efd58e665bfcfbf31185c8ed8300f69263185656953f4e2daaa",
+    "GRCh37/ref/all-on": "8f8b85fcfc96410d48c2d6686dcdae7dfe757492e8f67d034ce5de082d1d2fea",
+    "GRCh38/ordinary/default": "ce832114fa72e770d51ffa323874ff8a5fd78fe8153f5acc2ac1e3cf21827e15",
+    "GRCh38/ordinary/all-on": "137a028d02cb742a2be0badca295d7fac055808d5cb9e4f6d5ac1e4d47a2b310",
+    "GRCh38/ref/default": "75ca3e93324595dcc27d13b1ab6ce26a9ceb90c16f16325cfa84819cb2440357",
+    "GRCh38/ref/all-on": "b1aa0d2db3628f3da8e7910fc7f544773beb21c9c6152b769564f4966e33205e",
 }
 
 

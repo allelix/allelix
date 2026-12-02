@@ -368,6 +368,7 @@ class Annotation:
     # non-GWAS rows.
     trait: str = ""
     p_value: float | None = None
+    pvalue_mlog: float | None = None
     phecode: str = ""
     # GWAS rows only: what the study's effect allele does,
     # ``increases``, ``decreases`` or ``unknown``; empty on other sources.
@@ -382,11 +383,12 @@ class Annotation:
     # ``aggregate_capped``: the magnitude was lowered to the aggregate's.
     # ``outside_aggregate``: an outranked P/LP submission, reported because
     #   the aggregate is not a disease classification (drug response, ...).
-    # ``common_allele_capped`` (ADR-0052): a zero-star P/LP submission on an
-    #   allele whose gnomAD frequency is at least 5%, scored below the
-    #   default floor.
-    # ``clinvar_allele_af`` (ADR-0052): gnomAD's frequency of ClinVar's own
-    #   allele, set on a zero-star P/LP row when it could be looked up.
+    # ``common_allele_capped`` (ADR-0052, ADR-0073): a zero-star P/LP submission
+    #   on an allele whose gnomAD outbred continental FAF95 is at least 5%,
+    #   scored below the default floor.
+    # ``clinvar_allele_af`` (ADR-0052, ADR-0073): gnomAD's outbred continental
+    #   FAF95 (``fafmax_faf95_max``) for ClinVar's own allele, set on a
+    #   zero-star P/LP row when present in gnomAD.
     # 2.8: the gene effect of the annotation's own ALT on its gene's main
     # transcript, with its other entries (``consequence.report``); None
     # where no transcript holds it or the transcript caches are not ready.

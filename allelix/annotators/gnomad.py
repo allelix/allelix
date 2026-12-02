@@ -63,6 +63,20 @@ def rsid_names(value: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(x.strip() for x in value.split(";") if x.strip()))
 
 
+def point_outbred_af(af: float | None, af_popmax: float | None) -> float | None:
+    """Point outbred frequency ``max(af, af_popmax)`` for rarity and plausibility checks.
+
+    Never returns ``0.0`` when both values are absent: missing cache coverage
+    stays ``None`` so callers record ``no_frequency`` rather than treating an
+    unmeasured allele as zero.
+    """
+    if af is None:
+        return af_popmax
+    if af_popmax is None:
+        return af
+    return max(af, af_popmax)
+
+
 class GnomadAnnotator(Annotator):
     """Population frequency enrichment from gnomAD.
 
@@ -142,6 +156,7 @@ class GnomadAnnotator(Annotator):
                 gz_path,
                 self._db_path,
                 source_url=GNOMAD_CACHE_URL,
+                remote_signal=f"sha256:{GNOMAD_EXPECTED_SHA256}",
             )
 
     def is_ready(self) -> bool:
@@ -161,6 +176,7 @@ class GnomadAnnotator(Annotator):
             "gnomad",
             tag=f"sv:{GNOMAD_SCHEMA_VERSION}",
             tables=("gnomad_frequencies",),
+            expected_source_sha256=GNOMAD_EXPECTED_SHA256,
         )
 
     def version(self) -> str | None:
@@ -426,6 +442,64 @@ class GnomadAnnotator(Annotator):
             for chrom, pos, ref, alt, af in rows:
                 if af is not None:
                     result[(chrom, pos, ref, alt)] = af
+        return result
+
+    def bulk_lookup_point_frequencies_by_position(
+        self, keys: set[tuple[str, int, str, str]]
+    ) -> dict[tuple[str, int, str, str], tuple[float | None, float | None]]:
+        """Return ``{(chrom, pos, ref, alt): (af, af_popmax)}`` via primary-key lookup.
+
+        Returns both the global ``af`` (for display enrichment) and the outbred
+        continental group maximum ``af_popmax`` (``AF_grpmax``) so rarity and
+        plausibility checks can use ``max(af, af_popmax)`` without diluting
+        ancestry-enriched alleles or conflating missing values with zero.
+        """
+        if not keys:
+            return {}
+        conn = self._connection()
+        result: dict[tuple[str, int, str, str], tuple[float | None, float | None]] = {}
+        key_list = list(keys)
+        batch_size = _BULK_BATCH_SIZE // 4
+        for i in range(0, len(key_list), batch_size):
+            batch = key_list[i : i + batch_size]
+            clauses = " OR ".join(["(chrom = ? AND pos = ? AND ref = ? AND alt = ?)"] * len(batch))
+            params = [v for k in batch for v in k]
+            rows = conn.execute(
+                "SELECT chrom, pos, ref, alt, af, af_popmax "
+                f"FROM gnomad_frequencies WHERE {clauses}",
+                params,
+            ).fetchall()
+            for chrom, pos, ref, alt, af, af_popmax in rows:
+                if af is not None or af_popmax is not None:
+                    result[(chrom, pos, ref, alt)] = (af, af_popmax)
+        return result
+
+    def bulk_lookup_faf95_by_position(
+        self, keys: set[tuple[str, int, str, str]]
+    ) -> dict[tuple[str, int, str, str], float]:
+        """Return ``{(chrom, pos, ref, alt): faf95_max}`` via primary-key lookup.
+
+        Rows whose ``faf95_max`` is NULL (for example singletons with AC <= 1,
+        where gnomAD omits ``fafmax_faf95_max``) are omitted so BA1 callers
+        read absence as "not common" rather than 0.0.
+        """
+        if not keys:
+            return {}
+        conn = self._connection()
+        result: dict[tuple[str, int, str, str], float] = {}
+        key_list = list(keys)
+        batch_size = _BULK_BATCH_SIZE // 4
+        for i in range(0, len(key_list), batch_size):
+            batch = key_list[i : i + batch_size]
+            clauses = " OR ".join(["(chrom = ? AND pos = ? AND ref = ? AND alt = ?)"] * len(batch))
+            params = [v for k in batch for v in k]
+            rows = conn.execute(
+                f"SELECT chrom, pos, ref, alt, faf95_max FROM gnomad_frequencies WHERE {clauses}",
+                params,
+            ).fetchall()
+            for chrom, pos, ref, alt, faf95_max in rows:
+                if faf95_max is not None:
+                    result[(chrom, pos, ref, alt)] = faf95_max
         return result
 
     def bulk_rows_by_position(

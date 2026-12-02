@@ -48,7 +48,10 @@ JSON/HTML serialization, streaming VCF UTF-8/LF, PLINK content/order/counts and
 schema versions are unchanged. Filename/build/allele changes and output/output
 collisions remain separate work. There is no claim of preserving ownership,
 ACLs, xattrs or link topology, crash durability, a three-file transaction, or
-protection from hostile concurrent path swaps. An uncatchable kill may leave
+protection from hostile concurrent path swaps. When `--output` names a symlink
+to an existing file, atomic replacement replaces the symlink itself with a
+regular file (leaving the target's bytes untouched) and inherits the target's
+ordinary permission bits via `stat()`. An uncatchable kill may leave
 an owned temp. Cross-platform behavior requires platform-specific verification.
 
 ## Amendment 2026-10-25 (2.5.2): outputs that alias each other; new-file mode

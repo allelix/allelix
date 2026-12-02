@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import math
 import re
 import threading
 from array import array
@@ -621,12 +622,26 @@ def rollup_gwas_duplicates(annotations: list[Annotation]) -> list[Annotation]:
         else:
             by_parent.setdefault((a.rsid, parent), []).append(a)
     for group in by_parent.values():
-        winner = min(group, key=lambda x: x.p_value if x.p_value is not None else float("inf"))
+        winner = min(group, key=_gwas_significance_rank)
         no_phecode.append(winner)
 
     survivors.extend(no_phecode)
     survivors.sort(key=report_rank_key)
     return survivors
+
+
+def _gwas_significance_rank(ann: Annotation) -> tuple[int, float]:
+    """Lower tuple sorts first (most significant GWAS row wins PheCode rollup).
+
+    Ranks in ``-log10(p)`` space via ``pvalue_mlog`` when present so extreme
+    hits (``< 1e-308``) never tie at IEEE-754 ``0.0``; falls back to
+    ``p_value`` when ``pvalue_mlog`` is absent.
+    """
+    if ann.pvalue_mlog is not None and math.isfinite(ann.pvalue_mlog):
+        return (0, -ann.pvalue_mlog)
+    if ann.p_value is not None and math.isfinite(ann.p_value) and ann.p_value > 0:
+        return (0, math.log10(ann.p_value))
+    return (1, 0.0)
 
 
 _IDENTITY_BUILDS: frozenset[str] = frozenset({BUILD_GRCH37, BUILD_GRCH38})
@@ -1332,22 +1347,13 @@ def _count_warning(code: str, count: int, message: str) -> ReportWarning | None:
     return ReportWarning(code, message.format(n=count), count) if count else None
 
 
-def _name_site_alts(
-    variants: list[Variant],
-    clinvar: ClinVarAnnotator | None,
-    identity: RsidIdentityAnnotator | None,
-    build: str,
-    written_before: dict[int, str],
-    gnomad: GnomadAnnotator | None = None,
-    conflicts: set[int] | frozenset[int] = frozenset(),
-) -> dict[tuple[int, str], str]:
+def _name_site_alts(variants: list[Variant]) -> dict[tuple[int, str], str]:
     """Every ALT's name, keyed by its record and the ALT as that record writes it, for CSQ.
 
     The names are the single naming chain's (``annotators.naming_chain``), which
     resolution stored on each call (``Variant.naming``) for every real ALT of
     every record behind it, called or not: nothing here chooses a name.
     """
-    del clinvar, identity, build, written_before, gnomad, conflicts
     out: dict[tuple[int, str], str] = {}
     # a record's own call first: a half call's naming holds its sibling record's ALT unread
     for own in (True, False):
@@ -1419,8 +1425,15 @@ def _listed_records(
     """
     site = v.split_site
     if site is not None and site.records:
+        from allelix.parsers.split_site import Outcome
+
+        # Half calls and single-record kept-full calls each produce their own
+        # Variant; only joined multi-record calls own every sibling record.
+        own_record_only = site.outcome in (Outcome.HALVES, Outcome.FULL_KEPT)
         out: list[tuple[tuple, tuple[str, ...], str, str, bool, frozenset[str]]] = []
         for r in site.records:
+            if own_record_only and r.index != v.record_index:
+                continue
             listed = vcf_listed_rsids(r.raw_id, r.alt)
             called = any(a not in ("", ".", "0") for a in re.split(r"[/|]", r.gt))
             # Only a record that gave a call counts: a rejected or no-call
@@ -1690,10 +1703,13 @@ def _flag_plausibility(
     thresholds: PlausibilityThresholds,
     *,
     gnomad_ran: bool,
+    rarity_afs: dict[int, float | None] | None = None,
 ) -> None:
-    """Stamp every annotation's plausibility and, when not assessed, why (ADR-0041, ADR-0050).
+    """Stamp plausibility and not-assessed reason per annotation (ADR-0041, ADR-0050, ADR-0073).
 
-    Runs after gnomAD has stamped ``allele_frequency``. The copy count is
+    Runs after gnomAD has stamped ``allele_frequency``. Uses the point outbred
+    frequency ``max(af, af_popmax)`` from ``rarity_afs`` when provided (never
+    FAF95, and never treating a missing frequency as zero). The copy count is
     of the same allele the frequency describes, counted in the user's
     alleles in the annotation's orientation; a call the file declares
     haploid is one copy.
@@ -1710,9 +1726,8 @@ def _flag_plausibility(
             a.plausibility, a.plausibility_reason = NOT_ASSESSED, NO_ALLELE
         else:
             copies = 1 if a.haploid else a.carried_alleles.count(allele)
-            a.plausibility, a.plausibility_reason = classify(
-                a.allele_frequency, copies, a.locus[0], thresholds
-            )
+            freq = rarity_afs.get(id(a)) if rarity_afs is not None else a.allele_frequency
+            a.plausibility, a.plausibility_reason = classify(freq, copies, a.locus[0], thresholds)
 
 
 # ADR-0052: the per-submission review statuses ClinVar shows as zero stars.
@@ -1798,13 +1813,15 @@ def _score_down_common_zero_star(
     identity: RsidIdentityAnnotator | None,
     gnomad: GnomadAnnotator | None,
 ) -> None:
-    """Score a zero-star ClinVar P/LP row on a common allele below the default floor (ADR-0052).
+    """Score zero-star ClinVar P/LP rows on common alleles below floor (ADR-0052, ADR-0073).
 
-    The frequency is gnomAD's for ClinVar's allele itself, looked up at the
-    rsID's GRCh38 locus (``_clinvar_allele_keys``), not the frequency
-    enrichment gave the user's call. Without ClinVar on both builds, the
-    identity table or gnomAD, or on any doubt about the allele, a row is
-    unchanged; so is a row whose submission has one star or more.
+    Uses gnomAD's outbred continental filtering allele frequency (``faf95_max``,
+    95% lower confidence bound) for ClinVar's allele itself, looked up at the
+    rsID's GRCh38 locus (``_clinvar_allele_keys``). Missing or NULL ``faf95_max``
+    (for example singletons with AC <= 1) is read as "not common" and never
+    demotes a finding. Without ClinVar on both builds, the identity table or
+    gnomAD, or on any doubt about the allele, a row is unchanged; so is a row
+    whose submission has one star or more.
     """
     candidates = [a for a in annotations if _is_common_allele_candidate(a)]
     if not candidates or clinvar is None or identity is None or gnomad is None:
@@ -1812,13 +1829,13 @@ def _score_down_common_zero_star(
     if not identity.is_ready() or not gnomad.is_ready():
         return
     keys = _clinvar_allele_keys(candidates, build, clinvar, identity)
-    freqs = gnomad.bulk_lookup_by_position(set(keys.values())) if keys else {}
+    freqs = gnomad.bulk_lookup_faf95_by_position(set(keys.values())) if keys else {}
     for a in candidates:
-        af = freqs.get(keys[id(a)]) if id(a) in keys else None
-        if af is None:
+        faf95 = freqs.get(keys[id(a)]) if id(a) in keys else None
+        if faf95 is None:
             continue
-        a.clinvar_allele_af = af
-        if af >= COMMON_ALLELE_AF:
+        a.clinvar_allele_af = faf95
+        if faf95 >= COMMON_ALLELE_AF:
             a.magnitude = COMMON_ALLELE_MAGNITUDE
             a.common_allele_capped = True
 
@@ -1959,8 +1976,6 @@ def _site_key(v: Variant) -> object:
 
 def _reject_misplaced(
     variants: list[Variant],
-    identity: RsidIdentityAnnotator | None,
-    build: str,
     counted: set[tuple[int, str]],
 ) -> tuple[int, int]:
     """Count, per call read with its site, the names the naming chain rejected (ADR-0063).
@@ -1982,7 +1997,6 @@ def _reject_misplaced(
     (``_identity_conflicts``), and its records' rejections never as dropped
     names through a sibling.
     """
-    del identity, build
     written = dropped = 0
     # every call's conflict ALTs, by site: a conflict ALT's names are never counted through any
     # call at its site (a copy of its record, a sibling half call, a no-call or filtered one)
@@ -2134,32 +2148,39 @@ def _identity_conflict_warning(
 
 
 def _multiple_homozygous_plp(
-    annotations: list[Annotation], thresholds: PlausibilityThresholds
+    annotations: list[Annotation],
+    thresholds: PlausibilityThresholds,
+    *,
+    rarity_afs: dict[int, float | None] | None = None,
 ) -> ReportWarning | None:
-    """The ADR-0050 warning: several rare homozygous ClinVar P/LP calls.
+    """The ADR-0050 warning: several rare homozygous ClinVar P/LP calls (ADR-0073).
 
     Counts distinct autosomal variants, before any display filter, called
     homozygous for an allele whose ClinVar aggregate is Pathogenic or
-    Likely pathogenic, and that gnomAD found rare: a frequency below
-    ``homozygous_max_af``, or an allele looked up in gnomAD and absent
-    (``no_frequency``). A call gnomAD was not asked about (gnomAD not run,
-    no identity table, or a GRCh37 translation that abstained) does not
-    count: nothing says it is rare.
+    Likely pathogenic, and that gnomAD found rare by point outbred frequency
+    ``max(af, af_popmax)``: below ``homozygous_max_af``, or an allele looked
+    up in gnomAD and absent (``no_frequency``). Never uses FAF95, so singletons
+    are evaluated on their point frequency rather than blinded into missing.
+    A call gnomAD was not asked about (gnomAD not run, no identity table, or a
+    GRCh37 translation that abstained) does not count: nothing says it is rare.
     """
-    variants = {
-        a.locus
-        for a in annotations
-        if a.source == "clinvar"
-        and a.locus is not None
-        and a.locus[0] in _AUTOSOMES
-        and a.zygosity_code == HOMOZYGOUS
-        and is_pathogenic_aggregate(a.clinvar_aggregate)
-        and (
+    variants = set()
+    for a in annotations:
+        if not (
+            a.source == "clinvar"
+            and a.locus is not None
+            and a.locus[0] in _AUTOSOMES
+            and a.zygosity_code == HOMOZYGOUS
+            and is_pathogenic_aggregate(a.clinvar_aggregate)
+        ):
+            continue
+        rarity_af = rarity_afs.get(id(a)) if rarity_afs is not None else a.allele_frequency
+        if (
             a.plausibility_reason == NO_FREQUENCY
-            if a.allele_frequency is None
-            else a.allele_frequency < thresholds.homozygous_max_af
-        )
-    }
+            if rarity_af is None
+            else rarity_af < thresholds.homozygous_max_af
+        ):
+            variants.add(a.locus)
     if len(variants) < MULTI_HOMOZYGOUS_PLP_THRESHOLD:
         return None
     return ReportWarning(
@@ -2301,20 +2322,36 @@ def _enrich(
     gnomad: GnomadAnnotator | None,
     alphamissense: AlphaMissenseAnnotator | None,
     cadd: CaddAnnotator | None,
+    *,
+    rarity_afs: dict[int, float | None] | None = None,
 ) -> list[Annotator]:
     """Stamp gnomAD AF, AlphaMissense and CADD by GRCh38 key.
 
+    When ``rarity_afs`` is passed, populates it with each annotation's point
+    outbred frequency ``max(af, af_popmax)`` (ADR-0073) for rarity and
+    plausibility checks while ``Annotation.allele_frequency`` keeps global AF.
     Returns the enrichment sources that were queried, for provenance.
     """
+    from allelix.annotators.gnomad import point_outbred_af
+
     used: list[Annotator] = []
     if not keyed:
         return used
     keys = {key for _a, key in keyed}
     if gnomad is not None and gnomad.is_ready():
         used.append(gnomad)
-        freqs = gnomad.bulk_lookup_by_position(keys)
+        freqs = gnomad.bulk_lookup_point_frequencies_by_position(keys)
         for a, key in keyed:
-            a.allele_frequency = freqs.get(key)
+            row = freqs.get(key)
+            if row is None:
+                a.allele_frequency = None
+                if rarity_afs is not None:
+                    rarity_afs[id(a)] = None
+            else:
+                af, af_popmax = row
+                a.allele_frequency = af
+                if rarity_afs is not None:
+                    rarity_afs[id(a)] = point_outbred_af(af, af_popmax)
     if alphamissense is not None and alphamissense.is_ready():
         used.append(alphamissense)
         scores = alphamissense.bulk_lookup_by_position(keys)
@@ -2985,9 +3022,6 @@ def run_analysis(
                 if collect_vcf_write_inputs
                 else {}
             )
-            # Each record's one written rsID as read, for the names of a site
-            # with more than one ALT.
-            written_before = {id(v): "" if v.listed_rsids else v.rsid for v in batch_buf}
             # REF population and rsID-less resolution are one shared
             # step (ClinVar, identity table, gnomAD), the same for every
             # command that needs rsIDs. See allelix.annotators._resolution.
@@ -3035,21 +3069,14 @@ def run_analysis(
             listed_unbound_total += _unbound_listed(
                 batch_buf, identity, effective_build, listed_seen
             )
-            written_rejected, found_dropped = _reject_misplaced(
-                batch_buf, identity, effective_build, rejected_seen
-            )
+            written_rejected, found_dropped = _reject_misplaced(batch_buf, rejected_seen)
             identity_name_dropped_total += written_rejected
             position_dropped_total += found_dropped
             conflicts = _identity_conflicts(batch_buf, identity, effective_build)
-            # Each ALT's name, after the identity checks: a rejected name names nothing.
-            site_names = _name_site_alts(
-                batch_buf,
-                cast("ClinVarAnnotator | None", clinvar_resolver),
-                identity,
-                effective_build,
-                written_before,
-                gnomad=gnomad,
-                conflicts=conflicts,
+            # Built lazily: only needed for --vcf-out CSQ bindings or split-site
+            # listed records.
+            alt_names_map: dict[tuple[int, str], str] | None = (
+                _name_site_alts(batch_buf) if collect_vcf_write_inputs else None
             )
             # Counted on each record's final name, after the identity checks.
             # Each called listed input record left with no rsID counts once, on
@@ -3069,9 +3096,11 @@ def run_analysis(
                     if site is None or not site.records:
                         named = v.rsid.startswith("rs")
                     else:
+                        if alt_names_map is None:
+                            alt_names_map = _name_site_alts(batch_buf)
                         index = key[3]
                         named = any(
-                            site_names.get((index, a.upper()), "").startswith("rs")
+                            alt_names_map.get((index, a.upper()), "").startswith("rs")
                             for a in alt_field.split(",")
                         )
                     if called and not named and key not in unnamed_seen:
@@ -3193,7 +3222,8 @@ def run_analysis(
                         continue
                 # Every ALT of a site with more than one ALT, called or not, by
                 # its one name (``alt_naming``), as its ClinVar finding names it.
-                vcf_csq_bindings.update(site_names)
+                assert alt_names_map is not None
+                vcf_csq_bindings.update(alt_names_map)
                 _record_rows(
                     # A call the identity check rejected (ADR-0063) produced
                     # no finding and is eligible for none.
@@ -3404,15 +3434,20 @@ def run_analysis(
         # are all queried by that key. No rsID-keyed or MAX lookups:
         # an annotation without an allele-specific key gets no value.
         enrichment_keys = _enrichment_keys(annotations, effective_build, identity)
-        enriched_by = _enrich(enrichment_keys, gnomad, alphamissense, cadd)
+        rarity_afs: dict[int, float | None] = {}
+        enriched_by = _enrich(enrichment_keys, gnomad, alphamissense, cadd, rarity_afs=rarity_afs)
         # 2.8: each finding's own ALT on its gene's main transcript.
         consequence_summary = _stamp_consequences(
             annotations, transcripts, effective_build, mt_rcrs=not decision.skip_mt
         )
-        # ADR-0041: zygosity x gnomAD frequency where gnomAD was queried;
-        # every other annotation says why it was not assessed (ADR-0050).
+        # ADR-0041 / ADR-0073: zygosity x point outbred gnomAD frequency where
+        # gnomAD was queried; every other annotation says why it was not assessed (ADR-0050).
         _flag_plausibility(
-            annotations, enrichment_keys, plausibility, gnomad_ran=gnomad in enriched_by
+            annotations,
+            enrichment_keys,
+            plausibility,
+            gnomad_ran=gnomad in enriched_by,
+            rarity_afs=rarity_afs,
         )
         _score_down_common_zero_star(
             annotations,
@@ -3438,7 +3473,7 @@ def run_analysis(
         warnings = [
             w
             for w in [
-                _multiple_homozygous_plp(annotations, plausibility),
+                _multiple_homozygous_plp(annotations, plausibility, rarity_afs=rarity_afs),
                 _contradictory_calls_warning(ploidy_contradictions.count),
                 _split_site_calls_warning(getattr(parser, "split_site_calls", 0)),
                 _compound_haplotype_warning(getattr(parser, "compound_haplotype_sites", 0)),

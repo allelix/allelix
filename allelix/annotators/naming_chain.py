@@ -113,17 +113,6 @@ def _foreign_to(places: frozenset[Allele] | None, allele: Allele) -> bool:
     return bool(places) and not any(p[:2] == allele[:2] for p in places or ())
 
 
-def _placed_beside(places: frozenset[Allele] | None, allele: Allele) -> bool:
-    """An rsID the identity table places at this locus only on another allele, not on this one.
-
-    Only a single-base change against single-base placements is judged, as in
-    ``placed_elsewhere``.
-    """
-    if len(allele[2]) != 1 or len(allele[3]) != 1 or not places or allele in places:
-        return False
-    return all(p[:2] == allele[:2] for p in places)
-
-
 @dataclass(slots=True)
 class AltFacts:
     """One real ALT of one record, with the evidence that can name it."""
@@ -179,7 +168,7 @@ def name_site(
     ALTs still names its ALT at step 2a (ADR-0063's amendments). A single-ALT
     record's rejected ClinVar own rsID names nothing either. A call that carries
     such a name, or a recovered (gnomAD) one, is the whole-call conflict unless
-    its record's written rsID names it (``_resolution._record_conflict``).
+    its record's written rsID names it (``_resolution._conflict_alts``).
 
     ``placements`` maps every rsID the identity table places on this build to
     every trimmed allele it is placed on (absent: not placed at all).
@@ -535,146 +524,6 @@ def name_records(
     return out
 
 
-def name_alone(
-    items: Sequence[tuple[int, str, int, str, str]],
-    build: str,
-    *,
-    clinvar: _ClinVarSource | None = None,
-    identity: _IdentitySource | None = None,
-    gnomad: _GnomadSource | None = None,
-) -> list[tuple[AltFacts, Named]]:
-    """``name_records`` for each site of one record of one real ALT, with no rsID of its own.
-
-    Each item is (record index, chromosome, position, REF, ALT). The answer for
-    each is exactly ``name_records``' for the site of that one record: the
-    same facts (``site_facts``, ``with_gnomad``) and the same rule-3 name and
-    rejections (``name_site``), from the same lookups, without the per-site
-    loops a site of several records needs.
-    """
-    from allelix.utils.allele import trim_allele_pair
-
-    if not items:
-        return []
-    keys = [(chrom, pos, ref.upper(), alt) for _i, chrom, pos, ref, alt in items]
-    trimmed = {k: trim_allele_pair(k[1], k[2], k[3]) for k in set(keys)}
-    clinvar_rows = (
-        clinvar.alleles_at(set(keys), build)
-        if clinvar is not None and clinvar.build_ready(build)
-        else {}
-    )
-    identity_ready = identity is not None and identity.is_ready()
-    at_loci = (
-        identity.alleles_at_loci(
-            build, {(k[0], t[0]) for k, t in trimmed.items()} | {(k[0], k[1]) for k in trimmed}
-        )
-        if identity is not None and identity_ready
-        else {}
-    )
-    facts: list[AltFacts] = []
-    for (index, _c, _p, _r, alt), k in zip(items, keys, strict=True):
-        at, t_ref, t_alt = trimmed[k]
-        placed = (
-            _identity_placed(at_loci, k[0], k[1], k[2], alt, (at, t_ref, t_alt), True)
-            if (k[0], at) in at_loci or (k[0], k[1]) in at_loci
-            else ()
-        )
-        own = clinvar_rows.get(k)
-        own_rsids = tuple(x for x in own[0] if x.startswith("rs")) if own else ()
-        facts.append(
-            AltFacts((index, alt), (k[0], at, t_ref, t_alt), "", (), own_rsids, placed, alone=True)
-        )
-
-    def placed_for(candidates: set[str]) -> dict[str, frozenset[Allele]]:
-        if identity is None or not identity_ready or not candidates:
-            return {}
-        return _placements(identity, candidates, build)
-
-    placements = placed_for({x for a in facts for x in a.clinvar if x})
-    wanted = [
-        i
-        for i, a in enumerate(facts)
-        if not (
-            (
-                len(set(a.clinvar)) == 1
-                and not placed_elsewhere(placements.get(a.clinvar[0]), a.allele, {a.allele})
-            )
-            or len(a.placed) == 1
-        )
-    ]
-    if build == "GRCh38" and gnomad is not None and gnomad.is_ready() and wanted:
-        asked = {(keys[i][0], p) for i in wanted for p in (keys[i][1], facts[i].allele[1])}
-        gnomad_rows = gnomad.bulk_resolve_rsids_from_positions(asked)
-        # each position's rows trimmed once, in their order: what with_gnomad compares
-        at_position: dict[tuple[str, int], list[tuple[tuple[int, str, str], str]]] = {}
-
-        def rows_at(chrom: str, p: int) -> list[tuple[tuple[int, str, str], str]]:
-            got = at_position.get((chrom, p))
-            if got is None:
-                got = at_position[(chrom, p)] = [
-                    (trim_allele_pair(p, x_ref.upper(), x_alt.upper()), rsid)
-                    for x_ref, x_alt, rsid in gnomad_rows.get((chrom, p), ())
-                    if rsid.startswith("rs")
-                ]
-            return got
-
-        for i in wanted:
-            a, (chrom, pos, _ref, _alt) = facts[i], keys[i]
-            target = a.allele[1:]
-            found = tuple(
-                dict.fromkeys(
-                    rsid
-                    for p in dict.fromkeys((pos, a.allele[1]))
-                    for trimmed_row, rsid in rows_at(chrom, p)
-                    if trimmed_row == target
-                )
-            )
-            if found:
-                a.gnomad = found
-        placements = placed_for({x for a in facts for x in (*a.gnomad, *a.clinvar) if x})
-    out = []
-    for a in facts:
-        rejected: dict[str, str] = {}
-        for source, rsids in (("gnomad", a.gnomad), ("clinvar", a.clinvar)):
-            for rsid in rsids:
-                if placed_elsewhere(placements.get(rsid), a.allele, {a.allele}):
-                    rejected.setdefault(rsid, source)
-        # ClinVar's own rsID the table places only on another allele at this locus still names
-        # the ALT, but its position-found binding is dropped and counted, alone as beside a
-        # sibling record of that allele (ADR-0063's amendment)
-        for rsid in a.clinvar:
-            if _placed_beside(placements.get(rsid), a.allele):
-                rejected.setdefault(rsid, "clinvar")
-        clinvar_rejected = frozenset(
-            x for x in a.clinvar if placed_elsewhere(placements.get(x), a.allele, {a.allele})
-        )
-        own_ok = [x for x in a.clinvar if x not in clinvar_rejected]
-        gnomad_ok = [x for x in a.gnomad if x not in rejected]
-        gnomad_ids = tuple(gnomad_ok)
-        foreign = frozenset(r for r in rejected if _foreign_to(placements.get(r), a.allele))
-        if own_ok and len(set(a.clinvar)) == 1:
-            named = Named(
-                own_ok[0], "clinvar", rejected, a.clinvar, gnomad=gnomad_ids, foreign=foreign
-            )
-        elif len(a.placed) == 1:
-            named = Named(
-                a.placed[0], "identity", rejected, a.clinvar, gnomad=gnomad_ids, foreign=foreign
-            )
-        elif gnomad_ok:
-            named = Named(
-                min(gnomad_ok, key=rsid_order),
-                "gnomad",
-                rejected,
-                a.clinvar,
-                gnomad=gnomad_ids,
-                foreign=foreign,
-            )
-        else:
-            named = Named("", "", rejected, a.clinvar, gnomad=gnomad_ids, foreign=foreign)
-        named.clinvar_rejected = clinvar_rejected
-        out.append((a, named))
-    return out
-
-
 def name_plain(
     items: Sequence[tuple[int, str, int, str, str]],
     build: str,
@@ -683,16 +532,12 @@ def name_plain(
     identity: _IdentitySource | None = None,
     gnomad: _GnomadSource | None = None,
 ) -> list[Named]:
-    """Each plain call's name by ``name_alone``'s rule, with only what its outputs read.
+    """``name_records`` specialized for plain calls: one record, one real ALT, no rsID.
 
-    A plain call: one record of one real ALT, no written or listed rsID, no
-    other record at its position (items as ``name_alone``'s). Its outputs read
-    the name and its source, ClinVar's own rsIDs for the ALT (the finding's row
-    label), the rejections and gnomAD's rsIDs that survive (the whole-call
-    conflict: a recovered row is the conflict only where none survives), and its
-    foreign-locus marks, by the one locus rule (an rsID placed at the call's
-    locus is not foreign there). The same lookups in the same order as
-    ``name_alone``, which stays the full reference.
+    Each item is ``(record index, chromosome, position, REF, ALT)``. Produces
+    the exact same rule-3 name, source, ClinVar own rsIDs, rejections, and
+    foreign-locus marks as ``name_records`` for a single-record site, without
+    per-site multi-record overhead.
     """
     from allelix.utils.allele import trim_allele_pair
 
@@ -777,16 +622,10 @@ def name_plain(
                 for rsid in rsids:
                     if placed_elsewhere(placements.get(rsid), allele, {allele}):
                         rejected.setdefault(rsid, source)
-            # as ``name_alone``: a same-locus placement on another allele drops the binding
-            for rsid in clin:
-                if _placed_beside(placements.get(rsid), allele):
-                    rejected.setdefault(rsid, "clinvar")
         clinvar_rejected = frozenset(
             x for x in clin if placed_elsewhere(placements.get(x), allele, {allele})
         )
         own_ok = [x for x in clin if x not in clinvar_rejected]
-        # the gnomAD rsIDs not rejected, as ``name_alone`` keeps them: a recovered row is the
-        # conflict only where none survives
         near_ok = [x for x in near if x not in rejected] if rejected else list(near)
         if own_ok and len(set(clin)) == 1:
             named = Named(own_ok[0], "clinvar", rejected, clin, gnomad=tuple(near_ok))

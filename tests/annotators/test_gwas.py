@@ -1711,3 +1711,83 @@ class TestPaddedVcfGwas:
             assert found[0].locus == ("1", expected_pos)
         else:
             assert found == []
+
+
+class TestGwasPvalueMlog:
+    """Extreme GWAS p-values (< 1e-308) score, format, and emit without 0.0 underflow."""
+
+    @pytest.mark.parametrize(
+        ("p_value", "pvalue_mlog", "expected"),
+        [
+            (2e-15, 14.69897, "2.0e-15"),
+            (None, 350.0, "1.0e-350"),
+            (None, 499.301029995664, "5.0e-500"),
+            (None, 499.001, "1.0e-499"),
+            (None, 0.0, "1.0e+00"),
+            (None, None, "N/A"),
+        ],
+    )
+    def test_format_gwas_pvalue(
+        self, p_value: float | None, pvalue_mlog: float | None, expected: str
+    ) -> None:
+        from allelix.annotators.gwas import format_gwas_pvalue
+
+        assert format_gwas_pvalue(p_value, pvalue_mlog) == expected
+
+    @pytest.mark.parametrize(
+        ("pvalue_mlog", "or_beta", "ci_text", "expected"),
+        [
+            (400.0, None, None, 8.0),
+            (400.0, 3.5, "[2.5-4.5]", 9.0),
+            (100.0, None, None, 8.0),
+            (20.0, None, None, 7.0),
+            (7.30103, None, None, 6.0),
+            (5.30103, None, None, 4.0),
+            (3.30103, None, None, 3.0),
+            (1.0, None, None, 2.0),
+        ],
+    )
+    def test_magnitude_from_pvalue_mlog(
+        self,
+        pvalue_mlog: float,
+        or_beta: float | None,
+        ci_text: str | None,
+        expected: float,
+    ) -> None:
+        from allelix.annotators.gwas import _magnitude
+
+        assert _magnitude(None, or_beta, ci_text, pvalue_mlog=pvalue_mlog) == expected
+
+    def test_extreme_pvalue_annotates_via_single_and_batch(self, tmp_path: Path) -> None:
+        from allelix.databases.gwas_loader import load_gwas_tsv
+
+        header = (
+            "SNPS\tDISEASE/TRAIT\tSTRONGEST SNP-RISK ALLELE\tP-VALUE\tPVALUE_MLOG\t"
+            "OR or BETA\t95% CI (TEXT)\tMAPPED_GENE\tSTUDY ACCESSION\tPUBMEDID\t"
+            "RISK ALLELE FREQUENCY\tCONTEXT\tMAPPED_TRAIT\tMAPPED_TRAIT_URI\n"
+        )
+        tsv = tmp_path / "gwas.tsv"
+        tsv.write_text(
+            header + "rs429358\tAlzheimer disease\trs429358-C\t5E-500\t499.30103\t3.2\t[2.9-3.5]\t"
+            "APOE\tGCST9999\t999999\t0.15\tmissense\tAlzheimer disease\thttp://example/ad\n",
+            encoding="utf-8",
+        )
+        load_gwas_tsv(tsv, tmp_path / "gwas.sqlite", source_url="test://extreme")
+        ann = GWASCatalogAnnotator(tmp_path)
+        variant = Variant(
+            rsid="rs429358",
+            chromosome="19",
+            position=44908684,
+            allele1="T",
+            allele2="C",
+            build="GRCh38",
+        )
+        for found in (ann.annotate(variant), list(ann.batch_annotate([variant]))):
+            assert len(found) == 1
+            a = found[0]
+            assert a.p_value is None
+            assert a.pvalue_mlog == pytest.approx(499.30103)
+            assert a.magnitude == 9.0
+            assert "p=5.0e-500" in a.description
+            assert "p=0.0e+00" not in a.description
+        ann.close()

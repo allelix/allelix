@@ -124,14 +124,16 @@ def test_rollup_count_lines_count_sites_as_they_say(tmp_path, build):
 # "1 clinically important sites ... 0 are named here and the rest are counted".
 # ---------------------------------------------------------------------------
 def test_html_rollup_banner_wording_for_one_site():
-    from allelix.reports.html import _hv_unchecked_banner
+    from allelix.reports.html import _unchecked_coverage_section
 
-    banner = _hv_unchecked_banner(
+    section, count = _unchecked_coverage_section(
         ["SYNTH (i4000001): called A/G at a vendor probe without an rsID."],
         [],
         ["1 base call(s) at vendor probes without an rsID, at a P/LP position."],
     )
-    assert "1 clinically important sites" not in banner, banner[:200]
+    assert count == 1
+    assert "1 clinically important sites" not in section, section[:200]
+    assert "The 1 site not checked" in section, section[:200]
 
 
 # ---------------------------------------------------------------------------

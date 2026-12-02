@@ -2,6 +2,81 @@
 
 All notable changes are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.9.0] - 2026-12-02
+
+### Added
+- gnomAD cache schema `sv:2` (`GNOMAD_SCHEMA_VERSION = 2`) now stores gnomAD
+  v4.1's outbred continental 95% lower-bound filtering allele frequency
+  (`faf95_max`, from `INFO/fafmax_faf95_max`, with missing singletons stored as
+  `NULL`, never `0.0`). Zero-star ClinVar P/LP BA1 common-allele demotion
+  (`>= 0.05`) now uses `faf95_max` (treating `NULL` as not common), and rarity
+  and plausibility checks (`_flag_plausibility`, `multiple_homozygous_plp`)
+  now use point outbred `max(af, af_popmax)` while keeping `allele_frequency`
+  as global `af` and never treating `no_frequency` as `AF = 0` (ADR-0073).
+  Existing `sv:1` gnomAD caches are automatically flagged for update via
+  `allelix db update`.
+- Prebuilt HuggingFace-pinned SQLite caches (gnomAD, AlphaMissense, CADD, rsID
+  identity, and MANE transcripts) now write an atomic `.integrity` sidecar
+  (`sha256`, `size`, `mtime_ns`, and pinned source digest) at install time and
+  verify it before use: warm runs verify `(size, mtime_ns)` in O(1) without
+  hashing gigabyte files, any stat drift triggers a streaming SHA-256 check,
+  and checksum mismatches, damaged or missing stamps on pinned caches, or pin
+  mismatches fail closed with `allelix db update` guidance. `allelix db clean`
+  manages `.integrity` sidecars alongside their caches.
+- GWAS Catalog ingestion and annotation now store EBI's `PVALUE_MLOG`
+  (`-log10(p)`) end-to-end (`gwas_associations.pvalue_mlog`, GWAS cache
+  `cv:7`, JSON `pvalue_mlog` in schema version `17`). Extreme associations
+  below `1e-308` no longer underflow `p_value` to IEEE-754 `0.0`; deduplication,
+  magnitude scoring, PheCode roll-up, descriptions, and `--vcf-out`
+  `ALLELIX_GWAS` formatting preserve their full significance in `-log10(p)`
+  space. Existing GWAS caches are automatically flagged for rebuild via
+  `allelix db update`.
+
+### Changed
+- HTML reports now reserve top-of-page warning banners (`.notice-warn`) strictly
+  for genuine run/file hazards (missing ClinVar cache, build uncertainty,
+  truncated or forced-format input, degraded runs, and high-value no-calls).
+  Routine chip and data-quality notices (`identity_locus_conflict`,
+  `clinvar_rsid_placed_elsewhere`, high-value/pathogenic sites not checked, and
+  ClinVar rows scored down or not shown) are consolidated into one calm,
+  neutral-styled collapsible coverage drawer right below the summary cards.
+  Inside the drawer, named unchecked sites are grouped once per reason with
+  compact `GENE (rsID)` tags (eliminating repeated identical paragraphs) and
+  multi-reason rsIDs are deduplicated, while the complete per-site detail list
+  stays available in a nested collapsed section. JSON output and CLI
+  `--show-unchecked` are unchanged.
+
+### Fixed
+- Cross-build `--diff` runs (GRCh37 vs. GRCh38) now pair rsID-less ClinVar
+  findings by their stable build-independent ClinVar allele ID
+  (`clinvar:allele/<id>` in `references`) instead of their build-specific
+  locus, preserving duplicate, multi-allelic, and distinct-variant boundaries
+  without heuristic text matching.
+- Terminal and HTML `--diff` summaries now label a changed, new, or removed
+  finding with its published `chrom:pos` site whenever another site of the same
+  rsID appears anywhere in the compared reports (including unchanged sites).
+- Documented `--vcf-out` UTF-8 header normalization (leading BOM stripped,
+  non-UTF-8 bytes replaced with `U+FFFD`) and `--output` symlink atomic
+  replacement semantics in `docs/formats.md` and ADR-0056.
+- Padded same-length alleles whose unchanged flanking bases span a
+  selenocysteine (`TGA`) codon now evaluate coding consequence terms and HGVSp
+  from the trimmed change, giving padded and minimal spellings (including
+  multi-ALT records padded alongside an indel) identical terms, impact, HGVSc,
+  and HGVSp (for example, SELENON `CTGAG>CTGAA` now matches `G>A` as
+  `missense_variant` / `p.Gly429Ser` rather than VEP 116's spurious
+  `stop_gained` / `p.Sec428_Gly429delinsTer`). Genuine edits spanning a Sec
+  codon continue to follow VEP 116's `TGA`-as-stop reading.
+- A conflict record with listed rsIDs sharing a split site with another record's
+  half call no longer counts `listed_rsid_unbound` or `listed_rsid_unnamed`
+  through the sibling half call.
+- A single-record VCF call with no written rsID whose ClinVar row carries an
+  rsID placed at the same locus on another allele absent from the site no longer
+  counts `position_found_rsid_dropped` while keeping that rsID, matching the
+  same call beside an uncalled record.
+- Retired the duplicate `2.8.0` naming shadow path (`CHAIN_FINAL` / `FAST_PATH`
+  toggles and `name_alone`), removed dead internal resolution helpers and unused
+  per-batch naming allocations, and computed `--vcf-out` ALT-name maps lazily.
+
 ## [2.8.1] - 2026-12-01
 
 ### Changed
@@ -6078,6 +6153,8 @@ vocabulary drift.
 - GitHub Actions CI matrix on Python 3.11 and 3.12.
 
 
+[2.9.0]: https://github.com/allelix/allelix/compare/v2.8.1...v2.9.0
+[2.8.1]: https://github.com/allelix/allelix/compare/v2.8.0...v2.8.1
 [2.8.0]: https://github.com/allelix/allelix/compare/v2.7.1...v2.8.0
 [2.7.1]: https://github.com/allelix/allelix/compare/v2.7.0...v2.7.1
 [2.7.0]: https://github.com/allelix/allelix/compare/v2.6.3...v2.7.0

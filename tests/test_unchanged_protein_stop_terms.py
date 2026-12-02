@@ -45,20 +45,25 @@ def test_a_lost_stop_keeps_vep_terms(strand):
 
 @pytest.mark.parametrize("strand", [1, -1])
 def test_same_length_change_over_sec_keeps_stop_gained_high_impact(strand):
-    # Codon 2 is Sec (TGA), codon 3 is Ala (GCC -> GCA): same-length edit away from the
-    # stop keeps the Sec TGA in the altered span; must keep VEP's stop_gained (HIGH),
-    # never downgrade to stop_retained_variant (LOW).
+    # Codon 2 is Ala (GCC -> GCA), codon 3 is Sec (TGA), codon 4 is Ala (GCC -> GCA):
+    # a genuine same-length edit spanning the Sec TGA codon keeps VEP's stop_gained
+    # (HIGH) and never downgrades to stop_retained_variant (LOW). By contrast, a padded
+    # SNV whose unchanged flank merely touches the Sec codon evaluates from its trimmed
+    # change (synonymous_variant, LOW).
     scene = Scene(
-        [(101, "ATGTGAGCCTAACCCCCCCCCC")],
-        [(101, 122)],
-        (101, 112),
+        [(101, "ATGGCCTGAGCCTAACCCCCCCCCC")],
+        [(101, 125)],
+        (101, 115),
         strand,
-        sec=(2,),
+        sec=(3,),
     )
-    entry = scene.entry(106, "AGCC", "AGCA")
+    entry = scene.entry(106, "CTGAGCC", "ATGAGCA")
     assert "stop_gained" in entry.terms
     assert "stop_retained_variant" not in entry.terms
     assert entry.impact == "HIGH"
+    padded = scene.entry(109, "AGCC", "AGCA")
+    assert padded.terms == frozenset({"synonymous_variant"})
+    assert padded.impact == "LOW"
 
 
 @pytest.mark.parametrize("strand", [1, -1])

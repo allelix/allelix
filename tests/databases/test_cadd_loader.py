@@ -135,7 +135,9 @@ class TestInstallPrebuiltCache:
 
         # Untouched, and this install left no staging file of its own.
         assert other.read_bytes() == b"another writer's staging"
-        assert sorted(p.name for p in dest_db.parent.iterdir()) == [dest_db.name, other.name]
+        assert sorted(p.name for p in dest_db.parent.iterdir()) == sorted(
+            [dest_db.name, f"{dest_db.name}.integrity", other.name]
+        )
         # The real dest is the freshly decompressed cache
         assert dest_db.exists()
         with contextlib.closing(sqlite3.connect(dest_db)) as conn:

@@ -67,7 +67,7 @@ def test_new_reports_write_schema15(tmp_path, build):
         tmp_path / "out.json",
         build,
     )
-    assert report["schema_version"] == "16"
+    assert report["schema_version"] == "17"
 
 
 @pytest.mark.parametrize("schema", [str(n) for n in range(1, 17)])
@@ -79,6 +79,6 @@ def test_diff_accepts_current_and_historical_schema_versions(tmp_path, schema):
 
 def test_diff_refuses_schema17(tmp_path):
     report = tmp_path / "baseline.json"
-    report.write_text(json.dumps({"schema_version": "17", "annotations": []}))
+    report.write_text(json.dumps({"schema_version": "18", "annotations": []}))
     with pytest.raises(ValueError, match=r"schema|version"):
         load_previous_report(report)

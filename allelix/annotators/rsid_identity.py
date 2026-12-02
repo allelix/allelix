@@ -201,7 +201,12 @@ class RsidIdentityAnnotator(Annotator):
             gz_path = staging / f"{RSID_IDENTITY_DB_FILENAME}.gz"
             download(RSID_IDENTITY_CACHE_URL, gz_path)
             verify_file_hash(gz_path, "sha256", RSID_IDENTITY_EXPECTED_SHA256)
-            install_prebuilt_cache(gz_path, self._db_path, source_url=RSID_IDENTITY_CACHE_URL)
+            install_prebuilt_cache(
+                gz_path,
+                self._db_path,
+                source_url=RSID_IDENTITY_CACHE_URL,
+                remote_signal=f"sha256:{RSID_IDENTITY_EXPECTED_SHA256}",
+            )
 
     def is_ready(self) -> bool:
         """True when the cache exists with the current schema version."""
@@ -214,6 +219,7 @@ class RsidIdentityAnnotator(Annotator):
             RSID_IDENTITY_RECORD_NAME,
             tag=f"sv:{RSID_IDENTITY_SCHEMA_VERSION}",
             tables=("rsid_identity",),
+            expected_source_sha256=RSID_IDENTITY_EXPECTED_SHA256,
         )
 
     def version(self) -> str | None:

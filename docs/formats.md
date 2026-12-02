@@ -234,23 +234,30 @@ under `input.vcf_quality`. Reference blocks count as records, not as one
 record for every base they span. Non-reference counts include symbolic
 ALT genotypes; they do not imply those structural calls were assessed.
 Schema 10 also adds a nullable `reason` to panel coverage entries.
-Reports in schemas 1–16 can be used as `--diff` baselines; versions 17
+Reports in schemas 1–17 can be used as `--diff` baselines; versions 18
 and later are rejected. `--diff` identifies a finding by its source, variant
 (rsID, or locus without one), condition, allele and site (the chromosome
 and position the report gives it), whatever the order of either report.
 Since 2.7.0, one rsID at two sites is two findings: two sites that swap
 classifications are two changed findings, and a finding whose position
-changed is removed and new, not changed. Its classification, magnitude, genotype and the text
+changed is removed and new, not changed. When an rsID appears at two or
+more sites across the compared reports (including unchanged sites), diff
+tables and HTML changed-finding summaries label each row with its
+published `chrom:pos` site so the changed site is unambiguous. Its
+classification, magnitude, genotype and the text
 generated from them are compared, not used to identify it: a ClinVar
 reclassification or a reworded SNPedia, ClinPGx or GWAS text is one changed
 finding, not a removed and a new one. An entry from an older report without
 an allele, or without a position, is matched without it, by a finding that
 has no exact counterpart in the baseline. A baseline from the other genome
 build (its `input.build` GRCh37 where the run is GRCh38, or the reverse)
-has other positions for the same variants, so since 2.7.1 its findings are
-matched without the site, and the run says once that the builds differ. A
-finding known only by its position (no rsID) still carries that position in
-its identity, so it can show as removed and new across builds. A baseline
+has other positions for the same variants, so its findings are matched
+without the site, and the run says once that the builds differ. An
+rsID-less ClinVar finding that carries a stable build-independent ClinVar
+allele ID (`clinvar:allele/<id>` in `references`) pairs across builds by
+that allele ID rather than its build-specific locus; findings without an
+rsID or stable allele ID are never paired heuristically by gene, condition,
+or REF/ALT text and can still show as removed and new across builds. A baseline
 whose build is missing or unknown is matched by site as before.
 
 A baseline finding is removed only when the current run has no finding with
@@ -691,7 +698,10 @@ refreshed, so it keeps the first input's ID column. Where the input's
 header declares the key in another form, that declaration is kept and no
 value is written. Other INFO values keep their exact
 text and order. Lookups match REF/ALT case-insensitively; the file keeps
-its own case.
+its own case. Input header and data lines are decoded as UTF-8
+(`errors="replace"`), stripping any leading UTF-8 BOM and replacing invalid
+UTF-8 byte sequences with `U+FFFD`, and written out as UTF-8 with LF line
+endings.
 
 ## Annotated VCF: gene effects (CSQ)
 
@@ -912,11 +922,15 @@ GRCh37 `Name=MANE_lift37,...,Source=GENCODE_50lift37`) and
   every TGA of the new frame is a stop. So a change beside a Sec can be
   `stop_gained`, or named with `Ter`, where the protein keeps its Sec
   (`p.Sec428delinsPheTer` for SELENON `c.1282_1283insTTT`, one Phe inserted
-  before Sec428). VEP 116 does not minimise a same-length allele, so a padded
-  spelling and its minimal form can be answered differently with one HGVSc:
-  SELENON `CTGAG>CTGAA` is `stop_gained` and `p.Sec428_Gly429delinsTer`, and
-  `G>A` is `missense_variant` and `p.Gly429Ser`, both `c.1285G>A`. This is a
-  known limitation in the 25 selenoprotein genes, to be revisited in 2.9. MANE
+  before Sec428). Departure from VEP 116: when a same-length allele is padded
+  with unchanged flanking bases that span a selenocysteine codon, Allelix
+  evaluates its coding terms and HGVSp on the trimmed change so padded and
+  minimal spellings agree (SELENON `CTGAG>CTGAA` and `G>A` are both
+  `missense_variant`, `p.Gly429Ser`, `c.1285G>A`; VEP 116 does not minimise
+  same-length alleles and reports `CTGAG>CTGAA` as `stop_gained`,
+  `p.Sec428_Gly429delinsTer`). Genuine edits spanning a Sec codon (including
+  indels and unpadded MNVs) continue to follow VEP 116's `TGA`-as-stop reading
+  in the 25 selenoprotein genes. MANE
   v1.5's one coding sequence with no stop (TMEM247) is flagged `cds_end_NF` in
   `FLAGS`.
 - **HGVS and the windows.** The cache holds each exon's reference with 50
@@ -1390,9 +1404,14 @@ pathogenic. Each other kind of site is one line with its count and why:
 `D`/`I` calls at Pathogenic or Likely pathogenic rsIDs, `D`/`I` calls
 named by a row at or near their position, `D`/`I` and base calls at vendor
 probes, and calls whose alleles no source knows or that name a base their
-rsID does not have. `--show-unchecked` lists every site on the console; the
-HTML report keeps the full list in a collapsed section under the banner, and
-the JSON report lists every site in `high_value_unchecked` (ADR-0051).
+rsID does not have. `--show-unchecked` lists every site on the console; the HTML report
+consolidates routine coverage and data-quality notices (named unchecked sites
+grouped once per reason with compact `GENE (rsID)` tags and multi-reason rsIDs
+deduplicated, counted roll-up lines, placement/rsID notes, and ClinVar rows
+scored down) into a single collapsible drawer below the summary cards while
+keeping the full per-site list in a nested collapsed section and reserving
+top-of-page warning banners for run/file hazards; the JSON report lists every
+site in `high_value_unchecked` (ADR-0051).
 
 ## Genes for Good
 
@@ -1752,6 +1771,46 @@ position within the REF span:
 - Array calls (`ref_from_input` false) are never projected against a multi-base
   REF.
 
+## GWAS Catalog p-values (`PVALUE_MLOG`) and `(rsID, trait)` deduplication
+
+The GWAS Catalog loader stores each association's `-log10(p)` from EBI's
+`PVALUE_MLOG` column (or computed in arbitrary-precision decimal arithmetic from
+`P-VALUE` when `PVALUE_MLOG` is absent) alongside `p_value`:
+
+- Extreme associations below IEEE-754 normal range (`p < 1e-308`) keep their
+  full significance in `pvalue_mlog` and store `p_value` as `null` rather than
+  underflowing to `0.0`. Deduplication, magnitude scoring, PheCode roll-up,
+  human-readable descriptions (`p=5.0e-500`), JSON (`pvalue_mlog`, schema
+  version `17`), and annotated-VCF `ALLELIX_GWAS` fields all read `pvalue_mlog`
+  without underflow.
+- Within the GWAS Catalog cache, rows sharing one `(rsID, trait)` pair
+  deduplicate to a single winning row (the most significant by `pvalue_mlog`,
+  after direction-conflict voting). Multi-allelic per-ALT GWAS keying is
+  intentionally not performed in this cache format.
+
+## gnomAD frequency metrics by clinical direction (ADR-0073)
+
+The gnomAD v4.1 exome cache (`sv:2`) stores global `af`, outbred continental
+group maximum `af_popmax` (`INFO/AF_grpmax`), individual ancestry frequencies,
+and the 95% lower-bound outbred continental filtering allele frequency
+`faf95_max` (`INFO/fafmax_faf95_max`). Missing `fafmax_faf95_max` values
+(including all singletons, `AC <= 1`) are stored as `NULL`, never `0.0`.
+
+- **Zero-star ClinVar P/LP common-allele (BA1) demotion (ADR-0052):** uses
+  `faf95_max >= 0.05` on ClinVar's allele. A `NULL` `faf95_max` means "not
+  common" and never demotes a finding, preventing low-`AN` singletons from
+  being suppressed while catching alleles common in a single continental
+  ancestry group. One-star-or-better variants (such as *HFE* C282Y and *HBB*
+  HbS) remain untouched. `Annotation.clinvar_allele_af` records the
+  `faf95_max` value when present.
+- **Rarity and plausibility checks (ADR-0041, ADR-0050):** use the point
+  outbred frequency `max(af, af_popmax)` (never `faf95_max`), so
+  ancestry-enriched variants are not over-flagged and singletons stay assessed
+  on their point frequency. Missing gnomAD coverage (`no_frequency`) is never
+  treated as `AF = 0.0` in per-variant plausibility classification.
+- **Display enrichment:** `allele_frequency` in JSON/HTML and `ALLELIX_GNOMAD`
+  in `--vcf-out` continue to report gnomAD's global `af`.
+
 ## PLINK export
 
 `allelix export plink` writes `<prefix>.bed`, `<prefix>.bim` and
@@ -1828,7 +1887,10 @@ linked parent folder and a hardlink. The check runs before any work starts,
 and nothing is written.
 
 A new report, annotated VCF or PLINK file is created `0600`, whatever the
-umask (2.7.0); an existing report or PLINK file keeps its mode. `--vcf-out`
+umask (2.7.0); an existing report or PLINK file keeps its mode. When
+`--output` names a symlink to an existing file, atomic replacement replaces
+the symlink itself with a regular file (leaving the target's bytes
+untouched) and inherits the target's ordinary permission bits. `--vcf-out`
 never replaces an existing file or link, a dangling one included: the run
 stops instead, and since 2.7.0 that holds for a name created at any time
 during the run too (the annotated VCF is committed with a hard link, which

@@ -13,7 +13,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Tag pushes (refs/tags/v*) point at an already-tested release commit, so they
+  # run only the fast version-tag-guard; full lint-and-test runs on main, PRs,
+  # and manual dispatches.
   lint-and-test:
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     strategy:

@@ -338,7 +338,7 @@ def old_cv4_cache(tmp_path):
 
 def test_cv4_cache_reingests_its_retained_source_with_the_new_count(tmp_path, monkeypatch):
     db = old_cv4_cache(tmp_path)
-    assert gwas_loader._CATEGORIZER_VERSION == 6
+    assert gwas_loader._CATEGORIZER_VERSION == 7
     assert not schema_is_current(db)
     monkeypatch.setattr(gwas_module, "GWAS_MIN_ROWS", 0)
     with GWASCatalogAnnotator(tmp_path) as annotator:
@@ -349,7 +349,7 @@ def test_cv4_cache_reingests_its_retained_source_with_the_new_count(tmp_path, mo
     with closing(sqlite3.connect(db)) as c:
         assert c.execute(
             "SELECT local_version_tag FROM database_versions WHERE name='gwas'"
-        ).fetchone() == ("cv:6",)
+        ).fetchone() == ("cv:7",)
         assert not c.execute("SELECT 1 FROM gwas_associations WHERE trait='minority'").fetchall()
 
 
@@ -376,7 +376,7 @@ def test_update_reads_and_discloses_the_same_retained_release(tmp_path, monkeypa
     with closing(sqlite3.connect(db)) as conn:
         assert conn.execute(
             "SELECT local_version_tag FROM database_versions WHERE name='gwas'"
-        ).fetchone() == ("cv:6",)
+        ).fetchone() == ("cv:7",)
         assert not conn.execute(
             "SELECT 1 FROM gwas_associations WHERE trait='minority'"
         ).fetchall()
@@ -424,5 +424,5 @@ def test_no_update_leaves_old_cv4_cache_untouched_and_does_not_use_its_rows(tmp_
     assert result.exit_code == 0, (result.output, result.exception)
     report = json.loads(output.read_text())
     assert not [a for a in report["annotations"] if a["source"] == "gwas"]
-    assert "out of date" in result.output and "cv:6" in result.output
+    assert "out of date" in result.output and "cv:7" in result.output
     assert db.read_bytes() == before, "--no-update must not reingest or stamp the source"

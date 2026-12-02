@@ -43,51 +43,60 @@ jobs:
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "Tag '$TAG' is commit $COMMIT, package version $VERSION."
 
-      # The CI workflow's run for the tag push of this exact commit, waited for
-      # while it is queued or running (CI's own timeout is 50 minutes). Every job
-      # of its latest attempt must have succeeded, the tag guard and both test
-      # legs among them.
+      # Verify both CI receipts for this exact commit without re-running tests:
+      # 1) main push ran both lint-and-test legs (3.12 and 3.14) to success, and
+      # 2) tag push ran version-tag-guard to success.
+      # Waits while either run is queued or running (CI's own timeout is 50 minutes).
       - name: CI passed on the tagged commit
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           deadline=$(( $(date +%s) + 3300 ))
-          while :; do
-            runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&per_page=100")"
-            run="$(jq -c --arg sha "$GITHUB_SHA" --arg tag "$TAG" '
-              [.workflow_runs[]
-               | select(.head_sha == $sha and .head_branch == $tag and .path == ".github/workflows/ci.yml")]
-              | max_by(.run_number) // empty' <<<"$runs")"
-            if [ -n "$run" ] && [ "$(jq -r .status <<<"$run")" = "completed" ]; then
-              break
-            fi
-            if [ "$(date +%s)" -ge "$deadline" ]; then
-              echo "::error::No completed CI run for tag '$TAG' at $GITHUB_SHA; re-run this workflow once CI has finished"
+          check_ci_run() {
+            local ref_label="$1"
+            shift
+            local run=""
+            while :; do
+              local runs
+              runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push&per_page=100")"
+              run="$(jq -c --arg sha "$GITHUB_SHA" --arg ref "$ref_label" '
+                [.workflow_runs[]
+                 | select(.head_sha == $sha and .head_branch == $ref and .path == ".github/workflows/ci.yml")]
+                | max_by(.run_number) // empty' <<<"$runs")"
+              if [ -n "$run" ] && [ "$(jq -r .status <<<"$run")" = "completed" ]; then
+                break
+              fi
+              if [ "$(date +%s)" -ge "$deadline" ]; then
+                echo "::error::No completed CI run for '$ref_label' at $GITHUB_SHA; re-run this workflow once CI has finished"
+                exit 1
+              fi
+              echo "Waiting for CI on '$ref_label' (${run:+run status $(jq -r .status <<<"$run")}${run:+, }checked $(date -u +%H:%M:%S))"
+              sleep 30
+            done
+            local run_id conclusion jobs bad required
+            run_id="$(jq -r .id <<<"$run")"
+            conclusion="$(jq -r .conclusion <<<"$run")"
+            if [ "$conclusion" != "success" ]; then
+              echo "::error::CI run $run_id for '$ref_label' concluded '$conclusion', not success"
               exit 1
             fi
-            echo "Waiting for CI on '$TAG' (${run:+run status $(jq -r .status <<<"$run")}${run:+, }checked $(date -u +%H:%M:%S))"
-            sleep 30
-          done
-          run_id="$(jq -r .id <<<"$run")"
-          conclusion="$(jq -r .conclusion <<<"$run")"
-          if [ "$conclusion" != "success" ]; then
-            echo "::error::CI run $run_id for '$TAG' concluded '$conclusion', not success"
-            exit 1
-          fi
-          jobs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs?filter=latest&per_page=100")"
-          not_green="$(jq -r '[.jobs[] | select(.conclusion != "success") | "\(.name): \(.conclusion)"] | join(", ")' <<<"$jobs")"
-          if [ -n "$not_green" ]; then
-            echo "::error::CI run $run_id has jobs that did not succeed: $not_green"
-            exit 1
-          fi
-          for required in "version-tag-guard" "lint-and-test (3.12)" "lint-and-test (3.14)"; do
-            if [ "$(jq --arg n "$required" '[.jobs[] | select(.name == $n)] | length' <<<"$jobs")" != "1" ]; then
-              echo "::error::CI run $run_id has no single '$required' job"
+            jobs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs?filter=latest&per_page=100")"
+            bad="$(jq -r '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | "\(.name): \(.conclusion)"] | join(", ")' <<<"$jobs")"
+            if [ -n "$bad" ]; then
+              echo "::error::CI run $run_id for '$ref_label' has jobs that did not succeed: $bad"
               exit 1
             fi
-          done
-          echo "CI run $run_id passed on '$TAG' at $GITHUB_SHA."
+            for required in "$@"; do
+              if [ "$(jq --arg n "$required" '[.jobs[] | select(.name == $n and .conclusion == "success")] | length' <<<"$jobs")" != "1" ]; then
+                echo "::error::CI run $run_id for '$ref_label' has no single passing '$required' job"
+                exit 1
+              fi
+            done
+            echo "CI run $run_id passed on '$ref_label' at $GITHUB_SHA ($*)."
+          }
+          check_ci_run "main" "lint-and-test (3.12)" "lint-and-test (3.14)"
+          check_ci_run "$TAG" "version-tag-guard"
 
       - name: Build the sdist and wheel once
         run: |

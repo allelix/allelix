@@ -1,17 +1,12 @@
-"""Every setting of the naming paths writes what the naming sweep expects.
+"""The unified naming path writes what the naming sweep expects, with or without batch memoization.
 
-The three switches: ``FAST_PATH`` (the plain path names a plain call),
-``CHAIN_FINAL`` (the chain alone sets a plain call's rsID, the position
-lookups skipped) and the batch lookups (``BatchLookups``: off, each source
-is asked directly). Each of the eight settings runs the sweep's fast cases
-through analyze --vcf-out, the reread, extract and export plink, every
-surface checked against the model (``run_case``); the slow test runs the
-whole sweep with all three off, the furthest setting from the product's.
+Each setting (``BatchLookups`` on and off) runs the sweep's fast cases through
+analyze --vcf-out, the reread, extract and export plink, every surface checked
+against the model (``run_case``); the slow test runs the whole sweep without
+batch memoization.
 """
 
 from __future__ import annotations
-
-import itertools
 
 import pytest
 from naming_chain_model import scenarios
@@ -19,31 +14,25 @@ from test_naming_chain_sweep import FAST, run_case
 
 from allelix.annotators import _resolution
 
-SETTINGS = list(itertools.product((True, False), repeat=3))
+SETTINGS = (True, False)
 
 
-def _set(monkeypatch, fast, final, cache):
-    monkeypatch.setattr(_resolution, "FAST_PATH", fast)
-    monkeypatch.setattr(_resolution, "CHAIN_FINAL", final)
+def _set(monkeypatch, cache):
     if not cache:
         monkeypatch.setattr(
             _resolution.BatchLookups, "of", classmethod(lambda cls, source: source)
         )
 
 
-@pytest.mark.parametrize(
-    "fast,final,cache", SETTINGS, ids=[f"fast={a}-final={b}-cache={c}" for a, b, c in SETTINGS]
-)
+@pytest.mark.parametrize("cache", SETTINGS, ids=[f"cache={c}" for c in SETTINGS])
 @pytest.mark.parametrize("sc", FAST, ids=[s.key for s in FAST])
-def test_every_path_setting_writes_what_the_sweep_expects(
-    tmp_path, monkeypatch, sc, fast, final, cache
-):
-    _set(monkeypatch, fast, final, cache)
+def test_every_path_setting_writes_what_the_sweep_expects(tmp_path, monkeypatch, sc, cache):
+    _set(monkeypatch, cache)
     assert run_case(tmp_path, monkeypatch, sc) == []
 
 
 def test_the_cache_switch_reaches_resolution(monkeypatch):
-    _set(monkeypatch, True, True, False)
+    _set(monkeypatch, False)
     source = object()
     assert _resolution.BatchLookups.of(source) is source
 
@@ -51,7 +40,7 @@ def test_the_cache_switch_reaches_resolution(monkeypatch):
 @pytest.mark.slow
 @pytest.mark.parametrize("sc", scenarios(), ids=[s.key for s in scenarios()])
 def test_the_whole_sweep_with_every_path_off(tmp_path, monkeypatch, sc):
-    _set(monkeypatch, False, False, False)
+    _set(monkeypatch, False)
     assert run_case(tmp_path, monkeypatch, sc) == []
 
 
@@ -98,13 +87,11 @@ def _api_inputs(tmp_path, rows):
 @pytest.mark.parametrize("shape", list(API_INPUTS))
 def test_every_path_setting_returns_the_same_recovered_names(tmp_path, monkeypatch, shape):
     seen = {}
-    for fast, final, cache in SETTINGS:
+    for cache in SETTINGS:
         with monkeypatch.context() as m:
-            _set(m, fast, final, cache)
-            seen[(fast, final, cache)] = _api_inputs(
-                tmp_path / f"{fast}-{final}-{cache}", API_INPUTS[shape]
-            )
-    product = seen[(True, True, True)]
+            _set(m, cache)
+            seen[cache] = _api_inputs(tmp_path / f"cache-{cache}", API_INPUTS[shape])
+    product = seen[True]
     assert all(v == product for v in seen.values()), seen
     if shape == "plain call ClinVar names":
         assert product[0] == {("2", 1000, "G", "A"): "rs900227001"}, product

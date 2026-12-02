@@ -77,7 +77,11 @@ if TYPE_CHECKING:
     from allelix.reports.diff import DiffResult
 
 
-SCHEMA_VERSION = "16"
+SCHEMA_VERSION = "17"
+# v16 -> v17 (2.9, one bump for every 2.9 report field): each annotation
+# carries ``pvalue_mlog`` (``-log10(p)`` for GWAS Catalog rows; null on other
+# sources or rows without a p-value) so extreme associations (``< 1e-308``)
+# preserve significance without underflowing ``p_value`` to IEEE-754 ``0.0``.
 # v15 -> v16 (2.8, one bump for every 2.8 report field): the
 # ``high_value_no_calls`` reason ``split_site_half_call`` (a high-value rsID
 # whose only calls at its placement are a split site's half calls, each

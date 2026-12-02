@@ -84,7 +84,16 @@ def install_prebuilt_gz_cache(
             # CADD files are WAL.
             conn.execute("PRAGMA journal_mode=DELETE")
 
+        from allelix.databases.cache_state import sha256_file, write_integrity_stamp
+
+        file_sha = sha256_file(tmp_path)
+        source_sha = (
+            remote_signal.removeprefix("sha256:")
+            if remote_signal and remote_signal.startswith("sha256:")
+            else ""
+        )
         publish_cache(tmp_path, db_path)
+        write_integrity_stamp(db_path, sha256=file_sha, source_sha256=source_sha)
 
 
 class UnrecoveredJournalError(RuntimeError):

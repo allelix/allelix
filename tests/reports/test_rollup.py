@@ -152,3 +152,40 @@ def test_sort_order_preserved():
     out = rollup_gwas_duplicates(rows)
     assert out[0].rsid == "rs111"
     assert out[1].rsid == "rs222"
+
+
+def test_phecode_rollup_ranks_extreme_pvalues_by_pvalue_mlog():
+    """Extreme < 1e-308 PheCode siblings (p_value=None) rank by pvalue_mlog."""
+    weaker = Annotation(
+        source="gwas",
+        rsid="rs1",
+        significance="gwas_association",
+        category="trait",
+        magnitude=8.0,
+        description="GWAS Catalog: Trait A (PheCode 250.1) (p=1.0e-400, gene: G)",
+        attribution="GWAS Catalog",
+        genotype_match="AG",
+        trait="Trait A",
+        p_value=None,
+        pvalue_mlog=400.0,
+        phecode="250.1",
+    )
+    stronger = Annotation(
+        source="gwas",
+        rsid="rs1",
+        significance="gwas_association",
+        category="trait",
+        magnitude=8.0,
+        description="GWAS Catalog: Trait B (PheCode 250.2) (p=5.0e-500, gene: G)",
+        attribution="GWAS Catalog",
+        genotype_match="AG",
+        trait="Trait B",
+        p_value=None,
+        pvalue_mlog=499.30103,
+        phecode="250.2",
+    )
+    normal = _mk("rs1", "Trait C", 1e-50, phecode="250.3")
+    out = rollup_gwas_duplicates([weaker, normal, stronger])
+    assert len(out) == 1
+    assert out[0].trait == "Trait B"
+    assert out[0].pvalue_mlog == 499.30103

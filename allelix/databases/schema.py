@@ -107,6 +107,7 @@ CREATE TABLE IF NOT EXISTS gwas_associations (
     risk_allele TEXT,
     trait TEXT NOT NULL,
     p_value REAL,
+    pvalue_mlog REAL,
     or_beta REAL,
     ci_text TEXT,
     gene TEXT,
@@ -141,6 +142,7 @@ CREATE TABLE IF NOT EXISTS gnomad_frequencies (
     af_fin REAL,
     af_nfe REAL,
     af_sas REAL,
+    faf95_max REAL,
     PRIMARY KEY (chrom, pos, ref, alt)
 );
 

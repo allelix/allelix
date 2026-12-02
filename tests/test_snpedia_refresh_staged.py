@@ -327,7 +327,7 @@ def test_installing_a_cache_removes_a_stale_journal_beside_it(tmp_path):
 
     install_prebuilt_gz_cache(gz, data / "gnomad.sqlite", "gnomad")
 
-    assert sorted(p.name for p in data.iterdir()) == ["gnomad.sqlite"]
+    assert sorted(p.name for p in data.iterdir()) == ["gnomad.sqlite", "gnomad.sqlite.integrity"]
     with contextlib.closing(sqlite3.connect(data / "gnomad.sqlite")) as conn:
         assert conn.execute("SELECT COUNT(*) FROM t").fetchone() == (0,)
 

@@ -25,10 +25,10 @@ GNOMAD_DB_FILENAME = "gnomad.sqlite"
 
 GNOMAD_CACHE_URL = (
     "https://huggingface.co/datasets/allelix/allelix-gnomad"
-    "/resolve/f0aadfb7940290c44930dc0d1b9b093bc089173f/gnomad.sqlite.gz"
+    "/resolve/2de112100484fbb499264524209702ecd07fdaaf/gnomad.v4.1.sv2.sqlite.gz"
 )
 
-GNOMAD_EXPECTED_SHA256 = "e001b6c472b89075f18c82a34ccfb1e8e5c524f8502b988db1a546d25b0c6fe4"
+GNOMAD_EXPECTED_SHA256 = "7b7baa641927557d25d8a616a4d6115dea3f788fbb56f94219d63c43ff05250f"
 
 
 def install_prebuilt_cache(

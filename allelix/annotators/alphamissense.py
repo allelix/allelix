@@ -131,6 +131,7 @@ class AlphaMissenseAnnotator(Annotator):
                 gz_path,
                 self._db_path,
                 source_url=ALPHAMISSENSE_CACHE_URL,
+                remote_signal=f"sha256:{ALPHAMISSENSE_EXPECTED_SHA256}",
             )
 
     def is_ready(self) -> bool:
@@ -149,6 +150,7 @@ class AlphaMissenseAnnotator(Annotator):
             "alphamissense",
             tag=f"sv:{ALPHAMISSENSE_SCHEMA_VERSION}",
             tables=("alphamissense_scores",),
+            expected_source_sha256=ALPHAMISSENSE_EXPECTED_SHA256,
         )
 
     def version(self) -> str | None:

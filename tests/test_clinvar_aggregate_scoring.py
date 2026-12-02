@@ -283,7 +283,7 @@ class TestDisplay:
         out = tmp_path / "r.json"
         render_json(self._result(data_dir, tmp_path), output_path=out)
         payload = json.loads(out.read_text())
-        assert payload["schema_version"] == SCHEMA_VERSION == "16"
+        assert payload["schema_version"] == SCHEMA_VERSION == "17"
         assert payload["clinvar"] == {
             "pathogenic_rows_scored_down": 4,
             "unrecognised_rows_hidden": 1,
@@ -301,7 +301,7 @@ class TestDisplay:
         out = tmp_path / "r.html"
         render_html(self._result(data_dir, tmp_path), output_path=out)
         page = out.read_text()
-        assert "<strong>ClinVar.</strong>" in page
+        assert "<h3>ClinVar scoring notes</h3>" in page
         assert "4 ClinVar Pathogenic or Likely pathogenic rows were scored down" in page
         assert "1 ClinVar row(s) not shown" in page
         assert "2 of 5 submitters: Pathogenic" in page

@@ -307,11 +307,13 @@ def _write_gnomad_cache(data_dir: Path, sites: tuple[ParitySite, ...]) -> None:
             "VALUES (?, ?, ?, ?, ?, ?)",
             rows,
         )
+        from allelix.databases._versions import GNOMAD_SCHEMA_VERSION
+
         conn.execute(
             "INSERT INTO database_versions (name, source_url, version, downloaded_at, "
             "record_count, local_version_tag) "
-            "VALUES ('gnomad', 'test://parity', '4.1', '2026-10-10', ?, 'sv:1')",
-            (len(rows),),
+            "VALUES ('gnomad', 'test://parity', '4.1', '2026-10-10', ?, ?)",
+            (len(rows), f"sv:{GNOMAD_SCHEMA_VERSION}"),
         )
         conn.commit()
 

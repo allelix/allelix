@@ -1,24 +1,23 @@
-"""The plain-call naming path beside the full reference path and the general path, call by call.
+"""The plain-call naming path beside the general path, call by call.
 
 ``differences`` reads a VCF as analyze reads it (split sites combined) and,
 per batch, decides each call's plain ALT as ``resolve_batch`` does before any
-lookup (``_plain_call``). For every plain call it names the call three ways,
+lookup (``_plain_call``). For every plain call it names the call two ways,
 each from its own fresh source wrappers so no branch reads another's answers:
 
-- ``name_plain``, the product's path;
-- ``name_alone``, the full reference, which builds every fact;
+- ``name_plain``, the product's one-record fast path;
 - ``name_records`` on the call's records (``_records_of`` with
   ``_with_siblings``), the general path every other call takes.
 
 Each answer is applied to its own copy of the call as the product applies it
-(``_apply_alone`` for the plain and full paths, ``_apply_names`` for the
-general), and the consumers are run on each copy (``observed``): the call's
-rsID, the replaced ID, the whole-call conflict and kept names; the stored
-naming map; every ClinVar row's label; the listed counters' records. The
-product's path and the full reference must each give the general path's
-observations, call by call. Facts no consumer reads are not compared. Every
-call the general path would name as one record of one real ALT with no rsID
-is counted, and one the plain test missed or took wrongly is a difference.
+(``_apply_alone`` for the plain path, ``_apply_names`` for the general), and
+the consumers are run on each copy (``observed``): the call's rsID, the
+replaced ID, the whole-call conflict and kept names; the stored naming map;
+every ClinVar row's label; the listed counters' records. The product's path
+must give the general path's observations, call by call. Facts no consumer
+reads are not compared. Every call the general path would name as one record
+of one real ALT with no rsID is counted, and one the plain test missed or took
+wrongly is a difference.
 """
 
 from __future__ import annotations
@@ -28,7 +27,7 @@ from typing import TYPE_CHECKING
 
 from allelix.annotators import _resolution
 from allelix.annotators.base import variant_locus
-from allelix.annotators.naming_chain import name_alone, name_plain, name_records
+from allelix.annotators.naming_chain import name_plain, name_records
 from allelix.parsers.vcf import VcfParser
 
 if TYPE_CHECKING:
@@ -161,8 +160,6 @@ def differences(
         clinvar, gnomad, identity = (_resolution.BatchLookups.of(s) for s in open_sources())
         lazy = plain(items, build, clinvar=clinvar, identity=identity, gnomad=gnomad)
         clinvar, gnomad, identity = (_resolution.BatchLookups.of(s) for s in open_sources())
-        full = name_alone(items, build, clinvar=clinvar, identity=identity, gnomad=gnomad)
-        clinvar, gnomad, identity = (_resolution.BatchLookups.of(s) for s in open_sources())
         general = name_records(
             [_resolution._with_siblings(v, recs) for v, recs, _alt in keys],
             build,
@@ -170,25 +167,21 @@ def differences(
             identity=identity,
             gnomad=gnomad,
         )
-        if len(lazy) != len(items) or len(full) != len(items):
+        if len(lazy) != len(items):
             counts["differ"] += 1
-            witnesses.append({"kind": "length", "lazy": len(lazy), "full": len(full)})
+            witnesses.append({"kind": "length", "lazy": len(lazy)})
             continue
-        for (v, _recs, alt), lz, (_f_facts, f_named), (_g_facts, g_named) in zip(
-            keys, lazy, full, general, strict=True
-        ):
+        for (v, _recs, alt), lz, (_g_facts, g_named) in zip(keys, lazy, general, strict=True):
             g_one = g_named[(v.record_index, alt)]
             before = v.rsid
             seen = {
                 "general": observed(applied(v, g_named, before, recs=_recs), alt),
                 "plain": observed(applied(v, lz, before, plain_alt=alt), alt),
-                "full": observed(applied(v, f_named, before, plain_alt=alt), alt),
             }
             if trace is not None:
                 trace.append(
                     {"pos": v.position, "alt": alt, "plain": lz, "general": g_one, "seen": seen}
                 )
-            same_full = seen["full"] == seen["general"]
             same_plain = seen["plain"] == seen["general"]
             if seen["general"]["listed"]:
                 counts["plain call with listed records"] += 1
@@ -199,7 +192,7 @@ def differences(
                 counts["with a rejection"] += 1
             if g_one.gnomad or any(g_one.foreign):
                 counts["with counter-only facts"] += 1
-            if same_full and same_plain:
+            if same_plain:
                 continue
             counts["differ"] += 1
             witnesses.append(
@@ -207,7 +200,6 @@ def differences(
                     "kind": "differ",
                     "pos": v.position,
                     "index": v.record_index,
-                    "full_equal": same_full,
                     "plain_equal": same_plain,
                     "parts": sorted(
                         k for k in seen["general"] if seen["plain"][k] != seen["general"][k]

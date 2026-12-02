@@ -227,10 +227,10 @@ def _write_gnomad(data: Path) -> None:
     with contextlib.closing(sqlite3.connect(data / GNOMAD_DB_FILENAME)) as conn:
         conn.executescript(GNOMAD_SCHEMA)
         conn.executemany(
-            "INSERT INTO gnomad_frequencies (chrom, pos, ref, alt, rsid, af) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO gnomad_frequencies (chrom, pos, ref, alt, rsid, af, faf95_max) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
             [
-                (s.chrom, pos38, s.ref, s.alt, s.rsid or None, s.af)
+                (s.chrom, pos38, s.ref, s.alt, s.rsid or None, s.af, s.af)
                 for s in _SITES
                 if s.af is not None
                 for pos38 in sorted({s.pos38} | {row[1] for row in s.table_rows()})
@@ -379,7 +379,7 @@ class TestDisplay:
         assert terminal_note(hidden) == " (1 of 1; zero-star; common in gnomAD)"
         label, value = detail_fields(hidden)[-1]
         assert label == "Scored"
-        assert "gnomAD frequency of 0.650, 5% or more" in value
+        assert "gnomAD FAF95 of 0.650, 5% or more" in value
         assert terminal_note(rows["rs900970002"]) == ""
         assert common_allele_count(list(rows.values())) == 3
         assert common_allele_line(0) == ""
@@ -443,3 +443,49 @@ class TestDisplay:
         payload = json.loads(out.read_text())
         assert payload["clinvar"]["common_allele_rows_scored_down"] == 3
         assert not {a["rsid"] for a in payload["annotations"]} & _HIDDEN
+
+
+class TestFaf95DirectionRules:
+    """ADR-0073: BA1 uses faf95_max; NULL/0.0 singletons stay; ancestry-common alleles cap."""
+
+    @pytest.mark.parametrize(
+        ("global_af", "faf95_max", "expect_capped", "expect_recorded"),
+        [
+            # Low-AN singleton (AC=1, AN=2): global AF=0.50, faf95_max=NULL -> NOT capped!
+            (0.50, None, False, None),
+            # Literal 0.0 encoding for faf95_max -> NOT capped!
+            (0.50, 0.0, False, 0.0),
+            # Ancestry-specific common allele: AF=0.02 (<0.05), FAF95=0.08 -> CAPPED!
+            (0.02, 0.08, True, 0.08),
+            # High global AF=0.06 with low-AN FAF95=0.049 -> NOT capped!
+            (0.06, 0.049, False, 0.049),
+        ],
+        ids=[
+            "singleton_null_faf95",
+            "literal_zero_faf95",
+            "ancestry_common_faf95",
+            "high_af_low_faf95",
+        ],
+    )
+    def test_ba1_reads_faf95_not_global_af(
+        self,
+        tmp_path: Path,
+        data: Path,
+        cm_stack,
+        global_af: float,
+        faf95_max: float | None,
+        expect_capped: bool,
+        expect_recorded: float | None,
+    ) -> None:
+        # Override rs900970003 (zero-star Pathogenic) in gnomAD with specific (af, faf95_max).
+        with contextlib.closing(sqlite3.connect(data / GNOMAD_DB_FILENAME)) as conn:
+            conn.execute(
+                "UPDATE gnomad_frequencies SET af = ?, faf95_max = ? WHERE rsid = 'rs900970003'",
+                (global_af, faf95_max),
+            )
+            conn.commit()
+        row = _clinvar_rows(_run(tmp_path, data, cm_stack, "GRCh38"))["rs900970003"]
+        assert row.allele_frequency == pytest.approx(global_af)
+        assert row.common_allele_capped is expect_capped
+        assert row.clinvar_allele_af == expect_recorded
+        assert row.magnitude == (COMMON_ALLELE_MAGNITUDE if expect_capped else 9.0)

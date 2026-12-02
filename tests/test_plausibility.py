@@ -271,6 +271,37 @@ class TestPipeline:
         )
         assert _plausibility_by_rsid(result) == {s[0]: s[7] for s in _SITES}
 
+    def test_ancestry_enriched_popmax_and_singleton_use_point_outbred_af(
+        self, tmp_path: Path, grch38_data: Path, cm_stack: contextlib.ExitStack
+    ) -> None:
+        """ADR-0073: rarity/plausibility use max(af, af_popmax), never faf95_max."""
+        with contextlib.closing(sqlite3.connect(grch38_data / GNOMAD_DB_FILENAME)) as conn:
+            # rs900580001 (hom AA): global af=0.00001 (<0.0001) but af_popmax=0.005 -> PLAUSIBLE!
+            conn.execute(
+                "UPDATE gnomad_frequencies SET af = 0.00001, af_popmax = 0.005, faf95_max = NULL "
+                "WHERE rsid = 'rs900580001'"
+            )
+            # rs900580004 (het AG): singleton af=1e-6, faf95_max=NULL -> PLAUSIBLE (never NO_FREQ).
+            conn.execute(
+                "UPDATE gnomad_frequencies "
+                "SET af = 0.000001, af_popmax = 0.000005, faf95_max = NULL "
+                "WHERE rsid = 'rs900580004'"
+            )
+            conn.commit()
+        result = run_analysis(
+            _write_chip(tmp_path / "chip.txt", 0),
+            MyHappyGenesParser(),
+            [cm_stack.enter_context(ClinVarAnnotator(grch38_data, builds=("GRCh38",)))],
+            build_override="GRCh38",
+            gnomad=cm_stack.enter_context(GnomadAnnotator(grch38_data)),
+        )
+        by_rs = {a.rsid: a for a in result.annotations}
+        assert by_rs["rs900580001"].plausibility == PLAUSIBLE
+        assert by_rs["rs900580001"].allele_frequency == pytest.approx(0.00001)
+        assert by_rs["rs900580004"].plausibility == PLAUSIBLE
+        assert by_rs["rs900580005"].plausibility == NOT_ASSESSED
+        assert by_rs["rs900580005"].plausibility_reason == NO_FREQUENCY
+
 
 # ---------------------------------------------------------------------------
 # Config
