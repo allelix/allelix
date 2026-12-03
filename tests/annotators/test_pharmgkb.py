@@ -818,3 +818,165 @@ class TestCpicStampMatchesContent:
         assert len(downloads) == 1
         assert "CPIC unavailable" in output
         assert self._counts(tmp_path)[2] == "pgkb:etag:test123|cpic:unavailable"
+
+    def test_transient_cpic_probe_outage_keeps_healthy_cache_without_downloading(
+        self, tmp_path: Path, mock_pharmgkb_dir: Path, monkeypatch
+    ) -> None:
+        """A transient CPIC probe outage never discards an existing cache's good CPIC rows."""
+        import importlib
+
+        from click.testing import CliRunner
+
+        from allelix.annotators import pharmgkb as pharmgkb_module
+        from allelix.cli import main
+        from allelix.databases.manager import compare_signals
+
+        assert (
+            compare_signals(
+                "pgkb:etag:test123|cpic:lastchange:2026-05-11",
+                "pgkb:etag:test123|cpic:unavailable",
+            )
+            == "unknown"
+        )
+
+        self._setup(tmp_path, mock_pharmgkb_dir, _CPIC).close()
+        before = (tmp_path / "pharmgkb.sqlite").read_bytes()
+
+        downloads: list[str] = []
+        db_module = importlib.import_module("allelix.cli.db")
+        monkeypatch.setattr(
+            db_module, "get_annotators", lambda data, **kw: [PharmGKBAnnotator(data)]
+        )
+        monkeypatch.setattr(
+            PharmGKBAnnotator,
+            "fetch_remote_signal",
+            lambda self: "pgkb:etag:test123|cpic:unavailable",
+        )
+        monkeypatch.setattr(pharmgkb_module, "download", lambda url, _dest: downloads.append(url))
+        result = CliRunner().invoke(main, ["db", "update", "--data-dir", str(tmp_path)])
+        assert result.exit_code == 0, result.output
+        assert downloads == []
+        assert (tmp_path / "pharmgkb.sqlite").read_bytes() == before
+        rows, nonfindings, stored = self._counts(tmp_path)
+        assert rows == 2 and nonfindings > 0 and stored == _PROBE
+
+    @pytest.mark.parametrize("cpic", [urllib.error.URLError("CPIC is down"), {}])
+    def test_transient_cpic_fetch_outage_during_refresh_preserves_existing_cpic_rows(
+        self, tmp_path: Path, mock_pharmgkb_dir: Path, cpic
+    ) -> None:
+        """When ClinPGx refreshes while CPIC fails, existing good CPIC rows stay intact."""
+        self._setup(tmp_path, mock_pharmgkb_dir, _CPIC).close()
+        before = (tmp_path / "pharmgkb.sqlite").read_bytes()
+
+        ann = PharmGKBAnnotator(tmp_path)
+        fetch = {"side_effect": cpic} if isinstance(cpic, Exception) else {"return_value": cpic}
+        with (
+            patch.object(
+                ann,
+                "fetch_remote_signal",
+                return_value="pgkb:etag:new999|cpic:lastchange:2026-05-11",
+            ),
+            patch(
+                "allelix.annotators.pharmgkb.download",
+                side_effect=lambda url, dest: _fake_download(mock_pharmgkb_dir, url, dest),
+            ),
+            patch("allelix.annotators.pharmgkb.fetch_cpic_allele_functions", **fetch),
+            pytest.raises(RuntimeError, match="keeping existing ClinPGx cache"),
+        ):
+            ann.setup()
+
+        assert (tmp_path / "pharmgkb.sqlite").read_bytes() == before
+        rows, nonfindings, stored = self._counts(tmp_path)
+        assert rows == 2 and nonfindings > 0 and stored == _PROBE
+
+        # Explicit --force still allows rebuilding without CPIC.
+        with (
+            patch.object(
+                ann,
+                "fetch_remote_signal",
+                return_value="pgkb:etag:new999|cpic:unavailable",
+            ),
+            patch(
+                "allelix.annotators.pharmgkb.download",
+                side_effect=lambda url, dest: _fake_download(mock_pharmgkb_dir, url, dest),
+            ),
+            patch("allelix.annotators.pharmgkb.fetch_cpic_allele_functions", **fetch),
+        ):
+            ann.setup(force=True)
+        rows, _, stored = self._counts(tmp_path)
+        assert rows == 0 and stored == "pgkb:etag:new999|cpic:unavailable"
+
+
+def test_site_reading_skips_variants_absent_from_clinpgx(
+    tmp_path: Path, mock_pharmgkb_dir: Path, monkeypatch
+) -> None:
+    """ClinPGx decides _site_reading only for calls whose rsID has rows in ClinPGx."""
+    from allelix.annotators import pharmgkb as pharmgkb_mod
+    from allelix.databases.pharmgkb_loader import load_pharmgkb_tsv
+
+    load_pharmgkb_tsv(mock_pharmgkb_dir, tmp_path / "pharmgkb.sqlite", source_url="test://")
+    seen: list[str] = []
+    real_reading = pharmgkb_mod._site_reading
+
+    def spy_reading(variant, genotypes, sites):
+        seen.append(variant.rsid)
+        return real_reading(variant, genotypes, sites)
+
+    monkeypatch.setattr(pharmgkb_mod, "_site_reading", spy_reading)
+
+    def forward_sites(rsids: set[str], build: str) -> dict[str, tuple[str, int, frozenset[str]]]:
+        return {r: ("1", 11856378, frozenset({"G", "A"})) for r in rsids}
+
+    variants = [
+        Variant("rs1801133", "1", 11856378, "A", "G", build="GRCh37"),
+        *[Variant(f"rs99999{i:04d}", "1", 1000 + i, "A", "G", build="GRCh37") for i in range(50)],
+    ]
+    with PharmGKBAnnotator(tmp_path, forward_site_provider=forward_sites) as ann:
+        results = list(ann.batch_annotate(variants))
+        assert results
+        assert seen == ["rs1801133"]
+        # Direct _site_readings call also skips rsIDs without source rows.
+        seen.clear()
+        readings = ann._site_readings(variants)
+        assert len(readings) == len(variants)
+        assert seen == ["rs1801133"]
+        assert all(r is None for r in readings[1:])
+
+
+def test_setup_closes_existing_connection_and_clears_known_rsids_cache(
+    tmp_path: Path, mock_pharmgkb_dir: Path
+) -> None:
+    """PharmGKBAnnotator.setup() closes open handles before replacing pharmgkb.sqlite."""
+    from allelix.databases.pharmgkb_loader import load_pharmgkb_tsv
+
+    load_pharmgkb_tsv(mock_pharmgkb_dir, tmp_path / "pharmgkb.sqlite", source_url="test://")
+    ann = PharmGKBAnnotator(tmp_path)
+    try:
+        # Open connection and populate _known_rsids cache before refresh.
+        assert "rs1801133" in ann._known_source_rsids()
+        assert ann._conn is not None
+        assert ann._known_rsids is not None
+
+        with (
+            patch.object(
+                ann,
+                "fetch_remote_signal",
+                return_value="pgkb:etag:new123|cpic:lastchange:2026-06-01",
+            ),
+            patch(
+                "allelix.annotators.pharmgkb.download",
+                side_effect=lambda url, dest: _fake_download(mock_pharmgkb_dir, url, dest),
+            ),
+            patch(
+                "allelix.annotators.pharmgkb.fetch_cpic_allele_functions",
+                return_value={("rs1801133", "G"): "normal"},
+            ),
+        ):
+            ann.setup()
+
+        assert ann._conn is None
+        assert ann._known_rsids is None
+        # Re-querying cleanly re-opens the newly replaced database.
+        assert "rs1801133" in ann._known_source_rsids()
+    finally:
+        ann.close()

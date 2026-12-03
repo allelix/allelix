@@ -42,6 +42,7 @@ from typing import TYPE_CHECKING
 
 from allelix.databases.manager import clinvar_condition_names
 from allelix.models import annotation_label, annotation_to_public_dict, public_dict_label
+from allelix.reports import display_filename
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -217,20 +218,21 @@ def load_previous_report(path: Path) -> dict:
 
     Raises ValueError on invalid JSON or unsupported schema version.
     """
+    label = display_filename(path)
     text = path.read_text(encoding="utf-8")
     try:
         data = json.loads(text)
     except json.JSONDecodeError as exc:
-        msg = f"Cannot parse {path.name} as JSON: {exc}"
+        msg = f"Cannot parse {label} as JSON: {exc}"
         raise ValueError(msg) from exc
 
     if not isinstance(data, dict):
-        msg = f"{path.name} is not an Allelix JSON report (a JSON object at the top)."
+        msg = f"{label} is not an Allelix JSON report (a JSON object at the top)."
         raise ValueError(msg)
     version = data.get("schema_version")
     generated_at = data.get("generated_at")
     if generated_at is not None and not isinstance(generated_at, str):
-        msg = f"{path.name}: 'generated_at' must be a string, got {type(generated_at).__name__}."
+        msg = f"{label}: 'generated_at' must be a string, got {type(generated_at).__name__}."
         raise ValueError(msg)
     if not isinstance(version, str) or version not in _SUPPORTED_SCHEMA_VERSIONS:
         msg = (
@@ -241,17 +243,17 @@ def load_previous_report(path: Path) -> dict:
         raise ValueError(msg)
 
     if "annotations" not in data:
-        msg = f"{path.name} has no 'annotations' key."
+        msg = f"{label} has no 'annotations' key."
         raise ValueError(msg)
 
     input_meta = data.get("input")
     if input_meta is not None:
         if not isinstance(input_meta, dict):
-            msg = f"{path.name}: 'input' must be an object, got {type(input_meta).__name__}."
+            msg = f"{label}: 'input' must be an object, got {type(input_meta).__name__}."
             raise ValueError(msg)
         input_file = input_meta.get("file")
         if input_file is not None and not isinstance(input_file, str):
-            msg = f"{path.name}: 'input.file' must be a string, got {type(input_file).__name__}."
+            msg = f"{label}: 'input.file' must be a string, got {type(input_file).__name__}."
             raise ValueError(msg)
 
     # validate per-annotation entries. `compute_diff` indexes
@@ -261,17 +263,17 @@ def load_previous_report(path: Path) -> dict:
     # rather than the documented ValueError. Catch that here.
     annotations = data["annotations"]
     if not isinstance(annotations, list):
-        msg = f"{path.name}: 'annotations' must be a list, got {type(annotations).__name__}."
+        msg = f"{label}: 'annotations' must be a list, got {type(annotations).__name__}."
         raise ValueError(msg)
     for i, entry in enumerate(annotations):
         if not isinstance(entry, dict):
-            msg = f"{path.name}: annotation #{i} must be an object, got {type(entry).__name__}."
+            msg = f"{label}: annotation #{i} must be an object, got {type(entry).__name__}."
             raise ValueError(msg)
         for required in ("source", "rsid"):
             if required not in entry:
-                msg = f"{path.name}: annotation #{i} is missing required key {required!r}."
+                msg = f"{label}: annotation #{i} is missing required key {required!r}."
                 raise ValueError(msg)
-        _check_entry_values(path, i, entry)
+        _check_entry_values(label, i, entry)
 
     return data
 
@@ -296,10 +298,10 @@ _OPTIONAL_STRING_FIELDS = (
 )
 
 
-def _check_entry_values(path: Path, i: int, entry: dict) -> None:
+def _check_entry_values(label: str, i: int, entry: dict) -> None:
     def refuse(name: str, kind: str) -> None:
         value = entry[name]
-        msg = f"{path.name}: annotation #{i} {name!r} must be {kind}, got {type(value).__name__}."
+        msg = f"{label}: annotation #{i} {name!r} must be {kind}, got {type(value).__name__}."
         raise ValueError(msg)
 
     for name in _STRING_FIELDS:

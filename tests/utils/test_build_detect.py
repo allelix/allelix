@@ -345,3 +345,64 @@ class TestSeedTableAgainstDbsnp:
             expected = placements[rsid][build]
             actual = entry.get(build)
             assert (list(actual) if actual else None) == expected, f"{rsid} {build}"
+
+
+class TestUnnamedSeedAlleleFiltering:
+    """An unnamed record at a seed coordinate votes only when its alleles fit the seed."""
+
+    def test_unrelated_alleles_at_seed_position_do_not_vote(self) -> None:
+        from allelix.utils.build_detect import BuildDetectionResult, known_snp_seed
+
+        # rs1801133 is G>A/C/T; an unrelated unnamed C>T record at its GRCh38 coordinate
+        # must not cast a GRCh38 build vote.
+        chrom, pos38 = KNOWN_SNP_POSITIONS["rs1801133"][BUILD_GRCH38]
+        unrelated = Variant("", chrom, pos38, "C", "T", ref="C", input_alt="T")
+        assert known_snp_seed(unrelated) is None
+        assert detect_build([unrelated]) == BuildDetectionResult(
+            build=None, matched=0, inspected=0
+        )
+
+    def test_matching_and_padded_unnamed_alleles_still_vote(self) -> None:
+        from allelix.utils.build_detect import known_snp_seed
+
+        chrom, pos38 = KNOWN_SNP_POSITIONS["rs1801133"][BUILD_GRCH38]
+        exact = Variant("", chrom, pos38, "G", "A", ref="G", input_alt="A")
+        padded = Variant("", chrom, pos38 - 1, "CG", "CA", ref="CG", input_alt="CA")
+        assert known_snp_seed(exact) == "rs1801133"
+        assert known_snp_seed(padded) == "rs1801133"
+        res = detect_build([padded])
+        assert res.build == BUILD_GRCH38 and res.matched == 1 and res.inspected == 1
+
+    def test_grch37_vcf_with_unrelated_call_at_grch38_seed_is_not_refused(
+        self, tmp_path: Path
+    ) -> None:
+        from allelix.parsers.vcf import VcfParser
+        from allelix.reports._pipeline import decide_file_build
+
+        chrom, pos38 = KNOWN_SNP_POSITIONS["rs1801133"][BUILD_GRCH38]
+        vcf = tmp_path / "valid37.vcf"
+        vcf.write_text(
+            "##fileformat=VCFv4.2\n"
+            "##contig=<ID=1,length=249250621>\n"
+            '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n'
+            "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS\n"
+            f"{chrom}\t{pos38}\t.\tC\tT\t50\tPASS\t.\tGT\t0/1\n",
+            encoding="utf-8",
+        )
+        parser = VcfParser()
+        decision = decide_file_build(parser, vcf, parser.get_metadata(vcf), override=None)
+        assert decision.build == BUILD_GRCH37
+        assert decision.seeds.inspected == 0
+
+    def test_array_di_call_on_indel_seed_votes_while_di_on_snv_seed_does_not(self) -> None:
+        from allelix.utils.build_detect import known_snp_seed
+
+        # 23andMe encodes rs80357906 (T>TG) under an internal i-ID with D/I calls.
+        c_indel, p_indel = KNOWN_SNP_POSITIONS["rs80357906"][BUILD_GRCH37]
+        assert known_snp_seed(Variant("i4000378", c_indel, p_indel, "D", "D")) == "rs80357906"
+        assert known_snp_seed(Variant("i4000378", c_indel, p_indel, "I", "D")) == "rs80357906"
+        assert known_snp_seed(Variant("i4000378", c_indel, p_indel, "A", "A")) is None
+
+        # A D/I call at an SNV seed must not vote.
+        c_snv, p_snv = KNOWN_SNP_POSITIONS["rs1801133"][BUILD_GRCH37]
+        assert known_snp_seed(Variant("i12345", c_snv, p_snv, "D", "D")) is None

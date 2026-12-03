@@ -1311,3 +1311,34 @@ class TestMultiScvSemantics:
             assert a.significance == "clinvar_pathogenic"
             assert a.gene == "MULTI_ALT_DEDUP"
             assert a.condition == "Multi_alt_test"
+
+
+def test_clinvar_batch_restricts_loci_of_to_rsids_needing_guard(
+    tmp_path: Path, build_synthetic_clinvar_cache, monkeypatch
+) -> None:
+    """ClinVar queries _loci_of only for rsIDs with locus rows not already matching themselves."""
+    build_synthetic_clinvar_cache(tmp_path / "clinvar.GRCh37.sqlite", "GRCh37")
+    asked: list[set[str]] = []
+    real_loci_of = ClinVarAnnotator._loci_of
+
+    def spy_loci_of(conn, wanted):
+        asked.append(set(wanted))
+        return real_loci_of(conn, wanted)
+
+    monkeypatch.setattr(ClinVarAnnotator, "_loci_of", staticmethod(spy_loci_of))
+
+    # 1. rs1801133 matches its own locus row directly -> zero _loci_of lookup needed.
+    # 2. 50 background rsIDs with no ClinVar rows at their locus -> zero _loci_of lookup needed.
+    # 3. rs999999999 placed at rs1801133's locus -> needs _loci_of guard check.
+    variants = [
+        Variant("rs1801133", "1", 11856378, "A", "A", build="GRCh37", ref="G"),
+        Variant("rs999999999", "1", 11856378, "A", "A", build="GRCh37"),
+        *[
+            Variant(f"rs88888{i:04d}", "1", 500 + i, "A", "G", build="GRCh37", ref="A")
+            for i in range(50)
+        ],
+    ]
+    with ClinVarAnnotator(tmp_path) as ann:
+        results = list(ann.batch_annotate(variants))
+    assert any(a.rsid == "rs1801133" for a in results)
+    assert asked == [{"rs999999999"}]

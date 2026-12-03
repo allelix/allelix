@@ -1314,11 +1314,34 @@ class ClinVarAnnotator(Annotator):
             self._count_di_calls_at_plp(conn, build_variants)
             self._name_probe_di_calls(conn, build_variants)
             rows_at = self._rows_at_loci(conn, build, build_variants)
-            known = self._loci_of_rsids(conn, build_variants)
+            matched: list[tuple[Variant, list[tuple], set[tuple[str, int]] | None]] = []
+            need_loci: set[str] = set()
             for variant in build_variants:
                 rows = _candidate_rows(variant, rows_at)
-                if rows:
-                    yield from self._annotations_for(variant, rows, known.get(variant.rsid))
+                if not rows:
+                    continue
+                if variant.is_di_call or not variant.rsid.startswith("rs"):
+                    matched.append((variant, rows, None))
+                    continue
+                record_locus = variant_locus(variant)
+                candidate_loci = {record_locus} | {
+                    (record_locus[0], t[0]) for t in _trimmed_alleles(variant)
+                }
+                if any(
+                    row[_R_RSID] == variant.rsid and (row[0], row[_R_POS]) in candidate_loci
+                    for row in rows
+                ):
+                    matched.append((variant, rows, candidate_loci))
+                else:
+                    need_loci.add(variant.rsid)
+                    matched.append((variant, rows, None))
+            known = self._loci_of(conn, need_loci) if need_loci else {}
+            for variant, rows, local_loci in matched:
+                yield from self._annotations_for(
+                    variant,
+                    rows,
+                    local_loci if local_loci is not None else known.get(variant.rsid),
+                )
 
     def alleles_at(
         self, keys: set[tuple[str, int, str, str]], build: str

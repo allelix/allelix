@@ -33,6 +33,18 @@ REGULATORY_NOTICE = (
 )
 
 
+def display_filename(path_or_name: Path | str) -> str:
+    """Return a strict-UTF-8 display name for an OS-supplied path or filename.
+
+    Re-encodes surrogate-escaped filesystem bytes and decodes as UTF-8 with
+    U+FFFD replacement so non-ASCII filenames in ASCII locales render cleanly
+    and invalid byte sequences never raise ``UnicodeEncodeError`` in HTML or
+    emit lone surrogates in JSON.
+    """
+    name = path_or_name.name if isinstance(path_or_name, Path) else path_or_name
+    return os.fsencode(name).decode("utf-8", "replace")
+
+
 def same_destination(first: Path, second: Path) -> bool:
     """Whether two output paths name one file (2.5.2).
 

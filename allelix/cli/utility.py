@@ -28,6 +28,7 @@ from allelix.databases import resolve_data_dir
 from allelix.models import NO_CALL_MARKER, Variant
 from allelix.parsers._helpers import normalize_chromosome, summary_chromosome
 from allelix.parsers.split_site import Outcome, rsid_views
+from allelix.reports import display_filename
 from allelix.reports._pipeline import BuildDiagnostics, UnusableInputError
 from allelix.reports.build_text import short_source
 from allelix.utils import source_id
@@ -112,7 +113,7 @@ def stats(
     finally:
         _helpers._unwire_parser_logging(counter, stderr_handler, snapshot)
 
-    summary = Table(title=f"Genotype File Stats: {literal(file_path.name)}")
+    summary = Table(title=f"Genotype File Stats: {literal(display_filename(file_path))}")
     summary.add_column("Metric", style="cyan", no_wrap=True)
     summary.add_column("Value", style="green")
     summary.add_row("Format", parser.display_name)
@@ -741,8 +742,9 @@ def _try_tabix_extract(
         except _IndexReadError as exc:
             problem = str(exc)
     console.print(
-        f"[yellow]Warning: the index {literal(str(tbi_path))} cannot be used "
-        f"({literal(problem)}); reading {literal(file_path.name)} sequentially.[/yellow]"
+        f"[yellow]Warning: the index {literal(display_filename(str(tbi_path)))} cannot be used "
+        f"({literal(problem)}); reading {literal(display_filename(file_path))} "
+        "sequentially.[/yellow]"
     )
     return None
 
@@ -813,7 +815,7 @@ def _execute_tabix_extract(
         header = _read_header(handle)
     try:
         decision = decide_build(
-            file_name=file_path.name,
+            file_name=display_filename(file_path),
             kind=KIND_VCF,
             override=build_override,
             file_label=header.build,
@@ -863,7 +865,7 @@ def _execute_tabix_extract(
                     )
                 )
             late = detect_build(seed_rows)
-            check_late_seeds(decision, late, file_path.name)
+            check_late_seeds(decision, late, display_filename(file_path))
             rank = _contig_rank(list(header.contig_lengths))
             raw_cache: dict[tuple[str, int], list[str]] = {}
             for rsid, places in placements.items():
@@ -1327,7 +1329,7 @@ def _render_extract_table(file_path: Path, wanted: set[str], found: dict[str, Va
     genotype lists them in record order: ``A/- + C/-``.
     """
     halves = _EXTRACT_SITE_HALVES.get() or {}
-    table = Table(title=f"Genotypes from {literal(file_path.name)}")
+    table = Table(title=f"Genotypes from {literal(display_filename(file_path))}")
     table.add_column("rsID", style="cyan", no_wrap=True)
     table.add_column("Chr", no_wrap=True)
     table.add_column("Position", justify="right", no_wrap=True)
@@ -1420,8 +1422,8 @@ def compare(
 
     parser1 = _helpers._resolve_parser(file1, fmt1, sample=sample1, sample_option="--sample1")
     parser2 = _helpers._resolve_parser(file2, fmt2, sample=sample2, sample_option="--sample2")
-    _helpers.note_imputed_input(parser1, file1, which=f"File 1 ({file1.name})")
-    _helpers.note_imputed_input(parser2, file2, which=f"File 2 ({file2.name})")
+    _helpers.note_imputed_input(parser1, file1, which=f"File 1 ({display_filename(file1)})")
+    _helpers.note_imputed_input(parser2, file2, which=f"File 2 ({display_filename(file2)})")
 
     # The same decision as every other command (ADR-0044), made before the
     # records are read: it sets the parser's mitochondrial handling, and
@@ -1454,7 +1456,7 @@ def compare(
                 with_effective_build(
                     _counted(parser.parse(path)),
                     decision=decision,
-                    file_name=path.name,
+                    file_name=display_filename(path),
                     record=record,
                 )
             )
@@ -1468,7 +1470,9 @@ def compare(
         # still count as read, including the UCSC-named mitochondrion the
         # parser itself drops on GRCh37 (as in ``_stop_as_click``).
         _helpers._reject_unusable(parser, path, read[0] + record.ucsc_mito_dropped)
-        _helpers._emit_build_notices(record.diagnostics(), heading=f"File {number} ({path.name})")
+        _helpers._emit_build_notices(
+            record.diagnostics(), heading=f"File {number} ({display_filename(path)})"
+        )
         decided.append(decision.build)
         calls.append(variants)
     variants1, variants2 = calls
@@ -1484,8 +1488,12 @@ def compare(
     table = Table(title="Coverage Summary")
     table.add_column("Metric", style="bold")
     table.add_column("Value", justify="right")
-    table.add_row("File 1", f"{literal(file1.name)} ({result.file1_total:,} eligible variants)")
-    table.add_row("File 2", f"{literal(file2.name)} ({result.file2_total:,} eligible variants)")
+    table.add_row(
+        "File 1", f"{literal(display_filename(file1))} ({result.file1_total:,} eligible variants)"
+    )
+    table.add_row(
+        "File 2", f"{literal(display_filename(file2))} ({result.file2_total:,} eligible variants)"
+    )
     for number in (1, 2):
         table.add_row(
             f"Input named / unnamed (file {number})",
@@ -1877,8 +1885,8 @@ def export_plink_cmd(
                 "(chrM has the hg19 length)"
             )
         raise click.ClickException(
-            f"Nothing to export from {file_path.name}: no variant can be written to a "
-            f"PLINK set (skipped: {'; '.join(reasons)}). No files were written."
+            f"Nothing to export from {display_filename(file_path)}: no variant can be written "
+            f"to a PLINK set (skipped: {'; '.join(reasons)}). No files were written."
         ) from exc
     written, skipped, indel_skip, mono = counts[:4]
     skip_parts = []
@@ -1887,7 +1895,10 @@ def export_plink_cmd(
     if indel_skip:
         skip_parts.append(f"{indel_skip:,} indels")
     skip_msg = f" ({', '.join(skip_parts)} skipped)" if skip_parts else ""
-    console.print(f"Wrote {written:,} variants to {literal(str(prefix))}.bed/.bim/.fam{skip_msg}")
+    console.print(
+        f"Wrote {written:,} variants to "
+        f"{literal(display_filename(str(prefix)))}.bed/.bim/.fam{skip_msg}"
+    )
     if mono > 0:
         pct = mono / written * 100 if written else 0
         console.print(

@@ -758,6 +758,52 @@ class TestIterTsvRecords:
         records = list(iter_clinvar_tsv_records(vs, ss, "GRCh38"))
         assert {r["allele_id"] for r in records} == {100, 200, 300}
 
+    def test_build_index_uses_staging_dir_not_system_tmp_and_db_clean_recognizes_it(
+        self, tmp_path, monkeypatch
+    ):
+        """Production ClinVar loads keep the temp join index beside the cache, not in TMPDIR."""
+        import tempfile
+
+        from allelix.cli.db import _is_owned_staging_directory
+        from allelix.databases.staging import owned_directory, owned_staging
+
+        vs = _write_tsv(tmp_path / "vs.tsv", _VS_HEADER, [_vs_row(variation_id="100", rs="100")])
+        ss = _write_tsv(tmp_path / "ss.tsv", _SS_HEADER, [_ss_row(variation_id="100")])
+        staging = tmp_path / "staging"
+        staging.mkdir()
+        db_path = staging / "clinvar.GRCh38.sqlite"
+
+        def forbid_system_tmp(*_args, **_kwargs):
+            raise AssertionError("ClinVar build index must not be created in system TMPDIR")
+
+        monkeypatch.setattr(tempfile, "NamedTemporaryFile", forbid_system_tmp)
+
+        seen_tmp_files: list[str] = []
+        original_iter = iter_clinvar_tsv_records
+
+        def spy_iter(*args, **kwargs):
+            gen = original_iter(*args, **kwargs)
+            first = next(gen)
+            seen_tmp_files.extend(p.name for p in staging.glob(".clinvar.GRCh38.sqlite.*.tmp"))
+            yield first
+            yield from gen
+
+        monkeypatch.setattr("allelix.databases.manager.iter_clinvar_tsv_records", spy_iter)
+        load_clinvar_tsv(vs, ss, db_path, "GRCh38", min_rows=1)
+
+        assert len(seen_tmp_files) == 1
+        assert not list(staging.glob(".clinvar.GRCh38.sqlite.*.tmp*"))
+
+        # Simulate SIGKILL leaving the index + side file inside .clinvar-<8chars>/.
+        data_dir = tmp_path / "data"
+        with (
+            owned_directory(data_dir, "clinvar") as orphaned,
+            owned_staging(orphaned / "clinvar.GRCh38.sqlite", ".tmp") as idx_tmp,
+        ):
+            (orphaned / f"{idx_tmp.name}-journal").write_bytes(b"")
+            assert _is_owned_staging_directory(orphaned)
+            (orphaned / f"{idx_tmp.name}-journal").unlink()
+
 
 # ---------------- load_clinvar_tsv end-to-end tests ----------------
 

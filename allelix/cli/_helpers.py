@@ -41,6 +41,7 @@ from allelix.parsers._helpers import (
 )
 from allelix.reports import (
     array_quality_lines,
+    display_filename,
     input_method_label,
     is_imputed,
     placement_lines,
@@ -316,7 +317,8 @@ def _forced_format_warning(file_path: Path, parser: GenotypeParser) -> str | Non
         return None
     name = parser.display_name
     return (
-        f"{file_path.name!r} doesn't look like a {name} file. Reading it as {name} because "
+        f"{display_filename(file_path)!r} doesn't look like a {name} file. "
+        f"Reading it as {name} because "
         f"you chose --format {parser.name}. Allelix can't check its layout, strand or build "
         "the usual way, so the results may be wrong. Use the original file from your "
         "testing company if you can."
@@ -593,7 +595,7 @@ def _resolved_variants(
         parsed = own_iterator(parser.parse(file_path))
         stream = own_iterator(
             with_effective_build(
-                parsed, decision=decision, file_name=file_path.name, record=record
+                parsed, decision=decision, file_name=display_filename(file_path), record=record
             )
         )
         variants = own_iterator(
@@ -783,7 +785,7 @@ def _format_from_path(output: Path, override: str | None) -> str:
     if suffix == ".json":
         return "json"
     raise click.ClickException(
-        f"Cannot infer report format from {output.name!r}. "
+        f"Cannot infer report format from {display_filename(output)!r}. "
         "Pass --report-format html|json explicitly."
     )
 
@@ -1423,10 +1425,11 @@ def _run_analysis_command(
                 "only by its position without either ID can still show as removed and new)."
             )
         previous_input = (prev.get("input") or {}).get("file")
-        if previous_input and previous_input != file_path.name:
+        current_input = display_filename(file_path)
+        if previous_input and previous_input != current_input:
             console.print(
                 f"[bold yellow]Warning:[/bold yellow] the --diff baseline was made from "
-                f"{literal(previous_input)}, not {literal(file_path.name)}; the comparison "
+                f"{literal(previous_input)}, not {literal(current_input)}; the comparison "
                 "may be between two different people or files."
             )
 

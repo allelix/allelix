@@ -194,10 +194,14 @@ class TestPlinkRefAlt:
 
 def _seed_records(build: str, n: int = 6) -> list[Variant]:
     """rsID-less records at the first ``n`` seeds' coordinates on ``build``."""
-    return [
-        Variant("", entry[build][0], entry[build][1], "A", "G", ref="A")
-        for entry in list(KNOWN_SNP_POSITIONS.values())[:n]
-    ]
+    from allelix.utils.build_detect import KNOWN_SNP_ALLELES
+
+    out = []
+    for rsid, entry in list(KNOWN_SNP_POSITIONS.items())[:n]:
+        ref, alts = KNOWN_SNP_ALLELES[rsid]
+        alt = sorted(alts)[0]
+        out.append(Variant("", entry[build][0], entry[build][1], ref, alt, ref=ref, input_alt=alt))
+    return out
 
 
 class TestRsidlessBuildDetection:
@@ -226,7 +230,7 @@ class TestRsidlessBuildDetection:
         from allelix.reports._pipeline import decide_file_build, with_effective_build
 
         rows = [
-            f"{v.chromosome}\t{v.position}\t.\tA\tG\t50\tPASS\t.\tGT\t0/1"
+            f"{v.chromosome}\t{v.position}\t.\t{v.ref}\t{v.input_alt}\t50\tPASS\t.\tGT\t0/1"
             for v in _seed_records(BUILD_GRCH37)
         ]
         vcf = tmp_path / "seeds.vcf"
@@ -252,7 +256,7 @@ class TestRsidlessBuildDetection:
         from allelix.reports._pipeline import run_analysis
 
         rows = [
-            f"chr{v.chromosome}\t{v.position}\t.\tA\tG\t50\tPASS\t.\tGT\t0/1"
+            f"chr{v.chromosome}\t{v.position}\t.\t{v.ref}\t{v.input_alt}\t50\tPASS\t.\tGT\t0/1"
             for v in _seed_records(BUILD_GRCH37)
         ]
         header = (

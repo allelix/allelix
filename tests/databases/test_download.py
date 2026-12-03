@@ -232,3 +232,535 @@ class TestDownloadTimeout:
             thread.join(timeout=2)
         # The cleanup invariant still holds under timeout.
         assert not list(tmp_path.glob(".out.bin.*"))
+
+
+class TestDownloadRangeResume:
+    """HTTP Range resume on mid-transfer drops, If-Range changes, 416, and fail-closed guards."""
+
+    @staticmethod
+    def _serve(handler_cls):
+        port = _free_port()
+        server = http.server.HTTPServer(("127.0.0.1", port), handler_cls)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        return server, thread, f"http://127.0.0.1:{port}/file.gz"
+
+    @staticmethod
+    def _stop(server, thread) -> None:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+    @pytest.mark.parametrize("cut_points", [[40], [25, 70]], ids=["one-drop", "two-drops"])
+    def test_resumes_with_range_and_if_range_until_complete(
+        self, tmp_path: Path, cut_points: list[int]
+    ) -> None:
+        payload = bytes(range(120))
+        seen_ranges: list[str | None] = []
+        seen_if_ranges: list[str | None] = []
+        cuts = list(cut_points)
+
+        class _RangeHandler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                rng = self.headers.get("Range")
+                seen_ranges.append(rng)
+                seen_if_ranges.append(self.headers.get("If-Range"))
+                start = 0
+                if rng and rng.startswith("bytes="):
+                    start = int(rng.removeprefix("bytes=").split("-", 1)[0])
+                    self.send_response(206)
+                    self.send_header(
+                        "Content-Range", f"bytes {start}-{len(payload) - 1}/{len(payload)}"
+                    )
+                    self.send_header("Content-Length", str(len(payload) - start))
+                else:
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(payload)))
+                self.send_header("ETag", '"strong-v1"')
+                self.end_headers()
+                end = cuts.pop(0) if cuts else len(payload)
+                self.wfile.write(payload[start:end])
+
+            def log_message(self, *args, **kwargs) -> None:
+                pass
+
+        server, thread, url = self._serve(_RangeHandler)
+        dest = tmp_path / "resumed.bin"
+        try:
+            download(url, dest, retry_delays=())
+        finally:
+            self._stop(server, thread)
+
+        assert dest.read_bytes() == payload
+        assert seen_ranges[0] is None
+        assert seen_ranges[1:] == [f"bytes={c}-" for c in cut_points]
+        assert seen_if_ranges[1:] == ['"strong-v1"'] * len(cut_points)
+        assert not list(tmp_path.glob(".resumed.bin.*"))
+
+    def test_restarts_cleanly_when_remote_etag_changes_mid_download(self, tmp_path: Path) -> None:
+        v1 = b"A" * 100
+        v2 = b"B" * 140
+        calls = 0
+
+        class _ChangingHandler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                nonlocal calls
+                calls += 1
+                if calls == 1:
+                    self.send_response(200)
+                    self.send_header("ETag", '"v1"')
+                    self.send_header("Content-Length", str(len(v1)))
+                    self.end_headers()
+                    self.wfile.write(v1[:40])
+                else:
+                    # If-Range mismatch -> server returns 200 with full new version.
+                    assert self.headers.get("If-Range") == '"v1"'
+                    self.send_response(200)
+                    self.send_header("ETag", '"v2"')
+                    self.send_header("Content-Length", str(len(v2)))
+                    self.end_headers()
+                    self.wfile.write(v2)
+
+            def log_message(self, *args, **kwargs) -> None:
+                pass
+
+        server, thread, url = self._serve(_ChangingHandler)
+        dest = tmp_path / "changed.bin"
+        try:
+            download(url, dest, retry_delays=())
+        finally:
+            self._stop(server, thread)
+
+        assert dest.read_bytes() == v2
+        assert calls == 2
+
+    def test_rejects_mismatched_content_range_fail_closed(self, tmp_path: Path) -> None:
+        payload = b"X" * 100
+        calls = 0
+
+        class _BadRangeHandler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                nonlocal calls
+                calls += 1
+                if calls == 1:
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload[:30])
+                else:
+                    self.send_response(206)
+                    # Wrong start offset (0 instead of 30) — must fail closed.
+                    self.send_header("Content-Range", f"bytes 0-{len(payload) - 1}/{len(payload)}")
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload)
+
+            def log_message(self, *args, **kwargs) -> None:
+                pass
+
+        server, thread, url = self._serve(_BadRangeHandler)
+        dest = tmp_path / "bad.bin"
+        try:
+            with pytest.raises(OSError, match="Unexpected Content-Range"):
+                download(url, dest, retry_delays=())
+        finally:
+            self._stop(server, thread)
+
+        assert not dest.exists()
+        assert not list(tmp_path.glob(".bad.bin.*"))
+
+    def test_416_restarts_cleanly_from_zero(self, tmp_path: Path) -> None:
+        payload = b"Z" * 80
+        calls = 0
+
+        class _Range416Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                nonlocal calls
+                calls += 1
+                if calls == 1:
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload[:20])
+                elif calls == 2:
+                    self.send_response(416)
+                    self.end_headers()
+                else:
+                    assert self.headers.get("Range") is None
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload)
+
+            def log_message(self, *args, **kwargs) -> None:
+                pass
+
+        server, thread, url = self._serve(_Range416Handler)
+        dest = tmp_path / "restarted.bin"
+        try:
+            download(url, dest, retry_delays=())
+        finally:
+            self._stop(server, thread)
+
+        assert dest.read_bytes() == payload
+        assert calls == 3
+
+    def test_resumes_after_mid_stream_incomplete_read_exception(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import http.client
+        import io
+
+        payload = b"0123456789" * 10
+        seen_ranges: list[str | None] = []
+
+        class _FlakyResponse:
+            def __init__(self, data: bytes, *, fail_after: bool, status: int, headers: dict):
+                self._buf = io.BytesIO(data)
+                self._fail_after = fail_after
+                self.status = status
+                self.headers = headers
+
+            def read(self, size: int = -1) -> bytes:
+                chunk = self._buf.read(size)
+                if not chunk and self._fail_after:
+                    self._fail_after = False
+                    raise http.client.IncompleteRead(b"", 60)
+                return chunk
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def fake_open(req, timeout=None):
+            rng = req.get_header("Range")
+            seen_ranges.append(rng)
+            if rng is None:
+                return _FlakyResponse(
+                    payload[:40],
+                    fail_after=True,
+                    status=200,
+                    headers={"Content-Length": str(len(payload)), "ETag": '"e1"'},
+                )
+            start = int(rng.removeprefix("bytes=").split("-", 1)[0])
+            return _FlakyResponse(
+                payload[start:],
+                fail_after=False,
+                status=206,
+                headers={
+                    "Content-Range": f"bytes {start}-{len(payload) - 1}/{len(payload)}",
+                    "Content-Length": str(len(payload) - start),
+                    "ETag": '"e1"',
+                },
+            )
+
+        monkeypatch.setattr(manager, "open_url", fake_open)
+        dest = tmp_path / "flaky.bin"
+        download("https://example.invalid/flaky.bin", dest, retry_delays=())
+        assert dest.read_bytes() == payload
+        assert seen_ranges == [None, "bytes=40-"]
+
+    def test_rejects_validator_change_on_http_206_fail_closed(self, tmp_path: Path) -> None:
+        """If a server ignores If-Range and returns 206 with a new ETag, fail closed."""
+        payload = b"V" * 100
+        calls = 0
+
+        class _Changed206Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                nonlocal calls
+                calls += 1
+                if calls == 1:
+                    self.send_response(200)
+                    self.send_header("ETag", '"v1"')
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload[:30])
+                else:
+                    self.send_response(206)
+                    self.send_header("ETag", '"v2"')
+                    self.send_header(
+                        "Content-Range", f"bytes 30-{len(payload) - 1}/{len(payload)}"
+                    )
+                    self.send_header("Content-Length", str(len(payload) - 30))
+                    self.end_headers()
+                    self.wfile.write(payload[30:])
+
+            def log_message(self, *args, **kwargs) -> None:
+                pass
+
+        server, thread, url = self._serve(_Changed206Handler)
+        dest = tmp_path / "changed206.bin"
+        try:
+            with pytest.raises(OSError, match=r"Remote validator.*during HTTP 206 resume"):
+                download(url, dest, retry_delays=())
+        finally:
+            self._stop(server, thread)
+
+        assert not dest.exists()
+        assert not list(tmp_path.glob(".changed206.bin.*"))
+
+    @pytest.mark.parametrize(
+        "bad_range",
+        ["bytes 30-100/100", "bytes 30-150/100", "bytes 30-29/100"],
+        ids=["end-eq-total", "end-gt-total", "end-lt-start"],
+    )
+    def test_rejects_out_of_bounds_content_range_end(self, tmp_path: Path, bad_range: str) -> None:
+        payload = b"R" * 100
+        calls = 0
+
+        class _BadEndHandler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                nonlocal calls
+                calls += 1
+                if calls == 1:
+                    self.send_response(200)
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload[:30])
+                else:
+                    self.send_response(206)
+                    self.send_header("Content-Range", bad_range)
+                    self.send_header("Content-Length", str(len(payload) - 30))
+                    self.end_headers()
+                    self.wfile.write(payload[30:])
+
+            def log_message(self, *args, **kwargs) -> None:
+                pass
+
+        server, thread, url = self._serve(_BadEndHandler)
+        dest = tmp_path / "badend.bin"
+        try:
+            with pytest.raises(OSError, match="Unexpected Content-Range"):
+                download(url, dest, retry_delays=())
+        finally:
+            self._stop(server, thread)
+
+        assert not dest.exists()
+        assert not list(tmp_path.glob(".badend.bin.*"))
+
+    @pytest.mark.parametrize(
+        "etag_206",
+        [None, 'W/"v1"'],
+        ids=["omitted-etag", "downgraded-weak-etag"],
+    )
+    def test_rejects_omitted_or_downgraded_etag_on_http_206_fail_closed(
+        self, tmp_path: Path, etag_206: str | None
+    ) -> None:
+        """If 200 sent a strong ETag, a 206 omitting or weakening it must fail closed."""
+        payload = b"E" * 100
+        calls = 0
+
+        class _Downgrade206Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                nonlocal calls
+                calls += 1
+                if calls == 1:
+                    self.send_response(200)
+                    self.send_header("ETag", '"v1"')
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload[:30])
+                else:
+                    self.send_response(206)
+                    if etag_206 is not None:
+                        self.send_header("ETag", etag_206)
+                    self.send_header(
+                        "Content-Range", f"bytes 30-{len(payload) - 1}/{len(payload)}"
+                    )
+                    self.send_header("Content-Length", str(len(payload) - 30))
+                    self.end_headers()
+                    self.wfile.write(payload[30:])
+
+            def log_message(self, *args, **kwargs) -> None:
+                pass
+
+        server, thread, url = self._serve(_Downgrade206Handler)
+        dest = tmp_path / "downgrade.bin"
+        try:
+            with pytest.raises(OSError, match="Remote validator missing or changed"):
+                download(url, dest, retry_delays=())
+        finally:
+            self._stop(server, thread)
+
+        assert not dest.exists()
+        assert not list(tmp_path.glob(".downgrade.bin.*"))
+
+    def test_rejects_content_range_total_drift_fail_closed(self, tmp_path: Path) -> None:
+        """Fail closed if 206 Content-Range total disagrees with initial Content-Length."""
+        payload = b"T" * 100
+        calls = 0
+
+        class _TotalDriftHandler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                nonlocal calls
+                calls += 1
+                if calls == 1:
+                    self.send_response(200)
+                    self.send_header("Content-Length", "100")
+                    self.end_headers()
+                    self.wfile.write(payload[:30])
+                else:
+                    self.send_response(206)
+                    self.send_header("Content-Range", "bytes 30-119/120")
+                    self.send_header("Content-Length", "90")
+                    self.end_headers()
+                    self.wfile.write(b"T" * 90)
+
+            def log_message(self, *args, **kwargs) -> None:
+                pass
+
+        server, thread, url = self._serve(_TotalDriftHandler)
+        dest = tmp_path / "drift.bin"
+        try:
+            with pytest.raises(OSError, match="Remote file size changed during resume"):
+                download(url, dest, retry_delays=())
+        finally:
+            self._stop(server, thread)
+
+        assert not dest.exists()
+        assert not list(tmp_path.glob(".drift.bin.*"))
+
+    def test_unknown_total_206_verifies_range_byte_count(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Unknown-total 206 (bytes S-E/*) passes on exact length and fails closed on mismatch."""
+        import http.client
+        import io
+
+        class _Resp:
+            def __init__(
+                self, data: bytes, status: int, headers: dict[str, str], fail: bool = False
+            ):
+                self._buf = io.BytesIO(data)
+                self.status = status
+                self.headers = headers
+                self._fail = fail
+
+            def read(self, size: int = -1) -> bytes:
+                chunk = self._buf.read(size)
+                if not chunk and self._fail:
+                    self._fail = False
+                    raise http.client.IncompleteRead(b"", 50)
+                return chunk
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        # Exact match on bytes 20-49/* (30 bytes) succeeds.
+        def open_exact(req, timeout=None):
+            if req.get_header("Range") is None:
+                return _Resp(b"A" * 20, 200, {}, fail=True)
+            return _Resp(b"B" * 30, 206, {"Content-Range": "bytes 20-49/*"})
+
+        monkeypatch.setattr(manager, "open_url", open_exact)
+        dest_ok = tmp_path / "exact_star.bin"
+        download("https://example.invalid/exact_star.bin", dest_ok, retry_delays=())
+        assert dest_ok.read_bytes() == b"A" * 20 + b"B" * 30
+
+        # Short body on bytes 20-49/* (only 10 bytes delivered, max_resumes=1) fails closed.
+        def open_short(req, timeout=None):
+            if req.get_header("Range") is None:
+                return _Resp(b"A" * 20, 200, {}, fail=True)
+            return _Resp(b"B" * 10, 206, {"Content-Range": "bytes 20-49/*"})
+
+        monkeypatch.setattr(manager, "open_url", open_short)
+        dest_short = tmp_path / "short_star.bin"
+        with pytest.raises(OSError, match="Download truncated"):
+            download(
+                "https://example.invalid/short_star.bin",
+                dest_short,
+                max_resumes=1,
+                retry_delays=(),
+            )
+        assert not dest_short.exists()
+
+        # Oversized body on bytes 20-49/* (40 bytes delivered) fails closed.
+        def open_over(req, timeout=None):
+            if req.get_header("Range") is None:
+                return _Resp(b"A" * 20, 200, {}, fail=True)
+            return _Resp(b"B" * 40, 206, {"Content-Range": "bytes 20-49/*"})
+
+        monkeypatch.setattr(manager, "open_url", open_over)
+        dest_over = tmp_path / "over_star.bin"
+        with pytest.raises(OSError, match="Download size mismatch"):
+            download("https://example.invalid/over_star.bin", dest_over, retry_delays=())
+        assert not dest_over.exists()
+
+    def test_mid_resume_non_https_redirect_refusal_fails_immediately(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A non-HTTPS redirect refusal during resume must fail closed without retrying."""
+        import io
+        import urllib.error
+
+        calls = 0
+
+        class _TruncResp(io.BytesIO):
+            status = 200
+
+            @property
+            def headers(self):
+                return {"Content-Length": "100"}
+
+        def fake_open(req, timeout=None):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return _TruncResp(b"X" * 30)
+            raise urllib.error.URLError(
+                "refused a redirect from https://example.invalid/f to a non-HTTPS URL (http://evil/f)"
+            )
+
+        monkeypatch.setattr(manager, "open_url", fake_open)
+        dest = tmp_path / "redir.bin"
+        with pytest.raises(urllib.error.URLError, match="refused a redirect"):
+            download("https://example.invalid/f", dest, retry_delays=())
+        assert calls == 2
+        assert not dest.exists()
+
+    def test_416_at_exact_expected_total_completes_cleanly(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """If a drop happens after the final byte and resume gets 416 at offset==total, finish."""
+        import http.client
+        import io
+        import urllib.error
+
+        payload = b"C" * 50
+
+        class _DropAfterLastByte:
+            status = 200
+
+            def __init__(self) -> None:
+                self.headers = {"Content-Length": str(len(payload))}
+                self._buf = io.BytesIO(payload)
+                self._raised = False
+
+            def read(self, size: int = -1) -> bytes:
+                chunk = self._buf.read(size)
+                if not chunk and not self._raised:
+                    self._raised = True
+                    raise http.client.IncompleteRead(b"", 0)
+                return chunk
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def fake_open(req, timeout=None):
+            if req.get_header("Range") is None:
+                return _DropAfterLastByte()
+            assert req.get_header("Range") == f"bytes={len(payload)}-"
+            raise urllib.error.HTTPError(req.full_url, 416, "Range Not Satisfiable", {}, None)
+
+        monkeypatch.setattr(manager, "open_url", fake_open)
+        dest = tmp_path / "at_eof.bin"
+        download("https://example.invalid/at_eof.bin", dest, retry_delays=())
+        assert dest.read_bytes() == payload

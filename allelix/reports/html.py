@@ -35,6 +35,7 @@ from allelix.reports import (
     REGULATORY_NOTICE,
     array_quality_lines,
     atomic_write_text,
+    display_filename,
     input_left_unchecked,
     input_method_label,
     is_imputed,
@@ -496,11 +497,27 @@ tbody tr.selected {
 .panel-meta { display: flex; gap: 8px; align-items: center; margin-bottom: 16px; }
 
 .field-row {
-  display: grid; grid-template-columns: 120px 1fr;
+  display: grid; grid-template-columns: 120px minmax(0, 1fr);
   gap: 4px 12px; padding: 4px 0; font-size: 13px; line-height: 1.5;
 }
 .field-label { color: var(--text-muted); font-size: 12px; }
-.field-value { color: var(--text); word-break: break-word; }
+.field-value {
+  color: var(--text); min-width: 0;
+  overflow-wrap: anywhere; word-break: break-word;
+}
+.ref-list {
+  display: flex; flex-wrap: wrap; gap: 4px 10px;
+  align-items: baseline; max-width: 100%;
+}
+.ref-link {
+  color: var(--link); text-decoration: underline;
+  text-underline-offset: 2px; overflow-wrap: anywhere; max-width: 100%;
+}
+.ref-link:hover { opacity: 0.85; }
+.ref-link:focus-visible {
+  outline: 2px solid var(--link); outline-offset: 2px; border-radius: 2px;
+}
+.ref-plain { overflow-wrap: anywhere; max-width: 100%; }
 
 .source-header {
   font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px;
@@ -532,6 +549,14 @@ footer {
   th:nth-child(2), td:nth-child(2) { width: 80px; }
   th:nth-child(3), td:nth-child(3) { width: 60px; }
   th:nth-child(4), td:nth-child(4) { width: 70px; }
+}
+@media (max-width: 480px) {
+  body { padding: 14px; }
+  .field-row { grid-template-columns: 96px minmax(0, 1fr); gap: 2px 8px; }
+}
+@media print {
+  .sidebar-backdrop, .controls, .theme-toggle { display: none; }
+  a { color: inherit; }
 }
 """
 
@@ -637,7 +662,8 @@ annotations for that variant.</p>
 <h3>SNPedia (community-curated)</h3>
 <p>Magnitude is assigned directly by community editors (0&ndash;10 scale).
 Higher scores indicate greater clinical or personal relevance as judged by
-contributors. See <a href="https://www.snpedia.com/index.php/Magnitude">\
+contributors. See <a href="https://www.snpedia.com/index.php/Magnitude" \
+target="_blank" rel="noopener noreferrer">\
 SNPedia&rsquo;s magnitude documentation</a> for details.</p>
 
 <h3>CADD (predicted deleteriousness)</h3>
@@ -1328,10 +1354,11 @@ def _license_attributions(annotators_used: list[tuple[str, str | None]]) -> str:
         desc = cls.license
         source_link = desc.source_url or desc.license_url
         parts.append(
-            f" <a href='{html.escape(source_link)}'>"
-            f"{html.escape(cls.display_name)}</a>: "
-            f"{html.escape(desc.attribution_text)}"
-            f" (<a href='{html.escape(desc.license_url)}'>license</a>)"
+            f" <a href='{_escape(source_link)}' target='_blank' rel='noopener noreferrer'>"
+            f"{_escape(cls.display_name)}</a>: "
+            f"{_escape(desc.attribution_text)}"
+            f" (<a href='{_escape(desc.license_url)}' target='_blank' "
+            f"rel='noopener noreferrer'>license</a>)"
         )
     return "".join(parts)
 
@@ -1811,7 +1838,7 @@ document.addEventListener("DOMContentLoaded", function() {
         if (a.attribution)
           h += fieldRow("Attribution", a.attribution);
         if (a.references && a.references.length)
-          h += fieldRow("References", a.references.join(" "));
+          h += fieldRowHtml("References", renderReferences(a.references));
         h += "</div>";
       }
     }
@@ -1833,9 +1860,69 @@ document.addEventListener("DOMContentLoaded", function() {
   }
 
   function fieldRow(label, value) {
+    return fieldRowHtml(label, esc(String(value)));
+  }
+
+  function fieldRowHtml(label, valueHtml) {
     return '<div class="field-row"><div class="field-label">' +
            esc(label) + '</div><div class="field-value">' +
-           esc(String(value)) + "</div></div>";
+           valueHtml + "</div></div>";
+  }
+
+  function escAttr(s) {
+    return String(s)
+      .replace(/&/g, "&amp;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  }
+
+  function referenceUrl(ref) {
+    if (typeof ref !== "string" || !ref) return null;
+    var m;
+    if ((m = /^pubmed:(\\d+)$/.exec(ref)))
+      return "https://pubmed.ncbi.nlm.nih.gov/" + m[1] + "/";
+    if ((m = /^gwas:(GCST\\d+)$/.exec(ref)))
+      return "https://www.ebi.ac.uk/gwas/studies/" + m[1];
+    if ((m = /^clinvar:allele\\/(\\d+)$/.exec(ref)))
+      return "https://www.ncbi.nlm.nih.gov/clinvar/variation/" + m[1] + "/";
+    if ((m = /^pharmgkb:annotation\\/(\\d+)$/.exec(ref)))
+      return "https://www.clinpgx.org/summaryAnnotation/" + m[1];
+    if (ref.indexOf("https://") === 0 && !/[\\s\\x00-\\x1f\\x7f"'<>`\\\\]/.test(ref)) {
+      try {
+        var u = new URL(ref);
+        if (
+          u.protocol === "https:" &&
+          u.hostname &&
+          /^[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+$/.test(u.hostname) &&
+          !u.username &&
+          !u.password
+        ) {
+          return ref;
+        }
+      } catch (err) {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  function renderReferences(refs) {
+    var parts = [];
+    for (var i = 0; i < refs.length; i++) {
+      var ref = String(refs[i]);
+      var url = referenceUrl(ref);
+      if (url) {
+        parts.push(
+          '<a class="ref-link" href="' + escAttr(url) +
+          '" target="_blank" rel="noopener noreferrer">' + esc(ref) + "</a>"
+        );
+      } else {
+        parts.push('<span class="ref-plain">' + esc(ref) + "</span>");
+      }
+    }
+    return '<span class="ref-list">' + parts.join("") + "</span>";
   }
 
   function esc(s) {
@@ -1940,7 +2027,12 @@ document.addEventListener("DOMContentLoaded", function() {
       selectedIndex = Math.max(selectedIndex - 1, 0);
       selectRow(rows[selectedIndex]);
     }
-    if (e.key === "Enter" && selectedIndex >= 0) {
+    if (
+      e.key === "Enter" &&
+      selectedIndex >= 0 &&
+      !(document.activeElement &&
+        document.activeElement.closest("a, button, summary, input"))
+    ) {
       openPanel(rows[selectedIndex]);
     }
   });
@@ -2238,7 +2330,8 @@ def render_html(
         f"<style>{_CSS}</style>"
         "</head><body>"
         f"<h1>{_escape(title)}</h1>"
-        f'<p class="subtitle">Source: <code>{_escape(result.file_path.name)}</code> · '
+        '<p class="subtitle">Source: '
+        f"<code>{_escape(display_filename(result.file_path))}</code> · "
         f"Annotators: {_escape(annotators_str)} · "
         f"Generated {datetime.now(UTC).strftime('%Y-%m-%d %H:%M UTC')}</p>"
         f'<div class="notice disclaimer">{_SHORT_DISCLAIMER}</div>'
@@ -2260,7 +2353,8 @@ def render_html(
         f"{sidebar}"
         f"{_SCRIPT}"
         f"<footer>Generated by Allelix v{_escape(__version__)} — "
-        "<a href='https://github.com/allelix/allelix'>github.com/allelix/allelix</a>. "
+        "<a href='https://github.com/allelix/allelix' target='_blank' "
+        "rel='noopener noreferrer'>github.com/allelix/allelix</a>. "
         "All variant classifications attributed to their source databases."
         f"{_license_attributions(result.annotators_used)}</footer>"
         "</body></html>"

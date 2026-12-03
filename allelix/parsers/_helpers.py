@@ -20,6 +20,7 @@ from contextvars import ContextVar
 from typing import IO, TYPE_CHECKING, TextIO, cast
 
 from allelix.models import NO_CALL_MARKER
+from allelix.reports import display_filename
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -127,7 +128,7 @@ def _warn_once(file_path: Path, kind: str, message: str) -> None:
 
 def _damaged(file_path: Path, detail: str) -> DamagedFileError:
     return DamagedFileError(
-        f"{file_path.name} looks truncated or damaged ({detail}). "
+        f"{display_filename(file_path)} looks truncated or damaged ({detail}). "
         "Download or copy it again; the records after the damage cannot be read."
     )
 
@@ -236,7 +237,7 @@ class _GzipMembers(io.RawIOBase):
         _warn_once(
             self._path,
             "trailing",
-            f"{self._path.name}: ignored {trailing} bytes after the end of the "
+            f"{display_filename(self._path)}: ignored {trailing} bytes after the end of the "
             "compressed data (they are not gzip data); every complete record was read",
         )
 
@@ -260,8 +261,8 @@ def _warn_bgzf_end(file_path: Path) -> None:
     _warn_once(
         file_path,
         "bgzf-eof",
-        f"{file_path.name} does not end with the BGZF end-of-file block, so it may be "
-        "truncated: an interrupted download or copy loses the records after the cut "
+        f"{display_filename(file_path)} does not end with the BGZF end-of-file block, so it "
+        "may be truncated: an interrupted download or copy loses the records after the cut "
         "without any other sign",
     )
 
@@ -305,27 +306,28 @@ def _is_debris(info: zipfile.ZipInfo) -> bool:
 
 def _zip_member(file_path: Path, archive: zipfile.ZipFile) -> zipfile.ZipInfo:
     """The one genotype member of ``archive``, or the error that says why not."""
+    label = display_filename(file_path)
     members = [info for info in archive.infolist() if not _is_debris(info)]
     if not members:
-        raise InputContainerError(f"{file_path.name} is a zip file with no file in it.")
+        raise InputContainerError(f"{label} is a zip file with no file in it.")
     if len(members) > 1:
         names = ", ".join(info.filename for info in members[:5])
         more = f" and {len(members) - 5} more" if len(members) > 5 else ""
         raise InputContainerError(
-            f"{file_path.name} is a zip file holding {len(members)} files ({names}{more}). "
+            f"{label} is a zip file holding {len(members)} files ({names}{more}). "
             "Allelix reads a zip with one genotype file in it; unzip this one and pass "
             "the genotype file itself."
         )
     (member,) = members
     if member.flag_bits & 0x1:
         raise InputContainerError(
-            f"{file_path.name} is a password-protected zip file. Unzip it first and pass "
+            f"{label} is a password-protected zip file. Unzip it first and pass "
             "the genotype file itself."
         )
     if member.compress_type not in _ZIP_METHODS:
         method = _ZIP_METHOD_NAMES.get(member.compress_type, f"method {member.compress_type}")
         raise InputContainerError(
-            f"{file_path.name} is compressed with {method}, which Allelix cannot read. "
+            f"{label} is compressed with {method}, which Allelix cannot read. "
             "Unzip it first and pass the genotype file itself."
         )
     if member.file_size > ZIP_MAX_MEMBER_BYTES:
@@ -334,8 +336,9 @@ def _zip_member(file_path: Path, archive: zipfile.ZipFile) -> zipfile.ZipInfo:
 
 
 def _too_big(file_path: Path) -> InputContainerError:
+    limit_gib = ZIP_MAX_MEMBER_BYTES / (1 << 30)
     return InputContainerError(
-        f"{file_path.name} holds a file over {ZIP_MAX_MEMBER_BYTES / (1 << 30):g} GiB "
+        f"{display_filename(file_path)} holds a file over {limit_gib:g} GiB "
         "unzipped, more than Allelix reads from a zip. Unzip it, or gzip it instead, "
         "and pass that file."
     )
@@ -484,8 +487,8 @@ class _StrayPrefixText(io.TextIOBase):
                 _warn_once(
                     self._path,
                     "stray",
-                    f"{self._path.name}: {hash_at} character(s) before the first '#' on its "
-                    "first line were ignored; the file looks edited.",
+                    f"{display_filename(self._path)}: {hash_at} character(s) before the first '#' "
+                    "on its first line were ignored; the file looks edited.",
                 )
                 line = line[hash_at:]
         return line
@@ -548,8 +551,8 @@ def _open_genotype_text(file_path: Path, errors: str = "strict") -> TextIO:
             head = member.peek(4)[:4]
             if head in _ZIP_MAGICS:
                 raise InputContainerError(
-                    f"{file_path.name} is a zip file holding another zip file. Unzip it "
-                    "until you reach the genotype file, and pass that file."
+                    f"{display_filename(file_path)} is a zip file holding another zip file. "
+                    "Unzip it until you reach the genotype file, and pass that file."
                 )
         except BaseException:
             member.close()

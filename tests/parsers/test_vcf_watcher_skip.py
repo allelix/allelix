@@ -106,3 +106,46 @@ def test_past_the_last_watched_position_no_row_is_held():
     for n in range(2, 50):
         watcher.feed(["1", str(60 + n), ".", "A", "G", ".", "PASS", "."], n)
         assert watcher._held == []
+
+
+@pytest.mark.parametrize("block_alt", ["<NON_REF>", "<*>", "."])
+def test_gvcf_reference_block_fast_path_preserves_watcher_and_stats(tmp_path, block_alt: str):
+    from allelix.parsers.vcf import REFERENCE, VcfParser
+
+    vcf_path = tmp_path / "sample.g.vcf"
+    vcf_path.write_text(
+        "##fileformat=VCFv4.2\n"
+        "##contig=<ID=chr1,length=248956422>\n"
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS\n"
+        f"chr1\t10\t.\tA\t{block_alt}\t.\tPASS\tEND=50\tGT:GQ:DP\t0/0:40:20\n"
+        f"chr1\t51\t.\tC\t{block_alt}\t.\t.\tEND=120\tGT:GQ:DP\t0|0:40:20\n"
+        "chr1\t121\t.\tG\tA\t.\tPASS\t.\tGT:GQ:DP\t0/1:40:20\n"
+        f"chr1\t122\t.\tT\t{block_alt}\t.\tLowQual\tEND=150\tGT:GQ:DP\t0/0:40:20\n"
+        f"chr1\t151\t.\tA\t{block_alt}\t.\tPASS\tEND=200\tGT:FT:GQ:DP\t0/0:BadCall:40:20\n"
+        f"chr1\t201\t.\tA\t{block_alt}\t.\tPASS\tEND={'9' * 5000}\tGT:GQ:DP\t0/0:40:20\n",
+        encoding="utf-8",
+    )
+    parser = VcfParser()
+    parser.combine_split_sites = True
+    parser.watch({("1", 100)}, set())
+    variants = list(parser.parse(vcf_path))
+    assert len(variants) == 1
+    assert (
+        variants[0].chromosome,
+        variants[0].position,
+        variants[0].allele1,
+        variants[0].allele2,
+    ) == (
+        "1",
+        121,
+        "G",
+        "A",
+    )
+    stats = parser.quality_stats
+    assert stats.is_gvcf is True
+    assert stats.genotype_records == 5
+    assert stats.hom_ref_calls == 4
+    assert stats.non_reference_calls == 1
+    assert stats.filtered_rows == 2
+    assert stats.malformed_rows == 1
+    assert stats.locus_states[("1", 100)] == (REFERENCE, "")

@@ -544,9 +544,15 @@ def name_plain(
     if not items:
         return []
     keys = [(chrom, pos, ref.upper(), alt) for _i, chrom, pos, ref, alt in items]
-    trimmed = {k: trim_allele_pair(k[1], k[2], k[3]) for k in set(keys)}
+    unique_keys = set(keys)
+    trimmed = {
+        k: (k[1], k[2], k[3])
+        if len(k[2]) == 1 and len(k[3]) == 1
+        else trim_allele_pair(k[1], k[2], k[3])
+        for k in unique_keys
+    }
     clinvar_rows = (
-        clinvar.alleles_at(set(keys), build)
+        clinvar.alleles_at(unique_keys, build)
         if clinvar is not None and clinvar.build_ready(build)
         else {}
     )
@@ -603,7 +609,15 @@ def name_plain(
                 rows = at_position.get((chrom, q))
                 if rows is None:
                     rows = at_position[(chrom, q)] = [
-                        (trim_allele_pair(q, x_ref.upper(), x_alt.upper()), rsid)
+                        (
+                            (q, x_ref, x_alt)
+                            if len(x_ref) == 1
+                            and len(x_alt) == 1
+                            and x_ref.isupper()
+                            and x_alt.isupper()
+                            else trim_allele_pair(q, x_ref.upper(), x_alt.upper()),
+                            rsid,
+                        )
                         for x_ref, x_alt, rsid in gnomad_rows.get((chrom, q), ())
                         if rsid.startswith("rs")
                     ]
@@ -612,7 +626,9 @@ def name_plain(
                         found[rsid] = None
             if found:
                 gnomads[i] = tuple(found)
-        placements = placed_for({x for i in range(n) for x in (*gnomads[i], *owns[i]) if x})
+        extra_rsids = {x for g in gnomads for x in g if x and x not in placements}
+        if extra_rsids:
+            placements = {**placements, **placed_for(extra_rsids)}
     out = []
     for i in range(n):
         allele, clin, near = alleles[i], owns[i], gnomads[i]

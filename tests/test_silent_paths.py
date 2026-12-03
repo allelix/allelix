@@ -43,7 +43,12 @@ from allelix.reports._pipeline import (
     with_effective_build,
 )
 from allelix.reports.build_text import CHRM, build_notices
-from allelix.utils.build_detect import _CONTIG_LENGTHS, KNOWN_SNP_POSITIONS
+from allelix.utils.build_detect import (
+    _CONTIG_LENGTHS,
+    _SEED_AT_LOCUS,
+    KNOWN_SNP_ALLELES,
+    KNOWN_SNP_POSITIONS,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -309,6 +314,14 @@ def _expected(declared: tuple[str, int | None] | None, record: str) -> str:
     return READ
 
 
+def _seed_pair(chrom: str, pos: int) -> tuple[str, str]:
+    hit = _SEED_AT_LOCUS.get((chrom, pos))
+    if hit is None:
+        return ("A", "G")
+    ref, alts = KNOWN_SNP_ALLELES[hit[0]]
+    return (ref, sorted(alts)[0])
+
+
 def _mt_vcf(
     path: Path,
     *,
@@ -317,7 +330,11 @@ def _mt_vcf(
     contigs: str = "",
     seeds: list[tuple[str, int]] = _SEEDS37,
 ) -> Path:
-    rows = [f"{nuclear}{c}\t{p}\t.\tA\tG\t.\tPASS\t.\tGT\t0/1\n" for c, p in seeds]
+    rows = [
+        f"{nuclear}{c}\t{p}\t.\t{r}\t{a}\t.\tPASS\t.\tGT\t0/1\n"
+        for c, p in seeds
+        for r, a in (_seed_pair(c, p),)
+    ]
     rows += [f"{mito}\t{p}\t.\tA\tG\t.\tPASS\t.\tGT\t1/1\n" for p in _MT_POSITIONS]
     path.write_text(
         "##fileformat=VCFv4.2\n"

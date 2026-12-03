@@ -2,6 +2,74 @@
 
 All notable changes are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.10.0] - 2026-12-03
+
+### Added
+- Clickable citation links in HTML report detail panels: `pubmed:<id>`,
+  `gwas:<GCSTid>`, `clinvar:allele/<variation_id>`, `pharmgkb:annotation/<id>`,
+  and strictly validated `https://` URLs (including SNPedia) now render as
+  wrapping external links opening in a new tab with
+  `target="_blank" rel="noopener noreferrer"`, while unrecognized or malformed
+  tokens fall back safely to escaped plain text. Embedded `#variant-data` and
+  JSON report `references` arrays remain unchanged.
+
+### Changed
+- Hardened every external link across HTML reports (detail-panel citations,
+  SNPedia magnitude guide, source/license attributions, and GitHub footer)
+  with `target="_blank" rel="noopener noreferrer"` so third-party destinations
+  never receive `Referer` headers or `window.opener` access.
+- Database downloads (`download`) now resume mid-transfer drops and premature
+  EOFs via HTTP `Range` + `If-Range` (strong `ETag` / `Last-Modified`),
+  verifying `206 Partial Content` `Content-Range` offsets and total lengths
+  fail-closed and restarting cleanly on `200 OK` or `416` without leaving
+  orphaned `.part` files.
+- Calibrated the pre-decompression disk-space guard for pre-built `.sqlite.gz`
+  caches (`DISK_SPACE_MULTIPLIER`) from `6` to `3` (~20–40% headroom over real
+  2.1–2.5× SQLite expansion ratios) so installing gnomAD (`7.0 GB`) no longer
+  requires `19.6 GB` of free disk space.
+- Sped up whole-genome VCF and gVCF parsing (`VcfParser`) with a zero-allocation
+  gVCF reference-block fast path, inlined sorted locus-watcher checks, and a
+  cached FORMAT column layout / chromosome metadata lookup for common biallelic
+  SNV calls — roughly 2–2.7× faster on GATK gVCFs and ~14% faster on rsID-less
+  WGS VCF `stats` with byte-identical outputs.
+- Sped up array and WGS annotation hot paths with byte-identical outputs:
+  ClinPGx (`_site_readings` / `batch_annotate`) and SNPedia (`batch_annotate`)
+  now skip variants whose rsID has no source rows before ClinVar reference
+  prefetch and orientation checks; ClinVar restricts `_loci_of` placement-guard
+  queries to rsIDs that actually have locus rows not already naming themselves;
+  `_reference_targets` streams single-build `rsid_identity` placements with a
+  single-base fast path; and gnomAD rsID-less position resolution filters
+  non-empty rsIDs in SQLite and avoids re-querying ClinVar placements in
+  `name_plain` (~32% faster on 23andMe v5 arrays, ~67% faster overall on GATK
+  gVCFs, and ~26% faster on rsID-less WGS VCFs).
+
+### Fixed
+- Unnamed VCF records at a build-detection seed coordinate now cast a positional
+  build vote only when their alleles (including padded VCF spellings) fit the
+  seed's dbSNP alleles, preventing valid files with unrelated variants at a
+  cross-build seed position from being refused as a build conflict.
+- HTML and JSON reports now sanitize OS-supplied input filenames through a
+  shared UTF-8 helper (`display_filename`), preventing `UnicodeEncodeError`
+  crashes under ASCII locales (`LC_ALL=C`) and lone-surrogate JSON escapes on
+  non-UTF-8 filenames.
+- A stray single-`#` comment line between `##` VCF metadata and `#CHROM` now
+  fails cleanly with a `DamagedFileError` naming the stray header line instead
+  of silently terminating the header early and reporting "contains no genotype
+  records".
+- Identical duplicate call rows in array and rsID-list inputs are now collapsed
+  to their first occurrence with a `duplicate_calls_collapsed` warning so
+  compressed duplicate-row inputs cannot grow report memory without bound,
+  while distinct/conflicting genotypes at the same rsID remain preserved.
+- ClinVar cache builds now create their temporary `vs` join index under an
+  `owned_staging` name inside the cache's staging directory rather than system
+  `TMPDIR`, avoiding tmpfs exhaustion and ensuring `allelix db clean` removes
+  leftover index files after a `SIGKILL`.
+- Transient CPIC API outages no longer overwrite a healthy ClinPGx cache's
+  good CPIC allele-function rows: `compare_signals` treats a transition from
+  a valid CPIC stamp to `cpic:unavailable` as `unknown` (keeping the cache),
+  and `PharmGKBAnnotator.setup` refuses to replace an existing CPIC-populated
+  cache with an empty-CPIC build unless `--force` is passed.
+
 ## [2.9.0] - 2026-12-02
 
 ### Added
@@ -6153,6 +6221,7 @@ vocabulary drift.
 - GitHub Actions CI matrix on Python 3.11 and 3.12.
 
 
+[2.10.0]: https://github.com/allelix/allelix/compare/v2.9.0...v2.10.0
 [2.9.0]: https://github.com/allelix/allelix/compare/v2.8.1...v2.9.0
 [2.8.1]: https://github.com/allelix/allelix/compare/v2.8.0...v2.8.1
 [2.8.0]: https://github.com/allelix/allelix/compare/v2.7.1...v2.8.0

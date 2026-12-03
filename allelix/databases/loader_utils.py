@@ -23,7 +23,11 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
     from pathlib import Path
 
-DISK_SPACE_MULTIPLIER = 6
+# Pre-built SQLite caches (gnomAD, AlphaMissense, CADD, SNPedia, rsID identity,
+# MANE transcripts) expand to ~2.1x-2.5x their gzipped size; 3x reserves
+# headroom for SQLite journal/metadata updates without refusing installs on
+# modest disks.
+DISK_SPACE_MULTIPLIER = 3
 
 
 def install_prebuilt_gz_cache(

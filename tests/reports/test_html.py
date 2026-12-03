@@ -861,3 +861,384 @@ class TestMetricsPerAllele:
         body = out.read_text(encoding="utf-8")
         assert 'metricRows(m, m.allele + ": ")' in body
         assert 'metricRows(v, "")' in body
+
+
+class TestUndecodableFilenameRendering:
+    """HTML and JSON reports sanitize surrogate-escaped OS filenames to strict UTF-8."""
+
+    @pytest.mark.parametrize(
+        ("raw_bytes", "expected"),
+        [
+            (b"J\xc3\xb6rg.vcf", "J\u00f6rg.vcf"),
+            (b"bad\xffname.vcf", "bad\ufffdname.vcf"),
+        ],
+    )
+    def test_html_and_json_render_surrogate_escaped_names_without_crashing(
+        self, tmp_path: Path, raw_bytes: bytes, expected: str
+    ) -> None:
+        import json
+        import os
+
+        from allelix.reports import display_filename
+        from allelix.reports.json_report import render_json
+
+        surrogate_name = os.fsdecode(raw_bytes)
+        if surrogate_name == raw_bytes.decode("utf-8", "replace") and b"\xff" not in raw_bytes:
+            # Force surrogateescape form to exercise the ASCII-locale path on UTF-8 hosts too.
+            surrogate_name = raw_bytes.decode("ascii", "surrogateescape")
+        assert display_filename(surrogate_name) == expected
+
+        res = _result([])
+        res.file_path = Path(surrogate_name)
+        html_out = tmp_path / "report.html"
+        json_out = tmp_path / "report.json"
+        render_html(res, output_path=html_out)
+        render_json(res, output_path=json_out)
+
+        html_text = html_out.read_text(encoding="utf-8")
+        assert expected in html_text
+        payload = json.loads(json_out.read_text(encoding="utf-8"))
+        assert payload["input"]["file"] == expected
+
+    def test_forced_format_warning_and_diff_baseline_match_use_display_filename(
+        self, tmp_path: Path
+    ) -> None:
+        import os
+
+        from allelix.cli._helpers import _forced_format_warning
+        from allelix.parsers.twentythreeandme import TwentyThreeAndMeParser
+        from allelix.reports import display_filename
+        from allelix.reports.json_report import render_json
+
+        surrogate_name = os.fsdecode(b"J\xc3\xb6rg.txt")
+        if surrogate_name == "J\u00f6rg.txt":
+            surrogate_name = b"J\xc3\xb6rg.txt".decode("ascii", "surrogateescape")
+
+        bad_path = tmp_path / "unrecognized.txt"
+        bad_path.write_text("not a 23andme file\n", encoding="utf-8")
+        # Construct a Path carrying the surrogate-escaped name (for warning text)
+        # while verifying _forced_format_warning sanitizes it cleanly.
+        fake_path = Path(surrogate_name)
+        assert display_filename(fake_path) == "J\u00f6rg.txt"
+
+        # Real file on disk with surrogate-escaped non-UTF-8 byte if FS allows, else check helper.
+        raw_bad = tmp_path / os.fsdecode(b"bad\xff.txt")
+        raw_bad.write_text("not a 23andme file\n", encoding="utf-8")
+        warning = _forced_format_warning(raw_bad, TwentyThreeAndMeParser())
+        assert warning is not None
+        assert "bad\ufffd.txt" in warning
+        assert "\udcff" not in warning
+
+        # JSON report's input.file matches display_filename(file_path) identically for --diff.
+        res = _result([])
+        res.file_path = raw_bad
+        json_out = tmp_path / "baseline.json"
+        render_json(res, output_path=json_out)
+        import json
+
+        prev = json.loads(json_out.read_text(encoding="utf-8"))
+        assert prev["input"]["file"] == display_filename(raw_bad)
+
+
+class _AnchorCollector:
+    """Collect every ``<a>`` element's attributes from an HTML document."""
+
+    def __init__(self) -> None:
+        from html.parser import HTMLParser
+
+        anchors: list[dict[str, str | None]] = []
+
+        class _Parser(HTMLParser):
+            def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+                if tag.lower() == "a":
+                    anchors.append({k.lower(): v for k, v in attrs})
+
+        self._parser = _Parser()
+        self.anchors = anchors
+
+    def feed(self, html_text: str) -> list[dict[str, str | None]]:
+        self._parser.feed(html_text)
+        return self.anchors
+
+
+def _extract_js_reference_rules(script_body: str):
+    """Extract the live regexes and URL templates directly from emitted ``referenceUrl`` JS."""
+    import re
+    import urllib.parse
+
+    fn_match = re.search(
+        r"function referenceUrl\(ref\)\s*\{(.*?)\n  \}\n\n"
+        r"  function renderReferences\(refs\)\s*\{(.*?)\n  \}",
+        script_body,
+        re.S,
+    )
+    assert fn_match is not None, "emitted JS must define referenceUrl and renderReferences"
+    ref_fn_body, render_fn_body = fn_match.group(1), fn_match.group(2)
+
+    # Extract each prefix rule directly from the emitted JS ``referenceUrl``.
+    prefix_re = (
+        r"if \(\(m = /(\^[^/]+(?:/[^/]+)*\$)/\.exec\(ref\)\)\)\s*\n"
+        r'\s*return "([^"]+)" \+ m\[1\](?: \+ "([^"]*)")?;'
+    )
+    prefix_rules: list[tuple[re.Pattern[str], str, str]] = []
+    for m in re.finditer(prefix_re, ref_fn_body.replace(r"\/", "/")):
+        prefix_rules.append((re.compile(m.group(1)), m.group(2), m.group(3) or ""))
+    assert len(prefix_rules) == 4, f"expected 4 prefixed rules in JS, got {len(prefix_rules)}"
+
+    unsafe_m = re.search(r"!/([^/]+)/\.test\(ref\)", ref_fn_body)
+    host_m = re.search(r"/(\^[^/]+\$)/\.test\(u\.hostname\)", ref_fn_body)
+    assert unsafe_m is not None and host_m is not None
+    unsafe_re = re.compile(unsafe_m.group(1))
+    host_re = re.compile(host_m.group(1))
+
+    # Verify renderReferences emits class, escAttr(url), target, rel, and plain fallback.
+    assert '<a class="ref-link" href="\' + escAttr(url) +' in render_fn_body
+    assert '\'" target="_blank" rel="noopener noreferrer">\' + esc(ref) + "</a>"' in render_fn_body
+    assert '<span class="ref-plain">\' + esc(ref) + "</span>"' in render_fn_body
+
+    def eval_reference_url(ref: str) -> str | None:
+        if not isinstance(ref, str) or not ref:
+            return None
+        for pattern, base, suffix in prefix_rules:
+            hit = pattern.fullmatch(ref)
+            if hit:
+                return f"{base}{hit.group(1)}{suffix}"
+        if ref.startswith("https://") and not unsafe_re.search(ref):
+            try:
+                parsed = urllib.parse.urlsplit(ref)
+                _ = parsed.port
+            except ValueError:
+                return None
+            if (
+                parsed.scheme == "https"
+                and parsed.hostname
+                and host_re.fullmatch(parsed.hostname)
+                and parsed.username is None
+                and parsed.password is None
+            ):
+                return ref
+        return None
+
+    return eval_reference_url
+
+
+class TestCitationReferenceLinks:
+    """Live JS citation links resolve all 5 emitters safely and fall back on hostile inputs."""
+
+    def test_no_dead_python_reference_helpers(self) -> None:
+        from allelix.reports import html as html_mod
+
+        assert not hasattr(html_mod, "reference_url")
+        assert not hasattr(html_mod, "render_reference_html")
+
+    @pytest.mark.parametrize(
+        ("token", "expected_url"),
+        [
+            ("pubmed:29059683", "https://pubmed.ncbi.nlm.nih.gov/29059683/"),
+            ("gwas:GCST004988", "https://www.ebi.ac.uk/gwas/studies/GCST004988"),
+            ("clinvar:allele/3520", "https://www.ncbi.nlm.nih.gov/clinvar/variation/3520/"),
+            (
+                "pharmgkb:annotation/655384602",
+                "https://www.clinpgx.org/summaryAnnotation/655384602",
+            ),
+            (
+                "https://www.snpedia.com/index.php/Rs1801133(C;T)",
+                "https://www.snpedia.com/index.php/Rs1801133(C;T)",
+            ),
+            (
+                "https://www.snpedia.com/index.php/Rs1801133",
+                "https://www.snpedia.com/index.php/Rs1801133",
+            ),
+        ],
+    )
+    def test_live_js_resolves_valid_reference_tokens(
+        self, tmp_path: Path, token: str, expected_url: str
+    ) -> None:
+        out = tmp_path / "r.html"
+        render_html(_result([]), output_path=out)
+        eval_ref = _extract_js_reference_rules(out.read_text(encoding="utf-8"))
+        assert eval_ref(token) == expected_url
+
+    @pytest.mark.parametrize(
+        "token",
+        [
+            "",
+            "pubmed:abc",
+            "pubmed:123/extra",
+            "pubmed: 123",
+            "gwas:NOTGCST",
+            "gwas:GCST",
+            "gwas:GCST123?x=1",
+            "clinvar:allele/abc",
+            "clinvar:allele/3520/extra",
+            "pharmgkb:annotation/abc",
+            "unknown:12345",
+            "http://www.snpedia.com/index.php/Rs1801133",
+            "javascript:alert(1)",
+            "data:text/html,<script>alert(1)</script>",
+            'https://example.com/a"onclick="alert(1)',
+            "https://example.com/a'onclick='alert(1)",
+            "https://example.com/<script>alert(1)</script>",
+            "https://example.com/has space",
+            "https://user:pass@example.com/",
+            "https://.",
+            "https://localhost/foo",
+            "https://example.com:badport/x",
+        ],
+    )
+    def test_live_js_rejects_malformed_or_unsafe_reference_tokens(
+        self, tmp_path: Path, token: str
+    ) -> None:
+        out = tmp_path / "r.html"
+        render_html(_result([]), output_path=out)
+        eval_ref = _extract_js_reference_rules(out.read_text(encoding="utf-8"))
+        assert eval_ref(token) is None
+
+    def test_embedded_variant_data_preserves_raw_references_and_script_renders_links(
+        self, tmp_path: Path
+    ) -> None:
+        import json
+        import re
+
+        from allelix.models import Annotation
+
+        anns = [
+            Annotation(
+                source="clinvar",
+                rsid="rs1801133",
+                significance="clinvar_pathogenic",
+                category="clinical",
+                magnitude=5.0,
+                description="ClinVar entry",
+                attribution="ClinVar",
+                genotype_match="AA",
+                references=["clinvar:allele/3520"],
+                gene="MTHFR",
+            ),
+            Annotation(
+                source="gwas",
+                rsid="rs1801133",
+                significance="gwas_association",
+                category="trait",
+                magnitude=2.0,
+                description="GWAS entry",
+                attribution="GWAS Catalog",
+                genotype_match="AA",
+                references=["pubmed:29059683", "gwas:GCST004988"],
+                gene="MTHFR",
+            ),
+            Annotation(
+                source="pharmgkb",
+                rsid="rs1801133",
+                significance="pharmgkb_loe_1a",
+                category="pharma",
+                magnitude=4.0,
+                description="ClinPGx entry",
+                attribution="ClinPGx",
+                genotype_match="AA",
+                references=["pharmgkb:annotation/655384602"],
+                gene="MTHFR",
+            ),
+            Annotation(
+                source="snpedia",
+                rsid="rs1801133",
+                significance="snpedia_bad",
+                category="trait",
+                magnitude=2.5,
+                description="SNPedia entry",
+                attribution="SNPedia",
+                genotype_match="AA",
+                references=["https://www.snpedia.com/index.php/Rs1801133(C;T)"],
+                gene="MTHFR",
+            ),
+        ]
+        out = tmp_path / "citations.html"
+        render_html(_result(anns), output_path=out)
+        body = out.read_text(encoding="utf-8")
+
+        # Embedded variant-data JSON stays 100% unchanged (raw reference strings).
+        match = re.search(
+            r'<script id="variant-data" type="application/json">(.*?)</script>', body, re.S
+        )
+        assert match is not None
+        rows = json.loads(match.group(1))
+        by_src = {a["source"]: a["references"] for a in rows[0]["annotations"]}
+        assert by_src == {
+            "clinvar": ["clinvar:allele/3520"],
+            "gwas": ["pubmed:29059683", "gwas:GCST004988"],
+            "pharmgkb": ["pharmgkb:annotation/655384602"],
+            "snpedia": ["https://www.snpedia.com/index.php/Rs1801133(C;T)"],
+        }
+
+        # Client-side JS emits live-verified HTTPS targets, attribute escaping,
+        # safe target/rel, wrapping CSS, and keyboard Enter guard on links.
+        assert "https://pubmed.ncbi.nlm.nih.gov/" in body
+        assert "https://www.ebi.ac.uk/gwas/studies/" in body
+        assert "https://www.ncbi.nlm.nih.gov/clinvar/variation/" in body
+        assert "https://www.clinpgx.org/summaryAnnotation/" in body
+        assert 'target="_blank" rel="noopener noreferrer"' in body
+        assert "function escAttr(" in body
+        assert "function referenceUrl(" in body
+        assert "function renderReferences(" in body
+        assert 'closest("a, button, summary, input")' in body
+        assert ".ref-list" in body and ".ref-link" in body and "minmax(0, 1fr)" in body
+
+
+class TestAllExternalLinksHardened:
+    """Every external <a href='http...'> across Allelix HTML outputs has target + rel."""
+
+    @staticmethod
+    def _assert_all_external_anchors_hardened(html_text: str) -> int:
+        anchors = _AnchorCollector().feed(html_text)
+        external = [
+            a for a in anchors if (a.get("href") or "").startswith(("http://", "https://"))
+        ]
+        for a in external:
+            assert a.get("target") == "_blank", f"missing target=_blank on {a}"
+            rel_tokens = set((a.get("rel") or "").split())
+            assert {"noopener", "noreferrer"} <= rel_tokens, f"missing noopener/noreferrer on {a}"
+        return len(external)
+
+    def test_full_analyze_report_all_external_links_have_target_and_rel(
+        self, tmp_path: Path
+    ) -> None:
+        res = _result([])
+        res.annotators_used = [
+            ("clinvar", "2026-12-01"),
+            ("pharmgkb", "2026-12-01"),
+            ("gwas", "2026-12-01"),
+            ("snpedia", "2026-12-01"),
+            ("gnomad", "4.1"),
+            ("alphamissense", "1.0"),
+            ("cadd", "1.7"),
+            ("rsid_identity", "157"),
+        ]
+        out = tmp_path / "full.html"
+        render_html(res, output_path=out)
+        count = self._assert_all_external_anchors_hardened(out.read_text(encoding="utf-8"))
+        # 1 magnitude guide + 1 github footer + 8 * 2 source/license links = 18
+        assert count >= 18
+
+    def test_diff_and_pharma_reports_all_external_links_have_target_and_rel(
+        self, tmp_path: Path
+    ) -> None:
+        from allelix.reports.diff import DiffResult
+
+        res = _result([])
+        diff = DiffResult(
+            new=[],
+            removed=[],
+            changed=[],
+            previous_generated_at="2026-11-01T00:00:00Z",
+        )
+        diff_out = tmp_path / "diff.html"
+        render_html(res, output_path=diff_out, diff=diff)
+        assert (
+            self._assert_all_external_anchors_hardened(diff_out.read_text(encoding="utf-8")) >= 2
+        )
+
+        pharma_out = tmp_path / "pharma.html"
+        render_html(res, output_path=pharma_out, category="pharma")
+        assert (
+            self._assert_all_external_anchors_hardened(pharma_out.read_text(encoding="utf-8")) >= 2
+        )

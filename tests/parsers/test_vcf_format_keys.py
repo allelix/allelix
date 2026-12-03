@@ -69,3 +69,81 @@ def test_the_key_cache_is_bounded():
         cols = ["1", "100", ".", "A", "G", ".", "PASS", ".", f"GT:K{n}", "0/1:7"]
         assert vcf._sample_fields(cols, 0) == {"GT": "0/1", f"K{n}": "7"}
     assert len(vcf._FORMAT_KEYS) <= vcf._FORMAT_KEYS_MAX
+
+
+def test_format_layout_duplicate_keys_and_cache_bound():
+    vcf._FORMAT_LAYOUT.clear()
+    assert vcf._format_layout("GT:GQ:DP:FT") == (0, 3, 1, 2)
+    assert vcf._format_layout("GT:GT") is None
+    assert vcf._format_layout("GT:FT:FT") is None
+    for n in range(vcf._FORMAT_LAYOUT_MAX + 200):
+        assert vcf._format_layout(f"GT:K{n}:GQ") == (0, -1, 2, -1)
+    assert len(vcf._FORMAT_LAYOUT) <= vcf._FORMAT_LAYOUT_MAX
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (".", None),
+        ("", None),
+        ("0", 0),
+        ("20", 20),
+        ("20.9", 20),
+        (" 42 ", 42),
+        ("-5", -5),
+        ("inf", None),
+        ("nan", None),
+        ("bad", None),
+        ("9" * 5000, None),
+    ],
+)
+def test_parse_int_raw_matches_int_field(raw: str, expected: int | None):
+    assert vcf._parse_int_raw(raw) == expected
+    assert vcf._int_field({"GQ": raw}, "GQ") == expected
+
+
+@pytest.mark.parametrize(
+    ("gt", "filt", "ft", "gq", "dp", "want_state", "expect_variant", "expect_state"),
+    [
+        ("0/1", "PASS", ".", "30", "15", True, True, (vcf.CALLED, "")),
+        ("1/0", ".", "PASS", "30", "15", True, True, (vcf.CALLED, "")),
+        ("0|1", "PASS", ".", "30", "15", True, True, (vcf.CALLED, "")),
+        ("1|1", "PASS", ".", "30", "15", True, True, (vcf.CALLED, "")),
+        ("1", "PASS", ".", "30", "15", True, True, (vcf.CALLED, "")),
+        ("0/1", "LowQual", ".", "30", "15", True, False, (vcf.NO_CALL, vcf.REASON_FILTERED)),
+        ("0/1", "PASS", "SampleFail", "30", "15", True, False, (vcf.NO_CALL, vcf.REASON_FILTERED)),
+        ("0/1", "PASS", ".", "10", "15", True, True, (vcf.NO_CALL, vcf.REASON_LOW_GQ_CALL)),
+        ("0/1", "PASS", ".", "30", "0", True, True, (vcf.NO_CALL, vcf.REASON_LOW_GQ_CALL)),
+        ("0/0", "PASS", ".", "30", "15", False, False, (vcf.REFERENCE, "")),
+        ("0/0", "PASS", ".", "30", "15", True, False, (vcf.REFERENCE, "")),
+        ("0|0", "PASS", ".", "10", "15", True, False, (vcf.NO_CALL, vcf.REASON_LOW_GQ_BLOCK)),
+        ("0", "LowQual", ".", "30", "15", True, False, (vcf.NO_CALL, vcf.REASON_FILTERED)),
+    ],
+)
+def test_fast_biallelic_snv_path_edge_cases(
+    gt: str,
+    filt: str,
+    ft: str,
+    gq: str,
+    dp: str,
+    want_state: bool,
+    expect_variant: bool,
+    expect_state,
+):
+    stats = vcf.VcfQualityStats(min_gq=20)
+    cols = ["chr1", "1000", ".", "A", "G", ".", filt, ".", "GT:FT:GQ:DP", f"{gt}:{ft}:{gq}:{dp}"]
+    variant, state = vcf._parse_record(cols, "\t".join(cols), 0, stats, want_state=want_state)
+    assert (variant is not None) is expect_variant
+    assert state == expect_state
+    assert stats.genotype_records == 1
+    if variant is not None and gt == "1" and expect_state == (vcf.CALLED, ""):
+        assert variant.haploid is True
+
+
+def test_fast_path_skips_ref_equals_alt_and_counts_unusable():
+    stats = vcf.VcfQualityStats(min_gq=20)
+    cols = ["chr1", "1000", ".", "A", "A", ".", "PASS", ".", "GT:GQ:DP", "0/1:30:15"]
+    variant, state = vcf._parse_record(cols, "\t".join(cols), 0, stats, want_state=True)
+    assert variant is None
+    assert state is None
+    assert stats.unusable_genotype_calls == 1

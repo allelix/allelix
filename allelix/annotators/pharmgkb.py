@@ -182,6 +182,7 @@ class PharmGKBAnnotator(Annotator):
         super().__init__(data_dir)
         self._db_path = data_dir / PHARMGKB_DB_FILENAME
         self._conn: sqlite3.Connection | None = None
+        self._known_rsids: frozenset[str] | None = None
         self._clinvar_ref_provider = clinvar_ref_provider
         self._palindromic_provider = palindromic_provider
         self._normal_allele_provider = normal_allele_provider
@@ -198,6 +199,17 @@ class PharmGKBAnnotator(Annotator):
         if self._conn is None:
             self._conn = connect_readonly(self._db_path)
         return self._conn
+
+    def _known_source_rsids(self) -> frozenset[str]:
+        """All distinct rsIDs present in ``pharmgkb_annotations`` (non-findings included)."""
+        if self._known_rsids is None:
+            conn = self._connection()
+            self._known_rsids = frozenset(
+                rsid
+                for (rsid,) in conn.execute("SELECT DISTINCT rsid FROM pharmgkb_annotations")
+                if rsid
+            )
+        return self._known_rsids
 
     def _site_genotypes(self, rsids: list[str]) -> dict[str, list[str]]:
         """Every source genotype of each rsID, non-findings included.
@@ -225,23 +237,34 @@ class PharmGKBAnnotator(Annotator):
             else {}
         )
 
-    def _site_readings(self, variants: list[Variant]) -> list[str | None]:
+    def _site_readings(
+        self,
+        variants: list[Variant],
+        genotypes: dict[str, list[str]] | None = None,
+    ) -> list[str | None]:
         """For each call, in order: how its site reads the rsID's genotypes (``_site_reading``).
 
         Decided per call, never per rsID: the identity table's site on the
         call's build must be at the call's own locus (a call without a
-        position takes the rsID's one site). All None when no identity
-        table is wired (ADR-0035).
+        position takes the rsID's one site). Calls whose rsID has no rows in
+        ClinPGx (non-findings included) skip the decision and yield None.
+        All None when no identity table is wired (ADR-0035).
         """
         if self._forward_site_provider is None or not variants:
             return [None] * len(variants)
-        genotypes = self._site_genotypes(sorted({v.rsid for v in variants}))
+        if genotypes is None:
+            genotypes = self._site_genotypes(sorted({v.rsid for v in variants}))
+        if not genotypes:
+            return [None] * len(variants)
         sites_by_build: dict[str, dict[str, ForwardSite]] = {}
-        for build in sorted({v.build for v in variants}):
+        for build in sorted({v.build for v in variants if v.rsid in genotypes}):
             wanted = {v.rsid for v in variants if v.build == build and v.rsid in genotypes}
             sites_by_build[build] = self._forward_site_provider(wanted, build) if wanted else {}
         return [
-            _site_reading(v, genotypes.get(v.rsid, []), sites_by_build[v.build]) for v in variants
+            _site_reading(v, genotypes[v.rsid], sites_by_build[v.build])
+            if v.rsid in genotypes
+            else None
+            for v in variants
         ]
 
     def setup(self, *, force: bool = False) -> None:
@@ -300,6 +323,12 @@ class PharmGKBAnnotator(Annotator):
                 )
                 cpic_lookup = {}
             if not cpic_lookup:
+                if not force and self.cache_status().ready and _has_cpic_rows(self._db_path):
+                    raise RuntimeError(
+                        "CPIC allele-function data unavailable; keeping existing ClinPGx "
+                        "cache with CPIC rows intact. Retry later, or pass --force to "
+                        "rebuild without CPIC."
+                    )
                 # The stamp says what was built: without CPIC rows the cache is
                 # marked "cpic:unavailable", so status says so and the next
                 # update retries even when CPIC's probe answered this time. A
@@ -319,11 +348,13 @@ class PharmGKBAnnotator(Annotator):
                 else:
                     # Another refresh installed different content after the
                     # check; that cache and its own signal stay as they are.
+                    self.close()
                     logger.warning(
                         "ClinPGx: another update installed a different cache during this "
                         "one; that cache is kept with its own freshness signal."
                     )
                 return
+            self.close()
             load_pharmgkb_tsv(
                 zip_path,
                 self._db_path,
@@ -395,6 +426,7 @@ class PharmGKBAnnotator(Annotator):
         if self._conn is not None:
             self._conn.close()
             self._conn = None
+        self._known_rsids = None
 
     def fetch_remote_signal(self) -> str | None:
         """Composite freshness signal for ClinPGx + CPIC (ADR-0020).
@@ -580,14 +612,18 @@ class PharmGKBAnnotator(Annotator):
         genotype per variant.
         """
         variants = list(variants)
+        if not variants:
+            return
+        known_rsids = self._known_source_rsids()
+        relevant = [v for v in variants if not v.is_no_call and v.rsid in known_rsids]
+        if not relevant:
+            return
         if self._reference_prefetch is not None:
-            self._reference_prefetch(variants)
+            self._reference_prefetch(relevant)
         # Pre-filter per-variant: only candidates whose genotype is normalizable
         # and that pass the ClinVar REF homref check.
         candidates: list[tuple[Variant, str]] = []
-        for variant in variants:
-            if variant.is_no_call:
-                continue
+        for variant in relevant:
             user_geno = _normalize_genotype(variant.allele1 + variant.allele2)
             if user_geno is None:
                 continue
@@ -597,11 +633,12 @@ class PharmGKBAnnotator(Annotator):
 
         if not candidates:
             return
-        rsids = list({v.rsid for v, _ in candidates})
+        rsids = sorted({v.rsid for v, _ in candidates})
         palindromic_set: set[str] = set()
         if self._palindromic_provider is not None:
             palindromic_set = self._palindromic_provider(set(rsids))
-        readings = self._site_readings([v for v, _ in candidates])
+        site_genotypes = self._site_genotypes(rsids)
+        readings = self._site_readings([v for v, _ in candidates], site_genotypes)
 
         conn = self._connection()
         rows_by_rsid: dict[str, list[tuple]] = {}
@@ -618,7 +655,6 @@ class PharmGKBAnnotator(Annotator):
             for row in cursor:
                 rows_by_rsid.setdefault(row[0], []).append(row[1:])
 
-        site_genotypes = self._site_genotypes(sorted(rows_by_rsid))
         for (variant, _user_geno), reading in zip(candidates, readings, strict=True):
             rows = rows_by_rsid.get(variant.rsid)
             if not rows:

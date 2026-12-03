@@ -63,7 +63,7 @@ from typing import TYPE_CHECKING
 
 from allelix import __version__
 from allelix.models import annotation_to_public_dict
-from allelix.reports import REGULATORY_NOTICE, atomic_write_text
+from allelix.reports import REGULATORY_NOTICE, atomic_write_text, display_filename
 from allelix.reports._pipeline import rollup_gwas_duplicates
 from allelix.reports.clinvar_text import scored_down_variant_dict
 from allelix.utils.allele import STRAND_ABSTAIN_REASONS, STRAND_FORWARD_CONFLICT
@@ -360,7 +360,7 @@ def render_json(
         "generated_at": datetime.now(UTC).isoformat(),
         "regulatory_notice": REGULATORY_NOTICE,
         "input": {
-            "file": result.file_path.name,
+            "file": display_filename(result.file_path),
             "format": result.parser_name,
             "method": result.input_method or None,
             "sample_id": result.sample_id,

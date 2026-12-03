@@ -668,3 +668,30 @@ class TestPointOutbredAndFaf95Lookups:
             assert ann.bulk_lookup_faf95_by_position(keys) == {
                 ("1", 100, "G", "A"): 0.07,
             }
+
+    def test_bulk_resolve_rsids_strips_single_values_like_rsid_names(self, tmp_path: Path) -> None:
+        db = tmp_path / GNOMAD_DB_FILENAME
+        with contextlib.closing(sqlite3.connect(db)) as conn:
+            conn.executescript(GNOMAD_SCHEMA)
+            conn.executemany(
+                "INSERT INTO gnomad_frequencies "
+                "(chrom, pos, ref, alt, rsid, af, af_popmax, faf95_max) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                [
+                    ("1", 100, "G", "A", " rs100 ", 0.02, 0.05, 0.04),
+                    ("1", 200, "C", "T", "   ", 0.10, 0.10, 0.08),
+                    ("1", 300, "A", "G", " rs300 ; rs301 ", 0.01, 0.02, 0.01),
+                ],
+            )
+            conn.execute(
+                "INSERT INTO database_versions VALUES "
+                "('gnomad', 'test://', '4.1', '2026-01-01', 3, NULL, ?)",
+                (f"sv:{GNOMAD_SCHEMA_VERSION}",),
+            )
+            conn.commit()
+        with GnomadAnnotator(tmp_path) as ann:
+            resolved = ann.bulk_resolve_rsids_from_positions({("1", 100), ("1", 200), ("1", 300)})
+        assert resolved == {
+            ("1", 100): [("G", "A", "rs100")],
+            ("1", 300): [("A", "G", "rs300"), ("A", "G", "rs301")],
+        }

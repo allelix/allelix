@@ -227,14 +227,17 @@ class TestTabixFastPathChecksBuild:
 
     @staticmethod
     def _vcf(tmp_path: Path, seeds: int) -> Path:
-        from allelix.utils.build_detect import BUILD_GRCH37, KNOWN_SNP_POSITIONS
+        from allelix.utils.build_detect import (
+            BUILD_GRCH37,
+            KNOWN_SNP_ALLELES,
+            KNOWN_SNP_POSITIONS,
+        )
 
         rows = [
-            f"{chrom}\t{pos}\t.\tA\tG\t.\tPASS\t.\tGT\t0/1"
-            for chrom, pos in (
-                KNOWN_SNP_POSITIONS[rsid][BUILD_GRCH37]
-                for rsid in list(KNOWN_SNP_POSITIONS)[2 : 2 + seeds]
-            )
+            f"{chrom}\t{pos}\t.\t{ref}\t{sorted(alts)[0]}\t.\tPASS\t.\tGT\t0/1"
+            for rsid in list(KNOWN_SNP_POSITIONS)[2 : 2 + seeds]
+            for chrom, pos in (KNOWN_SNP_POSITIONS[rsid][BUILD_GRCH37],)
+            for ref, alts in (KNOWN_SNP_ALLELES[rsid],)
         ]
         # The rs1801133 row the extract looks for is a GRCh38 seed too, so
         # the votes are ``seeds`` for GRCh37 against one for GRCh38.

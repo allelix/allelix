@@ -309,6 +309,13 @@ def test_cli_owns_outdated_callback_clinvar_without_activating_it(
         ) as conn:
             conn.execute("UPDATE database_versions SET local_version_tag='iv:4'")
             conn.commit()
+    if consumer == "snpedia":
+        with contextlib.closing(sqlite3.connect(enriched_data / "snpedia.sqlite")) as conn:
+            conn.execute(
+                "INSERT INTO snpedia_genotypes (rsid, allele1, allele2, magnitude) "
+                "VALUES ('rs1801133', 'A', 'G', 2.0)"
+            )
+            conn.commit()
     if fail:
         _after(monkeypatch, ClinVarAnnotator, "reference_at", RuntimeError("callback failure"))
     sources = "[sources]\ncadd = true\ngwas = false\n"

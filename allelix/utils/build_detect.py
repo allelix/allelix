@@ -25,6 +25,9 @@ import functools
 import re
 from typing import TYPE_CHECKING, NamedTuple
 
+from allelix.models import DI_ALLELES, NO_CALL_MARKER
+from allelix.utils.allele import trim_allele_pair
+
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
@@ -176,22 +179,112 @@ def known_seed_loci() -> list[tuple[str, int]]:
     return sorted(_SEED_AT_LOCUS)
 
 
+# Authoritative forward-strand REF and ALT alleles for every seed in
+# KNOWN_SNP_POSITIONS (dbSNP b157; identical across GRCh36/GRCh37/GRCh38 for
+# the 10 SNVs and across GRCh37/GRCh38 for rs80357906). Used to verify that an
+# unnamed record at a seed coordinate actually carries the seed's alleles
+# before casting a positional build vote.
+KNOWN_SNP_ALLELES: dict[str, tuple[str, frozenset[str]]] = {
+    "rs1801133": ("G", frozenset({"A", "C", "T"})),
+    "rs1801131": ("T", frozenset({"A", "C", "G"})),
+    "rs1799853": ("C", frozenset({"A", "T"})),
+    "rs1057910": ("A", frozenset({"C", "G"})),
+    "rs4244285": ("G", frozenset({"A", "C", "T"})),
+    "rs4149056": ("T", frozenset({"A", "C"})),
+    "rs1800497": ("G", frozenset({"A", "C", "T"})),
+    "rs80357906": ("T", frozenset({"TG"})),
+    "rs429358": ("T", frozenset({"C"})),
+    "rs7412": ("C", frozenset({"T"})),
+    "rs4680": ("G", frozenset({"A"})),
+}
+
+
+def _candidate_alts(variant: Variant) -> list[str]:
+    """Non-symbolic ALT spellings carried or declared on ``variant``."""
+    if variant.input_alt:
+        return [
+            a.upper()
+            for a in variant.input_alt.split(",")
+            if a and a != "." and a != "*" and not (a.startswith("<") and a.endswith(">"))
+        ]
+    ref_upper = variant.ref.upper() if variant.ref is not None else None
+    out: list[str] = []
+    for allele in (variant.allele1, variant.allele2):
+        if not allele or allele == NO_CALL_MARKER:
+            continue
+        upper = allele.upper()
+        if upper != ref_upper and upper not in out:
+            out.append(upper)
+    return out
+
+
+def _variant_fits_seed_alleles(variant: Variant, seed: str, seed_pos: int) -> bool:
+    """Whether an unnamed record's alleles match ``seed`` at ``seed_pos``."""
+    spec = KNOWN_SNP_ALLELES.get(seed)
+    if spec is None:
+        return True
+    seed_ref, seed_alts = spec
+    if variant.ref is not None:
+        ref_upper = variant.ref.upper()
+        alts = _candidate_alts(variant)
+        if not alts:
+            return variant.position == seed_pos and ref_upper == seed_ref
+        for alt in alts:
+            at, t_ref, t_alt = trim_allele_pair(variant.position, ref_upper, alt)
+            if at == seed_pos and t_ref == seed_ref and t_alt in seed_alts:
+                return True
+        return False
+    allowed = {seed_ref} | seed_alts
+    called = {a.upper() for a in (variant.allele1, variant.allele2) if a and a != NO_CALL_MARKER}
+    if not called:
+        return False
+    if called <= allowed:
+        return True
+    # Consumer arrays encode indel seeds (e.g., rs80357906 under an internal i-ID)
+    # with D/I alleles rather than base sequences.
+    is_indel_seed = len(seed_ref) != 1 or any(len(a) != 1 for a in seed_alts)
+    return is_indel_seed and called <= DI_ALLELES
+
+
+def _positional_seed_hit(variant: Variant) -> tuple[str, str] | None:
+    """Return ``(seed_rsid, build)`` for an unnamed record whose locus & alleles match a seed."""
+    bare = _bare_contig(variant.chromosome)
+    hit = _SEED_AT_LOCUS.get((bare, variant.position))
+    if hit is not None:
+        seed, build = hit
+        if _variant_fits_seed_alleles(variant, seed, variant.position):
+            return seed, build
+    if variant.ref is not None and len(variant.ref) > 1:
+        ref_upper = variant.ref.upper()
+        for alt in _candidate_alts(variant):
+            at, t_ref, t_alt = trim_allele_pair(variant.position, ref_upper, alt)
+            if at == variant.position:
+                continue
+            padded_hit = _SEED_AT_LOCUS.get((bare, at))
+            if padded_hit is None:
+                continue
+            seed, build = padded_hit
+            spec = KNOWN_SNP_ALLELES.get(seed)
+            if spec is None or (t_ref == spec[0] and t_alt in spec[1]):
+                return seed, build
+    return None
+
+
 def known_snp_seed(variant: Variant) -> str | None:
     """The build-detection seed this variant can vote for, or None.
 
     A variant carrying a seed rsID votes through its rsID. An rsID-less
     variant (no ``rs`` ID) at a seed's coordinate on any build votes by
-    position. rsID-less resolution cannot run first because it needs the
+    position only when its alleles fit the seed (including padded VCF
+    spellings). rsID-less resolution cannot run first because it needs the
     build being detected; the seed table already knows every build's
-    coordinate, so no lookup is needed.
+    coordinate and alleles, so no lookup is needed.
     """
     if variant.rsid in KNOWN_SNP_POSITIONS:
         return variant.rsid
     if variant.rsid.startswith("rs"):
         return None
-    # The seed table names chromosomes bare (``1``, ``X``); a chip reader
-    # keeps the file's own spelling (``chr1``), so compare the bare name.
-    hit = _SEED_AT_LOCUS.get((_bare_contig(variant.chromosome), variant.position))
+    hit = _positional_seed_hit(variant)
     return hit[0] if hit is not None else None
 
 
@@ -199,7 +292,7 @@ def detect_build(variants: Iterable[Variant]) -> BuildDetectionResult:
     """Detect the genome build of an iterable of `Variant` records.
 
     Iterates the input, looking for any seed in `KNOWN_SNP_POSITIONS`
-    (by rsID, or by position for rsID-less records; see
+    (by rsID, or by position and alleles for rsID-less records; see
     `known_snp_seed`), and tallies which build's (chromosome, position)
     each match votes for. Returns when every entry in the table has been
     seen OR the input is exhausted. Streaming-friendly — does not
@@ -209,18 +302,29 @@ def detect_build(variants: Iterable[Variant]) -> BuildDetectionResult:
     inspected = 0
     remaining = set(KNOWN_SNP_POSITIONS)
     for variant in variants:
-        seed = known_snp_seed(variant)
+        if variant.rsid in KNOWN_SNP_POSITIONS:
+            seed = variant.rsid
+            positional_build: str | None = None
+        elif variant.rsid.startswith("rs"):
+            continue
+        else:
+            hit = _positional_seed_hit(variant)
+            if hit is None:
+                continue
+            seed, positional_build = hit
         if seed not in remaining:
             continue
-        assert seed is not None
         entry = KNOWN_SNP_POSITIONS[seed]
         remaining.discard(seed)
         inspected += 1
-        chromosome = _bare_contig(variant.chromosome)
-        for build, (chrom, pos) in entry.items():
-            if chromosome == chrom and variant.position == pos:
-                votes[build] += 1
-                break
+        if positional_build is not None:
+            votes[positional_build] += 1
+        else:
+            chromosome = _bare_contig(variant.chromosome)
+            for build, (chrom, pos) in entry.items():
+                if chromosome == chrom and variant.position == pos:
+                    votes[build] += 1
+                    break
         if not remaining:
             break
 

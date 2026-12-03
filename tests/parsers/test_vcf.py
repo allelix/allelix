@@ -896,3 +896,186 @@ class TestValidateSample:
     def test_unknown_sample_raises(self) -> None:
         with pytest.raises(SampleNotFoundError):
             VcfParser(sample="NOPE").validate_sample(_path(MOCK_MULTISAMPLE))
+
+
+def test_stray_single_hash_comment_before_chrom_raises_clear_error(tmp_path: Path) -> None:
+    from allelix.parsers import DamagedFileError
+
+    vcf = tmp_path / "stray_comment.vcf"
+    vcf.write_text(
+        "##fileformat=VCFv4.2\n"
+        "# stray comment after meta\n"
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS\n"
+        "1\t100\trs1\tA\tG\t50\tPASS\t.\tGT\t0/1\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(DamagedFileError, match="stray comment line before #CHROM"):
+        list(VcfParser().parse(vcf))
+
+
+class TestFastPathSlowPathParity:
+    """Differential parity: VcfParser fast paths match the general slow path identically."""
+
+    @staticmethod
+    def _run_parse(
+        vcf: Path,
+        *,
+        keep_filtered: bool,
+        watch_loci: set[tuple[str, int]],
+        ref_targets: set[tuple[str, int]],
+    ) -> dict[str, object]:
+        parser = VcfParser(keep_filtered=keep_filtered)
+        if watch_loci:
+            parser.watch(watch_loci, set())
+        if ref_targets:
+            by_chrom: dict[str, list[int]] = {}
+            for chrom, pos in sorted(ref_targets):
+                by_chrom.setdefault(chrom, []).append(pos)
+            parser.watch_reference_targets(by_chrom)
+        variants = list(parser.parse(vcf))
+        stats = parser.quality_stats
+        assert stats is not None
+        return {
+            "variants": [
+                (
+                    v.rsid,
+                    v.chromosome,
+                    v.position,
+                    v.allele1,
+                    v.allele2,
+                    v.ref,
+                    v.haploid,
+                    v.input_alt,
+                    v.star_half,
+                    v.listed_rsids,
+                )
+                for v in variants
+            ],
+            "genotype_records": stats.genotype_records,
+            "hom_ref_calls": stats.hom_ref_calls,
+            "non_reference_calls": stats.non_reference_calls,
+            "filtered_rows": stats.filtered_rows,
+            "filtered_by_label": dict(stats.filtered_by_label),
+            "low_quality_calls": stats.low_quality_calls,
+            "half_calls": stats.half_calls,
+            "spanning_deletion_calls": stats.spanning_deletion_calls,
+            "no_genotype_rows": stats.no_genotype_rows,
+            "unusable_genotype_calls": stats.unusable_genotype_calls,
+            "is_gvcf": stats.is_gvcf,
+            "reference_calls": {k: dict(v) for k, v in stats.reference_calls.items()},
+            "reference_record_index": dict(stats.reference_record_index),
+            "reference_target_calls": list(parser.reference_target_calls),
+            "reference_target_blocked": set(parser.reference_target_blocked),
+            "locus_states": dict(stats.locus_states),
+            "rsid_states": dict(stats.rsid_states),
+        }
+
+    @pytest.mark.parametrize(
+        "keep_filtered", [False, True], ids=["drop-filtered", "keep-filtered"]
+    )
+    def test_fast_path_matches_slow_path_across_edge_cases(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, keep_filtered: bool
+    ) -> None:
+        """0/0 want_state=False, FT edge strings, FORMAT=GTT:GQ, low GQ, DP=0, spanning *."""
+        from allelix.parsers import vcf as vcf_mod
+
+        vcf = tmp_path / "parity.g.vcf"
+        vcf.write_text(
+            "##fileformat=VCFv4.2\n"
+            '##ALT=<ID=NON_REF,Description="Represents any possible alternative allele">\n'
+            '##INFO=<ID=END,Number=1,Type=Integer,Description="End position">\n'
+            '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n'
+            '##FORMAT=<ID=GTT,Number=1,Type=String,Description="Malformed tag">\n'
+            '##FORMAT=<ID=FT,Number=1,Type=String,Description="Sample filter">\n'
+            '##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="Genotype quality">\n'
+            '##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Read depth">\n'
+            "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS\n"
+            # Explicit 0/0 SNV (both passing and low GQ / DP=0) at watched & unwatched loci
+            "1\t100\trs100\tA\tG\t50\tPASS\t.\tGT:GQ:DP\t0/0:40:20\n"
+            "1\t101\trs101\tC\tT\t50\tPASS\t.\tGT:GQ:DP\t0/0:5:20\n"
+            "1\t102\trs102\tG\tA\t50\tPASS\t.\tGT:GQ:DP\t0/0:40:0\n"
+            # FT values that must NOT be treated as failed filters
+            "1\t200\trs200\tA\tG\t50\tPASS\t.\tGT:FT:GQ:DP\t0/1:PASS;PASS:40:20\n"
+            "1\t201\trs201\tA\tG\t50\tPASS\t.\tGT:FT:GQ:DP\t0/1:PASS;:40:20\n"
+            "1\t202\trs202\tA\tG\t50\tPASS\t.\tGT:FT:GQ:DP\t1/1:;:40:20\n"
+            "1\t203\trs203\tA\tG\t50\tPASS\t.\tGT:FT:GQ:DP\t0/0:PASS;PASS:40:20\n"
+            "1\t204\trs204\tA\tG\t50\tPASS\t.\tGT:FT:GQ:DP\t0/0:PASS;:40:20\n"
+            "1\t205\trs205\tA\tG\t50\tPASS\t.\tGT:FT:GQ:DP\t0/0:;:40:20\n"
+            # FT real filter failure (alone and combined with PASS)
+            "1\t206\trs206\tA\tG\t50\tPASS\t.\tGT:FT:GQ:DP\t0/1:PASS;LowQual:40:20\n"
+            "1\t207\trs207\tA\tG\t50\tPASS\t.\tGT:FT:GQ:DP\t0/0:LowQual:40:20\n"
+            # Low GQ and DP=0 on non-ref biallelic SNVs
+            "1\t300\trs300\tC\tT\t50\tPASS\t.\tGT:GQ:DP\t0/1:10:20\n"
+            "1\t301\trs301\tC\tT\t50\tPASS\t.\tGT:GQ:DP\t1/1:40:0\n"
+            # Malformed FORMAT starting with GT (GTT:GQ) on gVCF block & variant row
+            "1\t400\t.\tA\t<NON_REF>\t.\tPASS\tEND=450\tGTT:GQ\t0/0:30\n"
+            "1\t405\t.\tA\tG\t50\tPASS\t.\tGTT:GQ\t0/1:30\n"
+            "1\t460\t.\tA\t<NON_REF>\t.\tPASS\tEND=470\tGT:GQ\t0/0:30\n"
+            "1\t480\t.\tA\t<NON_REF>\t.\tPASS\tEND=490\tGT:GQ\t0/0:5\n"
+            # Spanning deletions (*)
+            "1\t500\trs500\tA\tG,*\t50\tPASS\t.\tGT:GQ:DP\t1/2:40:20\n"
+            "1\t501\trs501\tA\t*\t50\tPASS\t.\tGT:GQ:DP\t0/1:40:20\n"
+            # REF == "-" (NO_CALL_MARKER) must fall through to slow path as half-call
+            "1\t550\trs550\t-\tA\t50\tPASS\t.\tGT:GQ:DP\t0/1:40:20\n"
+            "1\t551\trs551\t-\tA\t50\tPASS\t.\tGT:GQ:DP\t1/0:40:20\n"
+            "1\t552\trs552\t-\tA\t50\tPASS\t.\tGT:GQ:DP\t0|1:40:20\n"
+            "1\t553\trs553\t-\tA\t50\tPASS\t.\tGT:GQ:DP\t1|0:40:20\n",
+            encoding="utf-8",
+        )
+        watch_loci = {
+            ("1", 100),
+            ("1", 101),
+            ("1", 425),
+            ("1", 465),
+            ("1", 485),
+            ("1", 550),
+        }
+        ref_targets = {("1", 100), ("1", 101), ("1", 102), ("1", 203), ("1", 204), ("1", 205)}
+
+        fast = self._run_parse(
+            vcf, keep_filtered=keep_filtered, watch_loci=watch_loci, ref_targets=ref_targets
+        )
+
+        # Force every record onto the general slow path and compare 1-for-1.
+        monkeypatch.setattr(vcf_mod, "_format_layout", lambda _fmt: None)
+        monkeypatch.setattr(vcf_mod, "_FAST_REF_BLOCK_ALTS", frozenset())
+        slow = self._run_parse(
+            vcf, keep_filtered=keep_filtered, watch_loci=watch_loci, ref_targets=ref_targets
+        )
+
+        assert fast == slow
+        # Spot-check key invariants directly:
+        # 1. Explicit 0/0 with want_state=False still registers reference_target_calls.
+        target_loci = {c.locus for c in fast["reference_target_calls"]}
+        assert {("1", 100), ("1", 203), ("1", 204), ("1", 205)} <= target_loci
+        # Low-GQ / DP=0 0/0 calls must not emit confident reference target calls.
+        assert ("1", 101) not in target_loci
+        assert ("1", 102) not in target_loci
+        # 2. FT in {"PASS;PASS", "PASS;", ";"} were NOT counted as filtered.
+        kept_rsids = {v[0] for v in fast["variants"]}
+        assert {"rs200", "rs201", "rs202"} <= kept_rsids
+        # 3. Malformed FORMAT="GTT:GQ" was not misread as GT (block ignored, variant no_gt).
+        assert ("1", 425) not in fast["locus_states"]
+        assert fast["no_genotype_rows"] == 1
+        # 4. REF == "-" rows fall through and count as half_calls matching the slow path.
+        assert fast["half_calls"] >= 4
+        assert fast["locus_states"][("1", 550)] == (vcf_mod.NO_CALL, "no_call")
+
+    def test_parse_record_hom_ref_returns_state_even_when_want_state_false(self) -> None:
+        """_parse_record on 0/0 SNV returns (REFERENCE, '') or LOW_GQ even if want_state=False."""
+        from allelix.parsers.vcf import (
+            NO_CALL,
+            REASON_LOW_GQ_BLOCK,
+            REFERENCE,
+            VcfQualityStats,
+            _parse_record,
+        )
+
+        stats = VcfQualityStats()
+        row_ok = ["1", "100", "rs1", "A", "G", "50", "PASS", ".", "GT:GQ:DP", "0/0:40:20"]
+        v_ok, s_ok = _parse_record(row_ok, "\t".join(row_ok), 0, stats, want_state=False)
+        assert v_ok is None and s_ok == (REFERENCE, "")
+
+        row_low = ["1", "101", "rs2", "A", "G", "50", "PASS", ".", "GT:GQ:DP", "0/0:5:20"]
+        v_low, s_low = _parse_record(row_low, "\t".join(row_low), 0, stats, want_state=False)
+        assert v_low is None and s_low == (NO_CALL, REASON_LOW_GQ_BLOCK)

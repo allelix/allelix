@@ -178,6 +178,7 @@ class SNPediaAnnotator(Annotator):
         super().__init__(data_dir)
         self._db_path = data_dir / SNPEDIA_DB_FILENAME
         self._conn: sqlite3.Connection | None = None
+        self._known_rsids: frozenset[str] | None = None
         self._clinvar_ref_provider = clinvar_ref_provider
         self._normal_allele_provider = normal_allele_provider
         self._forward_site_provider = forward_site_provider
@@ -200,6 +201,17 @@ class SNPediaAnnotator(Annotator):
         if self._conn is None:
             self._conn = connect_readonly(self._db_path)
         return self._conn
+
+    def _known_source_rsids(self) -> frozenset[str]:
+        """All distinct lowercased rsIDs present in ``snpedia_genotypes``."""
+        if self._known_rsids is None:
+            conn = self._connection()
+            self._known_rsids = frozenset(
+                rsid
+                for (rsid,) in conn.execute("SELECT DISTINCT rsid FROM snpedia_genotypes")
+                if rsid
+            )
+        return self._known_rsids
 
     def setup(self) -> None:
         """Download the pre-built SNPedia cache from HuggingFace.
@@ -364,6 +376,7 @@ class SNPediaAnnotator(Annotator):
         if self._conn is not None:
             self._conn.close()
             self._conn = None
+        self._known_rsids = None
 
     def fetch_remote_signal(self) -> str | None:
         """Code-driven source — no runtime freshness probe (ADR-0030)."""
@@ -498,10 +511,16 @@ class SNPediaAnnotator(Annotator):
         per-variant round-trips.
         """
         variants = list(variants)
+        if not variants:
+            return
+        known_rsids = self._known_source_rsids()
+        relevant = [v for v in variants if not v.is_no_call and v.rsid.lower() in known_rsids]
+        if not relevant:
+            return
         if self._reference_prefetch is not None:
-            self._reference_prefetch(variants)
+            self._reference_prefetch(relevant)
         candidates: list[tuple[Variant, str, str, tuple[str, str]]] = []
-        for variant in variants:
+        for variant in relevant:
             candidate = self._candidate(variant)
             if candidate is not None:
                 candidates.append((variant, *candidate))

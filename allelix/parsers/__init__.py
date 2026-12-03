@@ -26,6 +26,7 @@ from allelix.parsers.myheritage import MyHeritageParser
 from allelix.parsers.rsidlist import RsidGenotypeListParser
 from allelix.parsers.twentythreeandme import TwentyThreeAndMeParser
 from allelix.parsers.vcf import VcfParser
+from allelix.reports import display_filename
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -91,7 +92,8 @@ def detect_parser(file_path: Path) -> GenotypeParser:
                 return parser
     check_gzip_start(file_path)
     raise ParserNotFoundError(
-        f"Allelix doesn't recognise the format of {file_path.name!r}. Use the original "
+        f"Allelix doesn't recognise the format of {display_filename(file_path)!r}. "
+        "Use the original "
         "file exactly as your testing company provided it, not edited or re-saved. If "
         "you're sure of its source, --format <name> reads it anyway, at your own risk: "
         "Allelix can't check a file it doesn't recognise, and the results may be wrong. "

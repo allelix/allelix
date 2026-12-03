@@ -66,6 +66,12 @@ A few characters typed before the `#` of a file's first line (for example
 still has to be the vendor's banner, so this never makes Allelix read a
 file it would not otherwise recognise.
 
+Identical duplicate call rows in array and rsID-list inputs (matching
+rsID, chromosome, position, and genotype) are collapsed to their first
+occurrence during `analyze`, with a warning (`duplicate_calls_collapsed`,
+carrying the collapsed count). Rows at the same rsID with differing
+genotypes or coordinates are preserved.
+
 ## Chromosome names
 
 Allelix reads each chromosome under one name, whatever the file calls it:

@@ -319,17 +319,27 @@ class GnomadAnnotator(Annotator):
                 placeholders = ",".join("?" * len(chunk))
                 rows = conn.execute(
                     f"SELECT chrom, pos, ref, alt, rsid FROM gnomad_frequencies"
-                    f" WHERE chrom = ? AND pos IN ({placeholders})",
+                    f" WHERE chrom = ? AND pos IN ({placeholders})"
+                    f" AND rsid IS NOT NULL AND rsid != ''",
                     (chrom, *chunk),
                 ).fetchall()
                 for c, p, ref, alt, value in rows:
                     if not value:
                         continue
-                    for rsid in rsid_names(value):
-                        result.setdefault((c, p), []).append((ref, alt, rsid))
+                    if ";" not in value:
+                        stripped = value.strip()
+                        if stripped:
+                            result.setdefault((c, p), []).append((ref, alt, stripped))
+                    else:
+                        names = rsid_names(value)
+                        if names:
+                            bucket = result.setdefault((c, p), [])
+                            for rsid in names:
+                                bucket.append((ref, alt, rsid))
         # Deterministic ordering for the carrier-rule pass.
         for rows in result.values():
-            rows.sort()
+            if len(rows) > 1:
+                rows.sort()
         return result
 
     def bulk_lookup_by_alt(self, keys: set[tuple[str, str]]) -> dict[tuple[str, str], float]:

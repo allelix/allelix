@@ -51,6 +51,7 @@ from allelix.parsers._helpers import normalize_chromosome
 from allelix.parsers.base import ArrayInputStats
 from allelix.parsers.split_site import Outcome, rsid_views, source_reads
 from allelix.parsers.vcf import _listed_rsids as vcf_listed_rsids
+from allelix.reports import display_filename
 from allelix.reports._sources import ReportWarning
 from allelix.reports.association_text import STRAND_CHECKED_SOURCES
 from allelix.reports.clinvar_text import (
@@ -775,10 +776,36 @@ def _reference_targets(
         return index
     sites: dict[str, array[int]] = {}
     names: dict[str, str] = {}
-    for _rsid, chrom, pos37, ref37, alt37, pos38, ref38, alt38 in identity.iter_placements(
-        f"rs{number}" for number in index.rsids
-    ):
-        pos, ref, alt = (pos37, ref37, alt37) if build == BUILD_GRCH37 else (pos38, ref38, alt38)
+    rsid_stream = (f"rs{number}" for number in index.rsids)
+    if hasattr(identity, "iter_build_placements"):
+        placement_stream = identity.iter_build_placements(rsid_stream, build)
+    else:
+        placement_stream = (
+            (chrom, pos37, ref37, alt37) if build == BUILD_GRCH37 else (chrom, pos38, ref38, alt38)
+            for _rsid, chrom, pos37, ref37, alt37, pos38, ref38, alt38 in identity.iter_placements(
+                rsid_stream
+            )
+        )
+    bases = _BASES
+    for chrom, pos, ref, alt in placement_stream:
+        if (
+            pos
+            and ref
+            and alt
+            and len(ref) == 1
+            and len(alt) == 1
+            and ref in bases
+            and alt in bases
+            and alt != ref
+        ):
+            name = names.get(chrom)
+            if name is None:
+                name = names[chrom] = normalize_chromosome(chrom)
+            at = sites.get(name)
+            if at is None:
+                at = sites[name] = array("q")
+            at.append(pos)
+            continue
         by_site = _target_pairs(pos, ref, alt)
         if not by_site:
             continue
@@ -2901,9 +2928,9 @@ def run_analysis(
         if decision.source == SOURCE_RSID_PLACEMENT:
             if identity is None or not identity.is_ready():
                 raise NoPositionsError(
-                    f"Cannot use {file_path.name}: the file has no positions, so Allelix "
-                    "places its rsIDs from the rsID identity table, which is not installed. "
-                    "Install it (allelix db update) and run it again."
+                    f"Cannot use {display_filename(file_path)}: the file has no positions, so "
+                    "Allelix places its rsIDs from the rsID identity table, which is not "
+                    "installed. Install it (allelix db update) and run it again."
                 )
             placement = PlacementStats(build=decision.build)
         is_array = not isinstance(parser, VcfParser)
@@ -3324,6 +3351,23 @@ def run_analysis(
             if placement is not None:
                 assert identity is not None
                 records = place_stream(records, identity, decision.build, placement)
+            dedup_non_vcf = not isinstance(parser, VcfParser)
+            # Compact per-chromosome bit-packed set for rs<digits> + single-char
+            # alleles keeps peak RSS low even on multi-million-row array files
+            # while remaining exact (including haploid vs. diploid ploidy so
+            # ADR-0062 contradictory_calls are never suppressed).
+            seen_packed: dict[str, set[int]] = {}
+            seen_fallback: set[tuple[str, str, int, str, str, bool]] = set()
+            allele_codes = {
+                "A": 0,
+                "C": 1,
+                "G": 2,
+                "T": 3,
+                "D": 4,
+                "I": 5,
+                NO_CALL_MARKER: 6,
+            }
+            duplicate_rows_collapsed = 0
             for variant in records:
                 total += 1
                 if is_array and not {variant.allele1, variant.allele2}.isdisjoint(DI_ALLELES):
@@ -3331,7 +3375,52 @@ def run_analysis(
                 if decision.skip_mt and variant.chromosome == "MT":
                     mt_skipped += 1
                     continue
+                if dedup_non_vcf:
+                    rsid = variant.rsid
+                    pos = variant.position
+                    a1_code = allele_codes.get(variant.allele1)
+                    a2_code = allele_codes.get(variant.allele2)
+                    if (
+                        a1_code is not None
+                        and a2_code is not None
+                        and 0 <= pos < (1 << 32)
+                        and rsid.startswith("rs")
+                        and len(rsid) > 2
+                        and (len(rsid) == 3 or rsid[2] != "0")
+                        and rsid[2:].isascii()
+                        and rsid[2:].isdigit()
+                    ):
+                        packed = (
+                            (int(rsid[2:]) << 39)
+                            | (pos << 7)
+                            | (a1_code << 4)
+                            | (a2_code << 1)
+                            | int(variant.haploid)
+                        )
+                        chrom_seen = seen_packed.get(variant.chromosome)
+                        if chrom_seen is None:
+                            seen_packed[variant.chromosome] = {packed}
+                        elif packed in chrom_seen:
+                            duplicate_rows_collapsed += 1
+                            continue
+                        else:
+                            chrom_seen.add(packed)
+                    else:
+                        fallback_key = (
+                            rsid,
+                            variant.chromosome,
+                            pos,
+                            variant.allele1,
+                            variant.allele2,
+                            variant.haploid,
+                        )
+                        if fallback_key in seen_fallback:
+                            duplicate_rows_collapsed += 1
+                            continue
+                        seen_fallback.add(fallback_key)
                 _accept(_taken(variant, effective_build, late_seeds, track_seeds=track_seeds))
+            seen_packed.clear()
+            seen_fallback.clear()
         rc_keys: set[tuple[str, Locus]] = set()
         rc_split: set[tuple[Locus, str]] = set()
         for call in reference_carried_calls(
@@ -3424,7 +3513,7 @@ def run_analysis(
                     no_call_panel.discard(rsid)
         late = detect_build(late_seeds) if track_seeds else None
         if late is not None:
-            check_late_seeds(decision, late, file_path.name)
+            check_late_seeds(decision, late, display_filename(file_path))
 
         # ADR-0040: one enrichment step for every build. Each annotation gets a
         # GRCh38 ``(chrom, pos, ref, alt)`` key from its own locus (GRCh38
@@ -3578,6 +3667,15 @@ def run_analysis(
                 csq_rejected=vcf_csq_rejected,
             )
 
+        if duplicate_rows_collapsed:
+            warnings.append(
+                ReportWarning(
+                    "duplicate_calls_collapsed",
+                    f"{duplicate_rows_collapsed:,} identical duplicate row(s) were collapsed "
+                    "to their first occurrence.",
+                    duplicate_rows_collapsed,
+                )
+            )
         clinvar_counts = clinvar_resolver.run_counts() if clinvar_resolver is not None else {}
         placed_elsewhere = _placed_elsewhere_warning(
             clinvar_counts.get("placed_elsewhere_calls", 0)
@@ -3764,7 +3862,7 @@ def reject_unusable_input(parser: GenotypeParser, file_path: Path, records: int)
         raise UnusableInputError(structural_only_message(stats))
     if stats is not None and (stats.filtered_rows or stats.low_quality_calls):
         return  # records exist but the quality gate dropped them; not an empty file
-    raise UnusableInputError(f"{file_path.name} contains no genotype records.")
+    raise UnusableInputError(f"{display_filename(file_path)} contains no genotype records.")
 
 
 def decide_file_build(
@@ -3799,11 +3897,11 @@ def decide_file_build(
     if not getattr(parser, "has_positions", True):
         if not place_rows:
             raise NoPositionsError(
-                f"Cannot use {file_path.name} here: the file has no positions (an rsID "
-                "and genotype list). Only analyze, methylation and pharmacogenomics read "
-                "it, placing its rsIDs on GRCh38 from the rsID identity table."
+                f"Cannot use {display_filename(file_path)} here: the file has no positions "
+                "(an rsID and genotype list). Only analyze, methylation and pharmacogenomics "
+                "read it, placing its rsIDs on GRCh38 from the rsID identity table."
             )
-        return decide_placement_build(file_name=file_path.name, override=override)
+        return decide_placement_build(file_name=display_filename(file_path), override=override)
     kind = KIND_VCF if parser.name == "vcf" else KIND_ARRAY
     if hasattr(parser, "drop_ucsc_mito"):
         parser.drop_ucsc_mito = False  # set again below, after any pre-scan
@@ -3841,7 +3939,7 @@ def decide_file_build(
             checked = True
     try:
         decision = decide_build(
-            file_name=file_path.name,
+            file_name=display_filename(file_path),
             kind=kind,
             override=override,
             file_label=file_label,

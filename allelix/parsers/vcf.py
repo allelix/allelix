@@ -78,6 +78,7 @@ from allelix.parsers.split_site import (
     frame,
     group_records,
 )
+from allelix.reports import display_filename
 from allelix.utils import source_id
 from allelix.utils.allele import trim_allele_pair
 from allelix.utils.build_detect import is_ucsc_mito_name
@@ -975,13 +976,109 @@ class VcfParser(GenotypeParser):
                 # only this parse's sites
                 self.decided_sites.clear()
             self._sample_idx = sample_idx
+            has_panel = bool(self._panel_rsids)
+            has_extract = bool(extract_rsids or extract_loci)
+            position_first = combine and self._POSITION_FIRST
+            source_field = source_id.FIELD
+            unfiltered = _UNFILTERED
+            ref_gt_prefixes = _REFERENCE_GT_PREFIXES
+            fast_block_alts = _FAST_REF_BLOCK_ALTS
             for line in handle:
-                stripped = line.rstrip("\n").rstrip("\r")
-                if not is_data_line(stripped):
+                stripped = line.rstrip("\r\n")
+                if not stripped or stripped[0] == "#":
                     continue
                 index += 1
                 cols = stripped.split("\t")
-                if len(cols) >= 8 and source_id.FIELD in cols[7]:
+                n_cols = len(cols)
+                if n_cols >= 10:
+                    alt0 = cols[4]
+                    # Fast path for plain gVCF reference blocks (most rows of a
+                    # whole-genome gVCF): single END=<n>, PASS/., hom-ref GT, no
+                    # FT, no written rsID, no panel/extract filter, new locus.
+                    if (
+                        alt0 in fast_block_alts
+                        and 0 <= sample_idx < n_cols - 9
+                        and cols[2] == "."
+                        and cols[6] in unfiltered
+                        and not has_panel
+                        and not has_extract
+                    ):
+                        info0 = cols[7]
+                        if (
+                            info0.startswith("END=")
+                            and ";" not in info0
+                            and cols[8].startswith("GT:")
+                            and ":GT" not in cols[8]
+                            and "FT" not in cols[8]
+                            and cols[9 + sample_idx].startswith(ref_gt_prefixes)
+                        ):
+                            pos_str = cols[1]
+                            end_str = info0[4:]
+                            if (
+                                1 <= len(pos_str) <= 18
+                                and pos_str.isascii()
+                                and pos_str.isdigit()
+                                and 1 <= len(end_str) <= 18
+                                and end_str.isascii()
+                                and end_str.isdigit()
+                            ):
+                                pos = int(pos_str)
+                                end = int(end_str)
+                                row_key = (cols[0], pos_str)
+                                if pos >= 1 and end >= pos and row_key != locus_key:
+                                    if self._locus_rows:
+                                        waiting = self._locus_waiting
+                                        self._locus_rows = {
+                                            k: v
+                                            for k, v in self._locus_rows.items()
+                                            if v is at_rows or k in waiting
+                                        }
+                                    locus_key = row_key
+                                    first_row = (index, cols[3], alt0, ".")
+                                    at_rows = None
+                                    self._locus_first = index
+                                    if not stats.is_gvcf:
+                                        stats.is_gvcf = True
+                                    stats.genotype_records += 1
+                                    stats.hom_ref_calls += 1
+                                    if watcher is not None:
+                                        if (
+                                            watcher._sorted
+                                            and cols[0] == watcher._raw_chrom
+                                            and (
+                                                not watcher._positions
+                                                or (
+                                                    pos > watcher._last_start
+                                                    and not watcher._held
+                                                    and (
+                                                        watcher._idx >= len(watcher._positions)
+                                                        or end < watcher._positions[watcher._idx]
+                                                    )
+                                                )
+                                            )
+                                        ):
+                                            if watcher._positions:
+                                                watcher._last_start = pos
+                                        else:
+                                            covering = watcher.feed(cols, index)
+                                            if covering:
+                                                record(covering)
+                                    if site:
+                                        yield from self._split_site_calls(site, sample_idx)
+                                        site = []
+                                    if held is not None:
+                                        held_variant, held_index, held_cols = held
+                                        held = None
+                                        if held_variant is not None:
+                                            yield from self._release(
+                                                held_variant,
+                                                held_index,
+                                                held_cols,
+                                                drop_mito,
+                                                keep_mito,
+                                            )
+                                    continue
+                if n_cols >= 8 and source_field in cols[7]:
                     # A record an earlier pass rewrote: every reader takes its
                     # input IDs from ALLELIX_SOURCE_ID, never the display ID.
                     present, source = source_id.read(cols[7], header.source_id_v1 is True)
@@ -991,13 +1088,15 @@ class VcfParser(GenotypeParser):
                     elif present:
                         stats.source_id_unreadable.add(index)
                         stats.source_id_foreign |= header.source_id_v1 is not True
-                if len(cols) >= 8:
+                parsed_pos: int | None = None
+                if n_cols >= 8:
                     # every record at this position, for the calls given here
                     # (``parse``); the previous position's are kept while its
                     # site's calls are still to be given, as are those of a
                     # position whose calls wait for it to end. A position with
                     # one record, nearly every one, keeps no list.
-                    row_key = (cols[0], cols[1])
+                    pos_s = cols[1]
+                    row_key = (cols[0], pos_s)
                     row = (index, cols[3], cols[4], cols[2])
                     if row_key == locus_key:
                         if at_rows is None:
@@ -1016,42 +1115,60 @@ class VcfParser(GenotypeParser):
                             }
                         locus_key, first_row, at_rows = row_key, row, None
                         self._locus_first = index
-                if len(cols) >= 8 and (
-                    _position_out_of_range(cols[1]) or _malformed_block_bound(cols)
+                    if (
+                        1 <= len(pos_s) <= 18
+                        and pos_s.isascii()
+                        and pos_s.isdigit()
+                        and pos_s[0] != "0"
+                    ):
+                        parsed_pos = int(pos_s)
+                        bad_pos = False
+                    else:
+                        bad_pos = _position_out_of_range(pos_s)
+                    alt_col = cols[4]
+                    bad_block = (alt_col == "." or "<" in alt_col) and _malformed_block_bound(cols)
+                    if bad_pos or bad_block:
+                        # A position no base or cache can have (below 1, above
+                        # 2^63 - 1): a malformed row, skipped before any use of
+                        # it, as a position that is not a number is (2.7.1). It
+                        # still ends a pending split site, as any other record
+                        # does: only its own call is dropped.
+                        # A reference block whose POS or END ``int`` refuses (2.8) is
+                        # refused here too, before any state is taken from it.
+                        logger.warning("Invalid VCF position %r (malformed row)", pos_s[:40])
+                        stats.malformed_rows += 1
+                        # A record held by the position-first pass is a site of
+                        # its own here: the malformed row ends it, as any other
+                        # record does, before a pending site's calls are given.
+                        if held is not None:
+                            if held[0] is not None:
+                                yield from self._release(*held, drop_mito, keep_mito)
+                            held = None
+                        if site:
+                            yield from self._split_site_calls(site, sample_idx)
+                            site = []
+                        continue
+                if (
+                    not stats.is_gvcf
+                    and n_cols >= 8
+                    and (cols[4] == "." or "<" in cols[4])
+                    and _is_reference_block(cols, sample_idx)
                 ):
-                    # A position no base or cache can have (below 1, above
-                    # 2^63 - 1): a malformed row, skipped before any use of
-                    # it, as a position that is not a number is (2.7.1). It
-                    # still ends a pending split site, as any other record
-                    # does: only its own call is dropped.
-                    # A reference block whose POS or END ``int`` refuses (2.8) is
-                    # refused here too, before any state is taken from it.
-                    logger.warning("Invalid VCF position %r (malformed row)", cols[1][:40])
-                    stats.malformed_rows += 1
-                    # A record held by the position-first pass is a site of
-                    # its own here: the malformed row ends it, as any other
-                    # record does, before a pending site's calls are given.
-                    if held is not None:
-                        yield from self._release(*held, drop_mito, keep_mito)
-                        held = None
-                    if site:
-                        yield from self._split_site_calls(site, sample_idx)
-                        site = []
-                    continue
-                if not stats.is_gvcf and _is_reference_block(cols, sample_idx):
                     stats.is_gvcf = True
                 rsid = ""
                 panel_ids = empty_panel_ids
-                if self._panel_rsids and len(cols) >= 8:
-                    try:
-                        record_pos = int(cols[1])
-                    except ValueError:
-                        pass
-                    else:
+                if has_panel and n_cols >= 8:
+                    record_pos = parsed_pos
+                    if record_pos is None:
+                        try:
+                            record_pos = int(cols[1])
+                        except ValueError:
+                            record_pos = None
+                    if record_pos is not None:
                         panel_ids = frozenset(
                             attributed_rsids(
                                 self._panel_rsids,
-                                normalize_chromosome(cols[0]),
+                                _chrom_meta(cols[0])[0],
                                 record_pos,
                                 cols[3],
                                 _canonical_rsid(cols[2]),
@@ -1059,18 +1176,17 @@ class VcfParser(GenotypeParser):
                                 self._panel_loci,
                             )
                         )
-                if watch_rsids and len(cols) > 2 and cols[2] != ".":
+                if watch_rsids and n_cols > 2 and cols[2] != ".":
                     rsid = _canonical_rsid(cols[2])
                     rsid = rsid if rsid in watch_rsids else ""
-                extract_hit = bool(extract_rsids or extract_loci) and _extract_hit(
-                    cols, extract_rsids, extract_loci
-                )
+                extract_hit = has_extract and _extract_hit(cols, extract_rsids, extract_loci)
                 variant, state = _parse_record(
                     cols,
                     stripped,
                     sample_idx,
                     stats,
                     want_state=bool(rsid or panel_ids or extract_hit),
+                    parsed_pos=parsed_pos,
                 )
                 if (
                     extract_hit
@@ -1097,19 +1213,44 @@ class VcfParser(GenotypeParser):
                     merged = strongest_state(stats.rsid_states.get(rsid), state)
                     stats.rsid_states[rsid] = merged or state
                 if watcher is not None:
-                    covering = watcher.feed(cols, index)
-                    if covering:
-                        record(covering)
+                    if (
+                        n_cols >= 8
+                        and parsed_pos is not None
+                        and watcher._sorted
+                        and cols[0] == watcher._raw_chrom
+                        and (
+                            not watcher._positions
+                            or (
+                                parsed_pos > watcher._last_start
+                                and not watcher._held
+                                and "<" not in cols[4]
+                                and cols[4] != "."
+                                and (
+                                    watcher._idx >= len(watcher._positions)
+                                    or (
+                                        parsed_pos + (len(cols[3]) - 1 if cols[3] else 0)
+                                        < watcher._positions[watcher._idx]
+                                    )
+                                )
+                            )
+                        )
+                    ):
+                        if watcher._positions:
+                            watcher._last_start = parsed_pos
+                    else:
+                        covering = watcher.feed(cols, index)
+                        if covering:
+                            record(covering)
                 if (
                     note_records
-                    and 0 <= sample_idx < len(cols) - 9
+                    and 0 <= sample_idx < n_cols - 9
                     and not (
                         # A reference block (``_is_reference_block``) the
                         # parse passed over, read from the raw columns:
                         # nothing to note, and most gVCF records are one.
                         variant is None
                         and state is None
-                        and cols[9 + sample_idx].startswith(_REFERENCE_GT_PREFIXES)
+                        and cols[9 + sample_idx].startswith(ref_gt_prefixes)
                         and cols[8].startswith("GT")
                         and _reference_block_alts(cols[4])
                         and _block_passed_over(cols)
@@ -1117,7 +1258,7 @@ class VcfParser(GenotypeParser):
                 ):
                     chrom = chrom_names.get(cols[0])
                     if chrom is None:
-                        chrom = chrom_names[cols[0]] = normalize_chromosome(cols[0])
+                        chrom = chrom_names[cols[0]] = _chrom_meta(cols[0])[0]
                     self._note_record(
                         cols,
                         chrom,
@@ -1128,14 +1269,14 @@ class VcfParser(GenotypeParser):
                         variant,
                         state,
                     )
-                if combine and self._POSITION_FIRST:
+                if position_first:
                     # Position first (2.7.1): a record is held until the next
                     # one is read; only a run of records at one CHROM and POS
                     # goes through the component checks, so a one-record site,
                     # nearly every site, costs one comparison. Records at the
                     # held one's position decide it as the per-record pass
                     # below does; any other record releases it unchanged.
-                    key = (cols[0], cols[1]) if len(cols) >= 8 else None
+                    key = (cols[0], cols[1]) if n_cols >= 8 else None
                     if site and key != site_key:
                         yield from self._split_site_calls(site, sample_idx)
                         site = []
@@ -1148,11 +1289,11 @@ class VcfParser(GenotypeParser):
                                     held_variant.record_index = held_index
                                 site.append((held_variant, held_index, held_cols))
                                 site_key = key
-                            else:
+                            elif held_variant is not None:
                                 yield from self._release(
                                     held_variant, held_index, held_cols, drop_mito, keep_mito
                                 )
-                        else:
+                        elif held_variant is not None:
                             yield from self._release(
                                 held_variant, held_index, held_cols, drop_mito, keep_mito
                             )
@@ -1254,7 +1395,11 @@ class VcfParser(GenotypeParser):
             self.ucsc_mito_dropped += 1
             return
         variant.record_index = index
-        if self.combine_split_sites and _merged_in_bases(cols, self._sample_idx):
+        if (
+            self.combine_split_sites
+            and "," in cols[4]
+            and _merged_in_bases(cols, self._sample_idx)
+        ):
             decide_split_site([(variant, index, cols)], self._sample_idx, self.split_sites)
         yield variant
 
@@ -1602,13 +1747,13 @@ class VcfParser(GenotypeParser):
                 return header.samples.index(self._sample)
             except ValueError as exc:
                 msg = (
-                    f"Sample {self._sample!r} not found in {file_path.name}. "
+                    f"Sample {self._sample!r} not found in {display_filename(file_path)}. "
                     f"Available samples: {format_sample_list(header.samples)}"
                 )
                 raise SampleNotFoundError(msg) from exc
         if len(header.samples) > 1:
             msg = (
-                f"Multi-sample VCF {file_path.name}: pass --sample <ID> to "
+                f"Multi-sample VCF {display_filename(file_path)}: pass --sample <ID> to "
                 f"select. Available samples: {format_sample_list(header.samples)}"
             )
             raise MultiSampleError(msg)
@@ -1684,15 +1829,19 @@ def _read_header(handle: TextIO) -> _VcfHeader:
             if len(cols) > 9:
                 header.samples = cols[9:]
             return header
-        # single-``#`` comment lines before any ``##`` metadata
-        # are treated as preamble (banner / post-processor annotation)
-        # up to the scan cap. Once we've seen at least one ``##`` line
-        # the header block is "real" and a stray non-``##`` line is
-        # treated as data per the original behavior.
+        # Single-``#`` comment lines before any ``##`` metadata are treated as
+        # preamble (banner / post-processor annotation) up to the scan cap. Once
+        # at least one ``##`` line has been seen, the header block has started
+        # and a stray single-``#`` line before ``#CHROM`` raises DamagedFileError.
         if not saw_meta and stripped.startswith("#"):
             preamble_scanned += 1
             if preamble_scanned < _PREAMBLE_SCAN_LINES:
                 continue
+        if saw_meta and stripped.startswith("#"):
+            raise DamagedFileError(
+                f"Malformed VCF header: stray comment line before #CHROM ({stripped[:80]!r}). "
+                "VCF metadata lines must start with '##'."
+            )
         # Reaching a data line before #CHROM means no column header.
         # Return what we have; samples is empty.
         return header
@@ -2256,6 +2405,76 @@ def _changed_positions(pos: int, ref: str, alt_field: str, alleles: list[str]) -
     return out
 
 
+_FAST_SINGLE_BASES = frozenset("ACGTacgt")
+_FAST_REF_BLOCK_ALTS = frozenset({"<NON_REF>", "<*>", "."})
+_FAST_BIALLELIC_NONREF_GTS = frozenset({"0/1", "1/0", "0|1", "1|0", "1/1", "1|1", "1"})
+_FAST_HOM_REF_GTS = frozenset({"0/0", "0|0", "0"})
+
+# FORMAT string -> (gt_idx, ft_idx, gq_idx, dp_idx), each -1 when absent;
+# None if any of those four keys repeats in the FORMAT string.
+_FORMAT_LAYOUT: dict[str, tuple[int, int, int, int] | None] = {}
+_FORMAT_LAYOUT_MAX = 1024
+
+# Raw chromosome string -> (normalized_chrom, is_par, numeric_code).
+_CHROM_META: dict[str, tuple[str, bool, str | None]] = {}
+_CHROM_META_MAX = 4096
+
+
+def _format_layout(fmt: str) -> tuple[int, int, int, int] | None:
+    """Column indices of GT, FT, GQ, DP within ``fmt``, or None on duplicate keys."""
+    if fmt in _FORMAT_LAYOUT:
+        return _FORMAT_LAYOUT[fmt]
+    gt_i = ft_i = gq_i = dp_i = -1
+    dup = False
+    for i, key in enumerate(fmt.split(":")):
+        if key == "GT":
+            if gt_i >= 0:
+                dup = True
+            gt_i = i
+        elif key == "FT":
+            if ft_i >= 0:
+                dup = True
+            ft_i = i
+        elif key == "GQ":
+            if gq_i >= 0:
+                dup = True
+            gq_i = i
+        elif key == "DP":
+            if dp_i >= 0:
+                dup = True
+            dp_i = i
+    layout: tuple[int, int, int, int] | None = None if dup else (gt_i, ft_i, gq_i, dp_i)
+    if len(_FORMAT_LAYOUT) < _FORMAT_LAYOUT_MAX:
+        _FORMAT_LAYOUT[fmt] = layout
+    return layout
+
+
+def _parse_int_raw(raw: str) -> int | None:
+    """Parse an integer FORMAT value without constructing a dict or raising on ``.``."""
+    if not raw or raw == ".":
+        return None
+    if raw.isascii() and raw.isdigit():
+        try:
+            return int(raw)
+        except ValueError:
+            return None
+    try:
+        value = float(raw)
+    except ValueError:
+        return None
+    return int(value) if math.isfinite(value) else None
+
+
+def _chrom_meta(chrom: str) -> tuple[str, bool, str | None]:
+    """Cached ``(normalize_chromosome, is_par_code, numeric_chromosome_code)``."""
+    meta = _CHROM_META.get(chrom)
+    if meta is None:
+        meta = (normalize_chromosome(chrom), is_par_code(chrom), numeric_chromosome_code(chrom))
+        if len(_CHROM_META) < _CHROM_META_MAX:
+            _CHROM_META[chrom] = meta
+    return meta
+
+
 def _parse_record(
     cols: list[str],
     line: str,
@@ -2263,6 +2482,7 @@ def _parse_record(
     stats: VcfQualityStats,
     *,
     want_state: bool = False,
+    parsed_pos: int | None = None,
 ) -> tuple[Variant | None, LocusState | None]:
     """Parse one data row: the ``Variant`` it yields and what it says about its span.
 
@@ -2283,7 +2503,8 @@ def _parse_record(
     when ``want_state`` (they cover a watched position): a gVCF has
     millions of them.
     """
-    if len(cols) < 8:
+    n_cols = len(cols)
+    if n_cols < 8:
         logger.warning("Malformed VCF line (fewer than 8 columns): %s", line[:80])
         stats.malformed_rows += 1
         return None, None
@@ -2292,16 +2513,149 @@ def _parse_record(
     rsid = cols[2]
     ref = cols[3]
     alt = cols[4]
-    filt = cols[6].strip()
+    filt = cols[6]
+    if filt not in _UNFILTERED:
+        filt = filt.strip()
 
-    kind = _structural_kind(alt)
+    # Fast path for the overwhelming majority of real VCF calls: single-base
+    # biallelic SNV with a standard FORMAT layout and common diploid/haploid GT.
+    if (
+        alt in _FAST_SINGLE_BASES
+        and alt != ref
+        and ref != NO_CALL_MARKER
+        and sample_idx >= 0
+        and sample_idx + 9 < n_cols
+    ):
+        layout = _format_layout(cols[8])
+        if layout is not None:
+            gt_i, ft_i, gq_i, dp_i = layout
+            svals = cols[9 + sample_idx].split(":")
+            n_svals = len(svals)
+            gt_field = svals[gt_i] if 0 <= gt_i < n_svals else None
+            if gt_field in _FAST_BIALLELIC_NONREF_GTS:
+                stats.genotype_records += 1
+                stats.non_reference_calls += 1
+                ft_raw = svals[ft_i] if 0 <= ft_i < n_svals else "."
+                ft_stripped = ft_raw if ft_raw in _UNFILTERED else ft_raw.strip()
+                sample_labels = (
+                    []
+                    if ft_stripped in _UNFILTERED
+                    else list(
+                        dict.fromkeys(
+                            label for label in ft_stripped.split(";") if label and label != "PASS"
+                        )
+                    )
+                )
+                if filt not in _UNFILTERED or sample_labels:
+                    site_labels = (
+                        [label for label in filt.split(";") if label]
+                        if filt not in _UNFILTERED
+                        else []
+                    )
+                    stats.filtered_rows += 1
+                    stats.filtered_by_label.update(site_labels)
+                    stats.filtered_by_label.update(
+                        code for code in sample_labels if code not in site_labels
+                    )
+                    if not stats.kept_filtered:
+                        return None, (NO_CALL, REASON_FILTERED)
+                if parsed_pos is not None:
+                    position = parsed_pos
+                else:
+                    try:
+                        position = int(pos_str)
+                    except ValueError:
+                        logger.warning("Invalid VCF position %r", pos_str)
+                        stats.malformed_rows += 1
+                        return None, None
+                gq = _parse_int_raw(svals[gq_i]) if 0 <= gq_i < n_svals else None
+                dp = _parse_int_raw(svals[dp_i]) if 0 <= dp_i < n_svals else None
+                low = (gq is not None and gq < stats.min_gq) or dp == 0
+                if low:
+                    stats.low_quality_calls += 1
+                    fa1 = fa2 = NO_CALL_MARKER
+                    fstate: LocusState = (NO_CALL, REASON_LOW_GQ_CALL)
+                    haploid = False
+                else:
+                    fstate = (CALLED, "")
+                    if gt_field in ("0/1", "0|1"):
+                        fa1, fa2, haploid = ref, alt, False
+                    elif gt_field in ("1/0", "1|0"):
+                        fa1, fa2, haploid = alt, ref, False
+                    elif gt_field in ("1/1", "1|1"):
+                        fa1, fa2, haploid = alt, alt, False
+                    else:
+                        fa1, fa2, haploid = alt, alt, True
+                norm_chrom, par_flag, num_code = _chrom_meta(chrom)
+                if rsid == "." or not rsid:
+                    canon_rsid = ""
+                    listed: tuple[str, ...] = ()
+                else:
+                    canon_rsid = _canonical_rsid(rsid)
+                    listed = _listed_rsids(rsid, alt)
+                variant = Variant(
+                    rsid=canon_rsid,
+                    chromosome=norm_chrom,
+                    position=position,
+                    allele1=fa1,
+                    allele2=fa2,
+                    ref=ref,
+                    ref_from_input=True,
+                    haploid=haploid,
+                    par=par_flag,
+                    chromosome_as_read=num_code,
+                    input_alt=alt,
+                )
+                variant.star_half = False
+                variant.listed_rsids = listed
+                return variant, fstate
+            if gt_field in _FAST_HOM_REF_GTS:
+                stats.genotype_records += 1
+                stats.hom_ref_calls += 1
+                ft_raw = svals[ft_i] if 0 <= ft_i < n_svals else "."
+                ft_stripped = ft_raw if ft_raw in _UNFILTERED else ft_raw.strip()
+                sample_labels = (
+                    []
+                    if ft_stripped in _UNFILTERED
+                    else list(
+                        dict.fromkeys(
+                            label for label in ft_stripped.split(";") if label and label != "PASS"
+                        )
+                    )
+                )
+                if filt not in _UNFILTERED or sample_labels:
+                    site_labels = (
+                        [label for label in filt.split(";") if label]
+                        if filt not in _UNFILTERED
+                        else []
+                    )
+                    stats.filtered_rows += 1
+                    stats.filtered_by_label.update(site_labels)
+                    stats.filtered_by_label.update(
+                        code for code in sample_labels if code not in site_labels
+                    )
+                    if not stats.kept_filtered:
+                        return None, (NO_CALL, REASON_FILTERED)
+                if parsed_pos is None:
+                    try:
+                        int(pos_str)
+                    except ValueError:
+                        logger.warning("Invalid VCF position %r", pos_str)
+                        stats.malformed_rows += 1
+                        return None, None
+                gq = _parse_int_raw(svals[gq_i]) if 0 <= gq_i < n_svals else None
+                dp = _parse_int_raw(svals[dp_i]) if 0 <= dp_i < n_svals else None
+                low = (gq is not None and gq < stats.min_gq) or dp == 0
+                return None, ((NO_CALL, REASON_LOW_GQ_BLOCK) if low else (REFERENCE, ""))
+
+    kind = None if alt in _FAST_SINGLE_BASES else _structural_kind(alt)
     if kind is not None:
         stats.symbolic_rows += 1
         stats.symbolic_kinds[kind] += 1
 
     fields = _sample_fields(cols, sample_idx)
     gt = _gt_indices(fields)
-    alts = [] if alt in (".", "") else alt.split(",")
+    alts = [] if alt in (".", "") else ([alt] if alt in _FAST_SINGLE_BASES else alt.split(","))
     shape = _gt_shape(fields["GT"], gt, len(alts)) if gt is not None else None
     if gt is not None and (
         shape.valid
@@ -2327,12 +2681,15 @@ def _parse_record(
         if not stats.kept_filtered:
             return None, (NO_CALL, REASON_FILTERED)
 
-    try:
-        position = int(pos_str)
-    except ValueError:
-        logger.warning("Invalid VCF position %r", pos_str)
-        stats.malformed_rows += 1
-        return None, None
+    if parsed_pos is not None:
+        position = parsed_pos
+    else:
+        try:
+            position = int(pos_str)
+        except ValueError:
+            logger.warning("Invalid VCF position %r", pos_str)
+            stats.malformed_rows += 1
+            return None, None
 
     if not want_state and _cannot_yield_call(alt) and not _reference_half_call(alt, gt, cols):
         # Reference block, reference-only row or SV: no Variant, and no
@@ -2429,9 +2786,10 @@ def _parse_record(
     # copy. ``_resolve_genotype`` doubles it for matching (ADR-0050).
     gt_field = fields.get("GT", "")
     haploid = "/" not in gt_field and "|" not in gt_field and NO_CALL_MARKER not in (a1, a2)
+    norm_chrom, par_flag, num_code = _chrom_meta(chrom)
     variant = Variant(
-        rsid=_canonical_rsid(rsid),
-        chromosome=normalize_chromosome(chrom),
+        rsid="" if rsid == "." or not rsid else _canonical_rsid(rsid),
+        chromosome=norm_chrom,
         position=position,
         allele1=a1,
         allele2=a2,
@@ -2439,12 +2797,12 @@ def _parse_record(
         ref=ref,
         ref_from_input=True,
         haploid=haploid,
-        par=is_par_code(chrom),
-        chromosome_as_read=numeric_chromosome_code(chrom),
+        par=par_flag,
+        chromosome_as_read=num_code,
         input_alt=alt,
     )
     variant.star_half = star_half
-    variant.listed_rsids = _listed_rsids(rsid, alt)
+    variant.listed_rsids = () if rsid == "." or not rsid else _listed_rsids(rsid, alt)
     return variant, state
 
 

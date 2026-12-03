@@ -715,6 +715,46 @@ class RsidIdentityAnnotator(Annotator):
         if chunk:
             yield from self._placement_rows(conn, chunk)
 
+    def iter_build_placements(
+        self, rsids: Iterable[str], build: str
+    ) -> Iterator[tuple[str, int, str, str]]:
+        """Single-build stream of ``(chrom, pos, ref, alt)`` for ``rsids``.
+
+        Selects only the requested build's columns and skips ``snv_form`` on
+        already single-base rows, avoiding double-build reads when building
+        reference-target site indexes.
+        """
+        if not self.is_ready():
+            return
+        pos_col, ref_col, alt_col = _COLUMNS[build]
+        conn = self._connection()
+        chunk_size = 900  # 1 parameter per rsID; stays under SQLite's 999 limit
+        sql_full = (
+            f"SELECT chrom, {pos_col}, {ref_col}, {alt_col} "
+            f"FROM rsid_identity WHERE rsid IN ({','.join('?' * chunk_size)})"
+        )
+        chunk: list[str] = []
+        for rsid in rsids:
+            chunk.append(rsid)
+            if len(chunk) == chunk_size:
+                for chrom, pos, ref, alt in conn.execute(sql_full, chunk):
+                    if len(ref) == 1 and len(alt) == 1:
+                        yield (chrom, pos, ref, alt)
+                    else:
+                        yield (chrom, *snv_form(pos, ref, alt))
+                chunk = []
+        if chunk:
+            marks = ",".join("?" * len(chunk))
+            for chrom, pos, ref, alt in conn.execute(
+                f"SELECT chrom, {pos_col}, {ref_col}, {alt_col} "
+                f"FROM rsid_identity WHERE rsid IN ({marks})",
+                chunk,
+            ):
+                if len(ref) == 1 and len(alt) == 1:
+                    yield (chrom, pos, ref, alt)
+                else:
+                    yield (chrom, *snv_form(pos, ref, alt))
+
     @staticmethod
     def _placement_rows(
         conn: sqlite3.Connection, chunk: list[str]

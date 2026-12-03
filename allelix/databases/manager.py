@@ -12,6 +12,7 @@ import logging
 import os
 import re
 import sqlite3
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -22,7 +23,7 @@ from typing import IO, TYPE_CHECKING, NamedTuple, TypedDict
 
 from allelix import __version__
 from allelix.databases.cache_state import connect_readonly, is_wal
-from allelix.databases.loader_utils import publish_cache
+from allelix.databases.loader_utils import publish_cache, remove_side_files
 from allelix.databases.schema import CLINVAR_SCHEMA
 from allelix.databases.staging import owned_staging
 
@@ -225,6 +226,11 @@ def compare_signals(cached: str, remote: str) -> str:
     ):
         return "changed"
     others = (old.keys() | new.keys()) - set(_HTTP_SIGNAL_FIELDS)
+    # A transient CPIC outage must not look like a content change against a
+    # cache that already holds good CPIC data: report "unknown" so `db update`
+    # keeps the healthy cache until CPIC recovers (or the user passes --force).
+    if old.get("cpic") not in (None, "unavailable") and new.get("cpic") == "unavailable":
+        return "unknown"
     if any(old.get(f) != new.get(f) for f in others):
         return "changed"
     for field in _HTTP_SIGNAL_FIELDS:
@@ -259,43 +265,281 @@ def update_remote_signal(
         return cursor.rowcount > 0
 
 
-def download(url: str, dest: Path) -> None:
-    """Download `url` to `dest`. Streaming, atomic (owned `.part` rename), with timeout.
+DOWNLOAD_MAX_RESUMES = 5
+DOWNLOAD_RETRY_DELAYS: tuple[float, ...] = (0.2, 0.5, 1.0, 2.0, 4.0)
+_CONTENT_RANGE_RE = re.compile(r"^bytes\s+(\d+)-(\d+)/(\d+|\*)$", re.IGNORECASE)
+_RESUMABLE_HTTP_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
+
+
+def _strong_if_range_validator(headers: object) -> tuple[str | None, bool]:
+    """Return ``(validator, is_strong_etag)`` suitable for HTTP ``If-Range`` (RFC 9110)."""
+    getter = getattr(headers, "get", None)
+    if getter is None:
+        return None, False
+    etag = (getter("ETag") or getter("etag") or "").strip()
+    if etag and not etag.startswith("W/"):
+        return etag, True
+    last_modified = (getter("Last-Modified") or getter("last-modified") or "").strip()
+    return (last_modified or None), False
+
+
+def _parse_content_range(header: str, expected_start: int, url: str) -> tuple[int, int | None]:
+    """Validate a 206 ``Content-Range`` header; return ``(range_len, total_or_none)``."""
+    match = _CONTENT_RANGE_RE.match(header.strip())
+    if not match:
+        raise OSError(f"Invalid Content-Range header {header!r} from {url}")
+    start = int(match.group(1))
+    end = int(match.group(2))
+    total_str = match.group(3)
+    total = None if total_str == "*" else int(total_str)
+    if start != expected_start or end < start or (total is not None and end >= total):
+        raise OSError(
+            f"Unexpected Content-Range {header!r} (expected start {expected_start}) from {url}"
+        )
+    return end - start + 1, total
+
+
+def _is_resumable_error(exc: Exception) -> bool:
+    """True for transient transport/server failures safe to resume via HTTP Range."""
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code in _RESUMABLE_HTTP_STATUSES
+    if isinstance(exc, urllib.error.URLError) and "refused a redirect" in str(exc):
+        return False
+    return isinstance(
+        exc,
+        (http.client.HTTPException, urllib.error.URLError, ConnectionError, TimeoutError, OSError),
+    )
+
+
+def download(
+    url: str,
+    dest: Path,
+    *,
+    max_resumes: int = DOWNLOAD_MAX_RESUMES,
+    retry_delays: tuple[float, ...] = DOWNLOAD_RETRY_DELAYS,
+) -> None:
+    """Download `url` to `dest`. Streaming, resumable (HTTP Range), atomic, timeout-bounded.
 
     - Streams chunks directly to a `.part` file of this download's own beside
       `dest` (`owned_staging`; no in-memory copy).
+    - On a mid-transfer drop or premature EOF after writing bytes, resumes with
+      HTTP ``Range: bytes=<offset>-`` and ``If-Range`` (strong ETag or
+      Last-Modified), verifying ``206 Partial Content`` ``Content-Range``
+      offsets and total length fail-closed.
     - Sets a real User-Agent so CDNs don't reject the default python-urllib UA.
     - `os.replace`s the .part onto `dest` only after a full successful write,
       so a killed mid-download never leaves a half-file at the target name.
     """
     logger.info("Downloading %s -> %s", url, dest)
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     # A partial file of this download's own (``owned_staging``): another
     # download to the same ``dest`` can neither publish nor remove it, and
     # it is removed on any failure or interruption.
     with owned_staging(dest, ".part") as part_path:
+        offset = 0
+        expected_total: int | None = None
+        validator: str | None = None
+        validator_is_strong_etag = False
+        resumes = 0
+        range_ignored = False
         try:
-            with (
-                open_url(request, timeout=DOWNLOAD_TIMEOUT_SECONDS) as response,
-                part_path.open("wb") as out,
-            ):
-                expected_size = response.headers.get("Content-Length")
-                while chunk := response.read(DOWNLOAD_CHUNK_SIZE):
-                    out.write(chunk)
-                out.flush()
+            while True:
+                req_headers: dict[str, str] = {"User-Agent": USER_AGENT}
+                if offset > 0:
+                    req_headers["Range"] = f"bytes={offset}-"
+                    if validator:
+                        req_headers["If-Range"] = validator
+                request = urllib.request.Request(url, headers=req_headers)
                 try:
-                    os.fsync(out.fileno())
-                except OSError:
-                    logger.debug("fsync unsupported on this filesystem; continuing")
+                    response = open_url(request, timeout=DOWNLOAD_TIMEOUT_SECONDS)
+                except urllib.error.HTTPError as exc:
+                    if hasattr(exc, "close"):
+                        exc.close()
+                    if exc.code == 416 and offset > 0:
+                        if expected_total is not None and offset == expected_total:
+                            break
+                        if resumes < max_resumes:
+                            offset = 0
+                            expected_total = None
+                            validator = None
+                            validator_is_strong_etag = False
+                            resumes += 1
+                            continue
+                    if offset > 0 and resumes < max_resumes and _is_resumable_error(exc):
+                        if retry_delays:
+                            time.sleep(retry_delays[min(resumes, len(retry_delays) - 1)])
+                        resumes += 1
+                        continue
+                    raise
+                except Exception as exc:
+                    if hasattr(exc, "close"):
+                        exc.close()
+                    if (
+                        offset > 0
+                        and resumes < max_resumes
+                        and not range_ignored
+                        and _is_resumable_error(exc)
+                    ):
+                        logger.warning(
+                            "Download resume request failed at %s bytes (%s); retrying",
+                            f"{offset:,}",
+                            exc,
+                        )
+                        if retry_delays:
+                            time.sleep(retry_delays[min(resumes, len(retry_delays) - 1)])
+                        resumes += 1
+                        continue
+                    raise
 
-            actual_size = part_path.stat().st_size
-            if expected_size is not None:
-                expected = int(expected_size)
-                if actual_size != expected:
+                bytes_read = 0
+                expected_range_len: int | None = None
+                stream_error: Exception | None = None
+                with response:
+                    status = getattr(response, "status", 200)
+                    resp_validator, resp_is_strong_etag = _strong_if_range_validator(
+                        response.headers
+                    )
+                    if offset > 0 and status == 206:
+                        if validator_is_strong_etag:
+                            if not resp_is_strong_etag or resp_validator != validator:
+                                raise OSError(
+                                    f"Remote validator missing or changed during HTTP 206 resume "
+                                    f"({validator!r} -> {resp_validator!r}) from {url}"
+                                )
+                        elif validator and resp_validator and resp_validator != validator:
+                            raise OSError(
+                                f"Remote validator changed during HTTP 206 resume "
+                                f"({validator!r} -> {resp_validator!r}) from {url}"
+                            )
+                        cr_header = response.headers.get("Content-Range") or ""
+                        expected_range_len, cr_total = _parse_content_range(cr_header, offset, url)
+                        if cr_total is not None:
+                            if expected_total is not None and cr_total != expected_total:
+                                raise OSError(
+                                    f"Remote file size changed during resume "
+                                    f"({expected_total:,} -> {cr_total:,}) from {url}"
+                                )
+                            expected_total = cr_total
+                        mode = "ab"
+                    elif status in (200, None):
+                        if offset > 0:
+                            if (
+                                resp_validator is not None
+                                and validator is not None
+                                and resp_validator != validator
+                            ):
+                                range_ignored = False
+                                validator = resp_validator
+                                validator_is_strong_etag = resp_is_strong_etag
+                            else:
+                                range_ignored = True
+                            offset = 0
+                            expected_total = None
+                        else:
+                            validator = resp_validator
+                            validator_is_strong_etag = resp_is_strong_etag
+                        cl = response.headers.get("Content-Length")
+                        expected_total = int(cl) if cl is not None else None
+                        mode = "wb"
+                    else:
+                        raise OSError(f"Unexpected HTTP status {status} from {url}")
+
+                    with part_path.open(mode) as out:
+                        while True:
+                            try:
+                                chunk = response.read(DOWNLOAD_CHUNK_SIZE)
+                            except (http.client.HTTPException, OSError) as exc:
+                                stream_error = exc
+                                break
+                            if not chunk:
+                                break
+                            out.write(chunk)
+                            bytes_read += len(chunk)
+                        out.flush()
+                        try:
+                            os.fsync(out.fileno())
+                        except OSError:
+                            logger.debug("fsync unsupported on this filesystem; continuing")
+
+                actual_size = part_path.stat().st_size
+                if stream_error is not None:
+                    if (
+                        actual_size > 0
+                        and resumes < max_resumes
+                        and not range_ignored
+                        and _is_resumable_error(stream_error)
+                    ):
+                        offset = actual_size
+                        logger.warning(
+                            "Download interrupted at %s bytes (%s); resuming",
+                            f"{offset:,}",
+                            stream_error,
+                        )
+                        if retry_delays:
+                            time.sleep(retry_delays[min(resumes, len(retry_delays) - 1)])
+                        resumes += 1
+                        continue
+                    raise stream_error
+
+                if expected_total is not None:
+                    if expected_range_len is not None and bytes_read > expected_range_len:
+                        raise OSError(
+                            f"Download size mismatch: expected {expected_range_len:,} bytes "
+                            f"for range, got {bytes_read:,} bytes from {url}"
+                        )
+                    if actual_size == expected_total:
+                        break
+                    if actual_size > expected_total:
+                        raise OSError(
+                            f"Download size mismatch: expected {expected_total:,} bytes, "
+                            f"got {actual_size:,} bytes from {url}"
+                        )
+                    if (
+                        actual_size > 0
+                        and bytes_read > 0
+                        and resumes < max_resumes
+                        and not range_ignored
+                    ):
+                        offset = actual_size
+                        logger.warning(
+                            "Download stopped early at %s of %s bytes; resuming",
+                            f"{offset:,}",
+                            f"{expected_total:,}",
+                        )
+                        if retry_delays:
+                            time.sleep(retry_delays[min(resumes, len(retry_delays) - 1)])
+                        resumes += 1
+                        continue
                     raise OSError(
-                        f"Download truncated: expected {expected:,} bytes, "
+                        f"Download truncated: expected {expected_total:,} bytes, "
                         f"got {actual_size:,} bytes from {url}"
                     )
+                if expected_range_len is not None and bytes_read != expected_range_len:
+                    if bytes_read > expected_range_len:
+                        raise OSError(
+                            f"Download size mismatch: expected {expected_range_len:,} bytes "
+                            f"for range, got {bytes_read:,} bytes from {url}"
+                        )
+                    if (
+                        actual_size > 0
+                        and bytes_read > 0
+                        and resumes < max_resumes
+                        and not range_ignored
+                    ):
+                        offset = actual_size
+                        logger.warning(
+                            "Download range stopped early at %s of %s bytes; resuming",
+                            f"{bytes_read:,}",
+                            f"{expected_range_len:,}",
+                        )
+                        if retry_delays:
+                            time.sleep(retry_delays[min(resumes, len(retry_delays) - 1)])
+                        resumes += 1
+                        continue
+                    raise OSError(
+                        f"Download truncated: expected {expected_range_len:,} bytes "
+                        f"for range, got {bytes_read:,} bytes from {url}"
+                    )
+                break
             os.replace(part_path, dest)
         except Exception as exc:
             if hasattr(exc, "close"):
@@ -894,6 +1138,7 @@ def iter_clinvar_tsv_records(
     *,
     aggregate_only: bool = True,
     counts: _IngestCounts | None = None,
+    temp_dir: Path | None = None,
 ) -> Iterator[dict[str, object]]:
     """Yield one cache record per (variant, SCV submission).
 
@@ -933,6 +1178,11 @@ def iter_clinvar_tsv_records(
             ``OUTSIDE_AGGREGATE_CONFLICTING`` and no split.
         counts: When given, filled with each stage's count as the stream
             goes, for the build log (``_IngestCounts``).
+        temp_dir: Directory for the temporary ``vs`` join index. Production
+            builds pass the cache staging directory so the index stays on the
+            cache filesystem instead of system ``TMPDIR`` and is removed by
+            ``db clean`` after SIGKILL. When ``None``, falls back to the
+            system temporary directory.
 
     Yields:
         Dicts shaped for the cache INSERT in ``load_clinvar_tsv``. The
@@ -952,9 +1202,21 @@ def iter_clinvar_tsv_records(
     # keeping both builds. A VariationID can have more than one placement
     # on a build (a pseudo-autosomal variant on X and on Y): each distinct
     # (chromosome, position) is kept, and an identical repeat once.
-    with tempfile.NamedTemporaryFile(suffix=".sqlite", delete=False) as tmp:
-        tmp_path = Path(tmp.name)
-    try:
+    #
+    # When ``temp_dir`` is supplied (all production builds pass the cache's
+    # staging directory), the index lives under an ``owned_staging`` name
+    # on the cache filesystem instead of the system temp directory, so it
+    # never fills a small tmpfs and ``db clean`` removes it after SIGKILL.
+    with contextlib.ExitStack() as stack:
+        if temp_dir is not None:
+            tmp_path = stack.enter_context(
+                owned_staging(temp_dir / f"clinvar.{build}.sqlite", ".tmp")
+            )
+        else:
+            with tempfile.NamedTemporaryFile(suffix=".sqlite", delete=False) as tmp:
+                tmp_path = Path(tmp.name)
+            stack.callback(tmp_path.unlink, missing_ok=True)
+        stack.callback(remove_side_files, tmp_path)
         with contextlib.closing(sqlite3.connect(tmp_path)) as tmp_conn:
             tmp_conn.executescript(
                 "CREATE TABLE vs ("
@@ -1087,8 +1349,6 @@ def iter_clinvar_tsv_records(
                         if counts is not None:
                             counts.yielded += 1
                         yield record
-    finally:
-        tmp_path.unlink(missing_ok=True)
 
 
 def load_clinvar_tsv(
@@ -1245,6 +1505,7 @@ def _write_clinvar_cache(
             build,
             aggregate_only=aggregate_only,
             counts=counts,
+            temp_dir=db_path.parent,
         ):
             batch.append(
                 (

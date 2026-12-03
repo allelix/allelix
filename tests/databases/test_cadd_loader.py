@@ -195,3 +195,35 @@ class TestInstallPrebuiltCache:
 
         # Destination must not be created on failure.
         assert not dest_db.exists()
+
+    def test_disk_space_multiplier_boundary(self, tmp_path: Path, monkeypatch) -> None:
+        """The calibrated 3x unpack guard accepts 3x free space and refuses below it."""
+        from collections import namedtuple
+
+        from allelix.databases import loader_utils
+
+        assert loader_utils.DISK_SPACE_MULTIPLIER == 3
+        gz_path = _make_synthetic_gz_cache(tmp_path)
+        gz_size = gz_path.stat().st_size
+        FakeUsage = namedtuple("FakeUsage", ["total", "used", "free"])
+
+        dest_fail = tmp_path / "dest_fail" / CADD_DB_FILENAME
+        dest_fail.parent.mkdir()
+        monkeypatch.setattr(
+            loader_utils.shutil,
+            "disk_usage",
+            lambda _p: FakeUsage(total=gz_size * 4, used=gz_size, free=gz_size * 3 - 1),
+        )
+        with pytest.raises(OSError, match="Not enough disk space"):
+            install_prebuilt_cache(gz_path, dest_fail, remote_signal="etag:tight")
+        assert not dest_fail.exists()
+
+        dest_ok = tmp_path / "dest_ok" / CADD_DB_FILENAME
+        dest_ok.parent.mkdir()
+        monkeypatch.setattr(
+            loader_utils.shutil,
+            "disk_usage",
+            lambda _p: FakeUsage(total=gz_size * 4, used=gz_size, free=gz_size * 3),
+        )
+        install_prebuilt_cache(gz_path, dest_ok, remote_signal="etag:ok")
+        assert dest_ok.exists()
