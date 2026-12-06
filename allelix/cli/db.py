@@ -15,7 +15,7 @@ from allelix.annotators.clinvar import ClinVarAnnotator
 from allelix.annotators.pharmgkb import PharmGKBAnnotator, signal_lacks_cpic
 from allelix.cli import _helpers, main
 from allelix.cli._helpers import console
-from allelix.cli._options import _DATA_DIR_OPT
+from allelix.cli._options import _DATA_DIR_OPT, _PROGRESS_JSON_OPT
 from allelix.databases import resolve_data_dir
 from allelix.databases.cache_state import CacheState
 from allelix.databases.manager import compare_signals
@@ -71,13 +71,24 @@ def _source_skip_lines(annotator: Annotator) -> list[str]:
     return lines
 
 
-def _confirm_cadd_license(*, license_held: bool = False) -> bool:
+_CADD_LICENSE_NONINTERACTIVE_MSG = (
+    "CADD scores are provided by the University of Washington "
+    "(https://els2.comotion.uw.edu/product/cadd-scores). Commercial use requires a "
+    "license from UW CoMotion. Interactive confirmation is disabled under "
+    "--progress-json: pass --accept-cadd-license to confirm non-commercial use "
+    "(or run `allelix config set license.cadd true` if you hold a commercial license)."
+)
+
+
+def _confirm_cadd_license(*, license_held: bool = False, accepted: bool = False) -> bool:
     """Show the CADD license notice and ask for confirmation."""
     if license_held:
         console.print(
             "\n[bold yellow]CADD License Notice[/bold yellow]\n"
             "Commercial license asserted. Proceeding with CADD download.\n"
         )
+        return True
+    if accepted:
         return True
     console.print(
         "\n[bold yellow]CADD License Notice[/bold yellow]\n"
@@ -153,6 +164,17 @@ def _confirm_cadd_license(*, license_held: bool = False) -> bool:
         "old and new counts are printed and logged."
     ),
 )
+@click.option(
+    "--accept-cadd-license",
+    is_flag=True,
+    default=False,
+    help=(
+        "Confirm non-commercial use or a valid UW CoMotion commercial CADD license "
+        "without an interactive prompt (required for CADD downloads under --progress-json "
+        "unless license.cadd is true)."
+    ),
+)
+@_PROGRESS_JSON_OPT
 def db_update(
     data_dir: Path | None,
     force: bool,
@@ -162,6 +184,8 @@ def db_update(
     build: str,
     only_source: str | None,
     allow_clinvar_shrink: bool,
+    accept_cadd_license: bool,
+    progress_json: bool,
 ) -> None:
     """Download or refresh reference databases.
 
@@ -186,6 +210,37 @@ def db_update(
     `--build` selects which ClinVar build(s) to manage. Default 'both'
     downloads GRCh37 and GRCh38 caches.
     """  # noqa: D301 - plain string: click's \b marker is the backspace character
+    from allelix.cli._progress import progress_json_context
+
+    with (
+        progress_json_context(progress_json, initial_stage="db_download"),
+        _helpers._quiet_console(progress_json),
+    ):
+        _db_update_inner(
+            data_dir=data_dir,
+            force=force,
+            no_gnomad=no_gnomad,
+            no_alphamissense=no_alphamissense,
+            include_cadd=include_cadd,
+            build=build,
+            only_source=only_source,
+            allow_clinvar_shrink=allow_clinvar_shrink,
+            accept_cadd_license=accept_cadd_license,
+        )
+
+
+def _db_update_inner(
+    *,
+    data_dir: Path | None,
+    force: bool,
+    no_gnomad: bool,
+    no_alphamissense: bool,
+    include_cadd: bool,
+    build: str,
+    only_source: str | None,
+    allow_clinvar_shrink: bool,
+    accept_cadd_license: bool = False,
+) -> None:
     resolved = resolve_data_dir(data_dir)
     console.print(f"Data directory: [cyan]{literal(str(resolved))}[/cyan]")
 
@@ -222,25 +277,40 @@ def db_update(
                         "or pass `--cadd`)[/dim]"
                     )
                     continue
-                if (
-                    annotator.update_supplies_backend()
-                    and (not annotator.is_ready() or force)
-                    and not _confirm_cadd_license(
+                if annotator.update_supplies_backend() and (not annotator.is_ready() or force):
+                    from allelix.cli._progress import get_active_progress
+
+                    emitter = get_active_progress()
+                    if (
+                        emitter is not None
+                        and not cfg.license_held("cadd")
+                        and not accept_cadd_license
+                    ):
+                        emitter.error(_CADD_LICENSE_NONINTERACTIVE_MSG, stage="db_download")
+                        failed.append(annotator.name)
+                        continue
+                    if not _confirm_cadd_license(
                         license_held=cfg.license_held("cadd"),
-                    )
-                ):
-                    console.print(f"  [dim]{annotator.name}: skipped (declined)[/dim]")
-                    continue
+                        accepted=accept_cadd_license,
+                    ):
+                        console.print(f"  [dim]{annotator.name}: skipped (declined)[/dim]")
+                        continue
 
             # ADR-0048: a cache still in WAL mode after the update step
             # could not be converted. It is not downloaded again.
             status = annotator.cache_status()
             if not force and status.state in (CacheState.WAL, CacheState.READONLY_WAL):
-                console.print(
-                    f"  [yellow]{annotator.name}: {literal(str(status.path))} is still in WAL "
+                wal_msg = (
+                    f"{annotator.name}: {status.path} is still in WAL "
                     "mode and could not be converted (no write access to its directory, or "
-                    "another process has it open). Nothing was downloaded.[/yellow]"
+                    "another process has it open). Nothing was downloaded."
                 )
+                console.print(f"  [yellow]{literal(wal_msg)}[/yellow]")
+                from allelix.cli._progress import get_active_progress
+
+                emitter = get_active_progress()
+                if emitter is not None:
+                    emitter.error(wal_msg, stage="db_build")
                 failed.append(annotator.name)
                 continue
 
@@ -259,10 +329,16 @@ def db_update(
                     # (CADD full mode): it fails. A source that downloads
                     # nothing is not managed here and is skipped, as before.
                     # soft_wrap: a long path is never broken across lines.
+                    unready_msg = _helpers.unready_line(annotator, status)
                     console.print(
-                        f"  [yellow]{literal(_helpers.unready_line(annotator, status))}[/yellow]",
+                        f"  [yellow]{literal(unready_msg)}[/yellow]",
                         soft_wrap=True,
                     )
+                    from allelix.cli._progress import get_active_progress
+
+                    emitter = get_active_progress()
+                    if emitter is not None:
+                        emitter.error(unready_msg, stage="db_build")
                     failed.append(annotator.name)
                 continue
 
@@ -306,6 +382,11 @@ def db_update(
                 )
                 continue
 
+            from allelix.cli._progress import get_active_progress
+
+            emitter = get_active_progress()
+            if emitter is not None:
+                emitter.start("db_download", f"Checking {annotator.display_name} freshness")
             remote = annotator.fetch_remote_signal()
             if remote is None:
                 # ClinVar's signal is the checksum that verifies its download:
@@ -315,10 +396,13 @@ def db_update(
                     if annotator.name == "clinvar"
                     else ". Pass --force to refresh anyway."
                 )
-                console.print(
-                    f"  [yellow]{annotator.name}: cache present, but remote "
-                    f"freshness can't be verified (network error or no signal){advice}[/yellow]"
+                msg = (
+                    f"{annotator.name}: cache present, but remote "
+                    f"freshness can't be verified (network error or no signal){advice}"
                 )
+                console.print(f"  [yellow]{msg}[/yellow]")
+                if emitter is not None:
+                    emitter.done("db_download", f"Warning: {msg}")
                 _print_source_skips(annotator)
                 continue
 
@@ -329,16 +413,23 @@ def db_update(
                     f"  [dim]{annotator.name}: already current "
                     f"(version {literal(annotator.version() or '(unknown)')})[/dim]"
                 )
+                if emitter is not None:
+                    emitter.done("db_download", f"{annotator.name}: already current")
                 _print_source_skips(annotator)
                 continue
             if verdict == "unknown":
-                console.print(
-                    f"  [yellow]{annotator.name}: cache kept; the remote sends different "
+                msg = (
+                    f"{annotator.name}: cache kept; the remote sends different "
                     "freshness fields than the cache recorded, so a change cannot be "
-                    "verified. Pass --force to refresh anyway.[/yellow]"
+                    "verified. Pass --force to refresh anyway."
                 )
+                console.print(f"  [yellow]{msg}[/yellow]")
+                if emitter is not None:
+                    emitter.done("db_download", f"Warning: {msg}")
                 _print_source_skips(annotator)
                 continue
+            if emitter is not None:
+                emitter.done("db_download", f"{annotator.display_name} update available")
 
             if cached is None:
                 # a cache with no stored freshness signal almost
@@ -562,12 +653,19 @@ def _is_owned_staging_directory(entry: Path) -> bool:
 
 
 def _is_cadd_name(entry: Path, base: str | None) -> bool:
-    from allelix.databases.cadd_loader import CADD_DB_FILENAME
-    from allelix.databases.staging import staging_directory_prefix
+    """True only for the finalized CADD cache and its live SQLite/integrity side files.
 
-    if base is not None:
-        return base.startswith(CADD_DB_FILENAME)
-    return staging_directory_prefix(entry.name) == "cadd"
+    Owned CADD download archives, partial files (``.part``, ``.tmp``, ``.partial``),
+    and ``.cadd-*`` staging directories return ``False`` so ``--keep-cadd`` cleans
+    them up while keeping a valid installed ``cadd.sqlite`` and its sidecar intact.
+    """
+    from allelix.databases.cadd_loader import CADD_DB_FILENAME
+
+    if base != CADD_DB_FILENAME:
+        return False
+    return entry.name == CADD_DB_FILENAME or entry.name in {
+        f"{CADD_DB_FILENAME}{suffix}" for suffix in _SIDE_SUFFIXES
+    }
 
 
 def _check_setup_destinations(annotator: Annotator, resolved: Path) -> None:

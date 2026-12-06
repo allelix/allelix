@@ -102,6 +102,21 @@ if TYPE_CHECKING:
 # No :name: emoji codes: database and input text is printed as it is.
 console = Console(emoji=False)
 
+
+@contextlib.contextmanager
+def _quiet_console(enabled: bool) -> Iterator[None]:
+    """Suppress Rich stdout status chatter in machine-readable file/db modes."""
+    if not enabled:
+        yield
+        return
+    prev = console.quiet
+    console.quiet = True
+    try:
+        yield
+    finally:
+        console.quiet = prev
+
+
 # Sort 1-22 numerically, then X, Y, MT, then anything else alphabetically.
 _NAMED_CHROM_ORDER = {"X": 0, "Y": 1, "MT": 2}
 
@@ -187,11 +202,17 @@ class _LoggerSnapshot(NamedTuple):
 
 def _wire_parser_logging() -> tuple[_WarningCounter, logging.Handler, _LoggerSnapshot]:
     """Attach warning capture + stderr surfacing to the parsers logger."""
+    from allelix.cli._progress import progress_json_active
+
     parser_logger = logging.getLogger("allelix.parsers")
     counter = _WarningCounter()
-    stderr_handler = logging.StreamHandler(sys.stderr)
-    stderr_handler.setLevel(logging.WARNING)
-    stderr_handler.setFormatter(logging.Formatter("warning: %(message)s"))
+    stderr_handler: logging.Handler
+    if progress_json_active():
+        stderr_handler = logging.NullHandler()
+    else:
+        stderr_handler = logging.StreamHandler(sys.stderr)
+        stderr_handler.setLevel(logging.WARNING)
+        stderr_handler.setFormatter(logging.Formatter("warning: %(message)s"))
     snapshot = _LoggerSnapshot(level=parser_logger.level, propagate=parser_logger.propagate)
     parser_logger.addHandler(counter)
     parser_logger.addHandler(stderr_handler)
@@ -292,15 +313,28 @@ def _resolve_parser(
             keep_filtered=keep_filtered,
             min_gq=DEFAULT_MIN_GQ if min_gq is None else min_gq,
         )
+        preflight_counter, preflight_handler, preflight_snap = _wire_parser_logging()
         try:
             bound.validate_sample(file_path)
-        except MultiSampleError as exc:
-            # The parser names --sample; a command whose option differs
-            # (compare's --sample1/--sample2) is named instead (2.6.1).
-            text = str(exc).replace("pass --sample <ID>", f"pass {sample_option} <ID>")
-            raise click.ClickException(text) from exc
-        except SampleNotFoundError as exc:
+        except (MultiSampleError, SampleNotFoundError) as exc:
+            from allelix.cli._progress import get_active_progress
+
+            emitter = get_active_progress()
+            if emitter is not None and preflight_counter.input_notices:
+                if not emitter.is_open("parse"):
+                    emitter.start("parse", f"Reading {display_filename(file_path)}")
+                for _code, notice_msg in preflight_counter.input_notices:
+                    emitter.emit("parse", "progress", message=f"Warning: {notice_msg}", force=True)
+            if isinstance(exc, MultiSampleError):
+                # The parser names --sample; a command whose option differs
+                # (compare's --sample1/--sample2) is named instead (2.6.1).
+                text = str(exc).replace("pass --sample <ID>", f"pass {sample_option} <ID>")
+                raise click.ClickException(text) from exc
             raise click.ClickException(str(exc)) from exc
+        finally:
+            _unwire_parser_logging(preflight_counter, preflight_handler, preflight_snap)
+        if preflight_counter.input_notices:
+            bound._preflight_input_notices = list(preflight_counter.input_notices)  # type: ignore[attr-defined]
         return _mark_forced(bound, warning)
 
     return _mark_forced(type(parser)(), warning)
@@ -662,7 +696,11 @@ def _run_setup(annotator: Annotator, *, force: bool = False) -> bool:
     signal is the checksum that verifies its download, so it never can.
     """
     from allelix.annotators.gwas import GWASCatalogAnnotator
+    from allelix.cli._progress import get_active_progress
 
+    emitter = get_active_progress()
+    if emitter is not None:
+        emitter.start("db_build", f"Building {annotator.name} cache")
     without_signal = False
     try:
         if force and isinstance(annotator, (GWASCatalogAnnotator, PharmGKBAnnotator)):
@@ -673,8 +711,12 @@ def _run_setup(annotator: Annotator, *, force: bool = False) -> bool:
     except Exception as exc:
         if hasattr(exc, "close"):
             exc.close()
+        if emitter is not None:
+            emitter.error(f"{annotator.name}: {exc}")
         console.print(f"  [red]{annotator.name}: {literal(str(exc))}[/red]")
         return False
+    if emitter is not None:
+        emitter.done("db_build", f"{annotator.name} ready")
     for note in getattr(annotator, "shrink_notes", ()):
         console.print(f"  [yellow]{literal(note)}[/yellow]")
     sig = getattr(annotator, "cached_remote_signal", lambda: None)()
@@ -1045,6 +1087,74 @@ def _run_analysis_command(
     min_gq: int | None = None,
     filter_path: Path | None = None,
     show_unchecked: bool = False,
+    panel_info: dict[str, object] | None = None,
+    progress_json: bool = False,
+) -> None:
+    from allelix.cli._progress import progress_json_context
+
+    with (
+        progress_json_context(progress_json, initial_stage="parse"),
+        _quiet_console(progress_json and output is not None),
+    ):
+        _run_analysis_command_inner(
+            file_path=file_path,
+            fmt=fmt,
+            data_dir=data_dir,
+            output=output,
+            report_format=report_format,
+            min_magnitude=min_magnitude,
+            category=category,
+            genes=genes,
+            rsids=rsids,
+            build=build,
+            include_benign=include_benign,
+            gwas_min_magnitude=gwas_min_magnitude,
+            snpedia_min_magnitude=snpedia_min_magnitude,
+            exclude_sources=exclude_sources,
+            gwas_all=gwas_all,
+            diff_path=diff_path,
+            no_update=no_update,
+            no_gnomad=no_gnomad,
+            no_alphamissense=no_alphamissense,
+            no_cadd=no_cadd,
+            sample=sample,
+            vcf_out=vcf_out,
+            keep_filtered=keep_filtered,
+            min_gq=min_gq,
+            filter_path=filter_path,
+            show_unchecked=show_unchecked,
+            panel_info=panel_info,
+        )
+
+
+def _run_analysis_command_inner(
+    file_path: Path,
+    fmt: str | None,
+    data_dir: Path | None,
+    output: Path | None,
+    report_format: str | None,
+    min_magnitude: float,
+    category: str | None,
+    genes: frozenset[str] | None,
+    rsids: frozenset[str] | None = None,
+    build: str | None = None,
+    include_benign: bool = False,
+    gwas_min_magnitude: float | None = None,
+    snpedia_min_magnitude: float | None = None,
+    exclude_sources: frozenset[str] | None = None,
+    gwas_all: bool = False,
+    diff_path: Path | None = None,
+    no_update: bool = False,
+    no_gnomad: bool = False,
+    no_alphamissense: bool = False,
+    no_cadd: bool = False,
+    sample: str | None = None,
+    vcf_out: Path | None = None,
+    keep_filtered: bool = False,
+    min_gq: int | None = None,
+    filter_path: Path | None = None,
+    show_unchecked: bool = False,
+    panel_info: dict[str, object] | None = None,
 ) -> None:
     from allelix.reports import check_writable, same_destination, validate_output_path
 
@@ -1157,10 +1267,27 @@ def _run_analysis_command(
     # report, not annotations of their own.
     transcript_annotator, ready = _pop_enrichment_annotator(ready, "transcripts", skip=False)
 
+    from allelix.cli._progress import get_active_progress
+
+    emitter = get_active_progress()
+
+    if emitter is not None:
+        emitter.start("parse", f"Reading {display_filename(file_path)}")
+
     # A source the user turned off is not reported as unusable.
     unready = [(a, a.cache_status()) for a in not_ready if a.name not in choices]
     for annotator, status in unready:
-        console.print(f"[yellow]Skipping {literal(unready_line(annotator, status))}[/yellow]")
+        skip_msg = f"Skipping {unready_line(annotator, status)}"
+        console.print(f"[yellow]{literal(skip_msg)}[/yellow]")
+        if emitter is not None:
+            emitter.emit("parse", "progress", message=skip_msg, force=True)
+
+    preflight_notices: list[tuple[str, str]] = list(
+        getattr(parser, "_preflight_input_notices", ())
+    )
+    if emitter is not None:
+        for _code, notice_msg in preflight_notices:
+            emitter.emit("parse", "progress", message=f"Warning: {notice_msg}", force=True)
 
     all_active: list[Annotator] = list(ready)
     if gnomad_annotator is not None and gnomad_annotator.is_ready():
@@ -1177,8 +1304,19 @@ def _run_analysis_command(
     high_value = load_high_value_snps()
     hv_rsids = set(high_value)
 
+    def _on_batch_progress(total_seen: int) -> None:
+        if emitter is not None:
+            emitter.progress(
+                "annotate",
+                current=total_seen,
+                message=f"Processed {total_seen:,} variants",
+            )
+
     counter, stderr_handler, snapshot = _wire_parser_logging()
     try:
+        if emitter is not None:
+            emitter.done("parse", f"Detected {parser.display_name}")
+            emitter.start("annotate", "Annotating variants")
         result = run_analysis(
             file_path,
             parser,
@@ -1195,6 +1333,7 @@ def _run_analysis_command(
             panel_rsids=rsids,
             collect_vcf_write_inputs=vcf_out is not None,
             resource_owners=registry,
+            progress_callback=_on_batch_progress if emitter is not None else None,
         )
     except (BuildDecisionError, UnusableInputError) as exc:
         # ADR-0044: stop before any report, annotated VCF or diff is written.
@@ -1241,8 +1380,16 @@ def _run_analysis_command(
         not_applicable=not_applicable,
     )
     # Notices about the input file; already printed as "warning:" lines.
-    for code, message in counter.input_notices:
+    seen_notices: set[tuple[str, str]] = set()
+    preflight_notice_set = set(preflight_notices)
+    for code, message in (*preflight_notices, *counter.input_notices):
+        pair = (code, message)
+        if pair in seen_notices:
+            continue
+        seen_notices.add(pair)
         result.report_warnings.append(ReportWarning(code, message))
+        if emitter is not None and pair not in preflight_notice_set:
+            emitter.emit("annotate", "progress", message=f"Warning: {message}", force=True)
     warning = clinvar_skipped_warning(result.sources)
     if warning is not None:
         result.report_warnings.insert(0, warning)
@@ -1284,6 +1431,7 @@ def _run_analysis_command(
         if result.vcf_quality is not None
         else [],
         result.unchecked_calls,
+        build=result.build,
     )
     di_unchecked = [site for site in unchecked if site.reason == UNCHECKED_DI_CALL]
     if di_unchecked:
@@ -1297,13 +1445,31 @@ def _run_analysis_command(
             )
         )
     for report_warning in result.report_warnings:
-        if report_warning.code in _LOGGED_INPUT_NOTICES or report_warning.code == (
-            BUILD_OVERRIDE_UNMATCHED
-        ):
-            continue  # already printed: a "warning:" line, or the build notice
+        if report_warning.code in _LOGGED_INPUT_NOTICES:
+            continue  # already printed and emitted via counter.input_notices
+        if report_warning.code == BUILD_OVERRIDE_UNMATCHED:
+            if emitter is not None:
+                emitter.emit(
+                    "annotate",
+                    "progress",
+                    message=f"Warning: {report_warning.message}",
+                    force=True,
+                )
+            continue  # already printed as the build notice
         if report_warning.code == DI_CALLS_NOT_CHECKED:
+            if emitter is not None:
+                emitter.emit(
+                    "annotate",
+                    "progress",
+                    message=f"Warning: {report_warning.message}",
+                    force=True,
+                )
             continue  # in the unchecked block below: counted there, named in JSON (2.6.2)
         console.print(f"[bold yellow]Warning:[/bold yellow] {literal(report_warning.message)}")
+        if emitter is not None:
+            emitter.emit(
+                "annotate", "progress", message=f"Warning: {report_warning.message}", force=True
+            )
 
     missing_resolvers = tuple(
         label
@@ -1314,6 +1480,13 @@ def _run_analysis_command(
         if source is None or not source.is_ready()
     )
     _reject_unusable(parser, file_path, result.total_variants)
+    if emitter is not None:
+        emitter.done(
+            "annotate",
+            f"Annotated {result.total_variants:,} variants",
+            current=result.total_variants,
+            total=result.total_variants,
+        )
     _emit_build_diagnostics(result)
     _emit_runtime_nudges(result, missing_resolvers)
 
@@ -1349,9 +1522,9 @@ def _run_analysis_command(
         )
 
     if counter.count:
+        suffix = "" if emitter is not None else " (see warnings on stderr)"
         console.print(
-            f"[yellow]Note:[/yellow] {counter.count:,} malformed line(s) skipped "
-            "(see warnings on stderr)."
+            f"[yellow]Note:[/yellow] {counter.count:,} malformed line(s) skipped{suffix}."
         )
     for line in (
         vcf_quality_lines(
@@ -1383,6 +1556,7 @@ def _run_analysis_command(
             source_floors["snpedia"] = snpedia_min_magnitude
 
     diff_result = None
+    pending_report_warnings: list[str] = []
     if prev is not None:
         filtered_for_diff = result.filter(
             min_magnitude=min_magnitude,
@@ -1418,21 +1592,60 @@ def _run_analysis_command(
             ignore_sites=other_build is not None,
         )
         if other_build is not None:
-            console.print(
-                f"[bold yellow]Note:[/bold yellow] the --diff baseline is on {other_build} and "
+            build_diff_note = (
+                f"the --diff baseline is on {other_build} and "
                 f"this run is on {result.build}; the builds differ, so findings are compared by "
                 "rsID or stable ClinVar allele ID and allele, not by position (a finding known "
                 "only by its position without either ID can still show as removed and new)."
             )
-        previous_input = (prev.get("input") or {}).get("file")
+            diff_result.extra_notes.append(build_diff_note)
+            if output is not None:
+                console.print(f"[bold yellow]Note:[/bold yellow] {build_diff_note}")
+            pending_report_warnings.append(f"Warning: {build_diff_note}")
+        prev_input_info = prev.get("input") or {}
+        raw_prev_input = prev_input_info.get("file")
+        previous_input = (
+            display_filename(raw_prev_input)
+            if isinstance(raw_prev_input, str) and raw_prev_input
+            else None
+        )
         current_input = display_filename(file_path)
         if previous_input and previous_input != current_input:
-            console.print(
-                f"[bold yellow]Warning:[/bold yellow] the --diff baseline was made from "
-                f"{literal(previous_input)}, not {literal(current_input)}; the comparison "
+            file_diff_warn = (
+                f"the --diff baseline was made from "
+                f"{previous_input}, not {current_input}; the comparison "
                 "may be between two different people or files."
             )
+            diff_result.extra_notes.append(f"Warning: {file_diff_warn}")
+            if output is not None:
+                console.print(f"[bold yellow]Warning:[/bold yellow] {literal(file_diff_warn)}")
+            pending_report_warnings.append(f"Warning: {file_diff_warn}")
+        raw_prev_sample = prev_input_info.get("sample_id")
+        previous_sample = (
+            display_filename(raw_prev_sample.strip())
+            if isinstance(raw_prev_sample, str) and raw_prev_sample.strip()
+            else None
+        )
+        current_sample = (
+            display_filename(result.sample_id.strip())
+            if result.sample_id and result.sample_id.strip()
+            else None
+        )
+        if previous_sample and current_sample and previous_sample != current_sample:
+            sample_diff_warn = (
+                f"the --diff baseline was made from sample "
+                f"{previous_sample}, not {current_sample}; the comparison "
+                "may be between two different people."
+            )
+            diff_result.extra_notes.append(f"Warning: {sample_diff_warn}")
+            if output is not None:
+                console.print(f"[bold yellow]Warning:[/bold yellow] {literal(sample_diff_warn)}")
+            pending_report_warnings.append(f"Warning: {sample_diff_warn}")
 
+    if emitter is not None:
+        emitter.start("report", "Writing report")
+        for report_warn in pending_report_warnings:
+            emitter.emit("report", "progress", message=report_warn, force=True)
     if output is None:
         if diff_result is not None:
             rendered = render_terminal_diff(diff_result, console)
@@ -1445,6 +1658,7 @@ def _run_analysis_command(
                 genes=genes,
                 rsids=rsids,
                 source_min_magnitudes=source_floors,
+                panel_info=panel_info,
             )
     else:
         hv_warning_lines = format_warnings(hv_warnings) if hv_warnings else None
@@ -1473,6 +1687,7 @@ def _run_analysis_command(
                 diff=diff_result,
                 high_value_no_calls=hv_dicts,
                 high_value_unchecked=[site.to_dict() for site in unchecked] or None,
+                panel_info=panel_info,
             )
         else:
             rendered = render_html(
@@ -1489,6 +1704,7 @@ def _run_analysis_command(
                 high_value_unchecked_named=[site.text for site in inline],
                 high_value_unchecked_counts=counted,
                 high_value_unchecked_sites=unchecked or None,
+                panel_info=panel_info,
             )
         console.print(f"[green]Wrote {rendered:,} annotation(s) to {literal(str(output))}[/green]")
 
@@ -1546,6 +1762,9 @@ def _run_analysis_command(
                 f"{stats.hgvs_window:,} with an HGVS the windows cannot support, "
                 f"{stats.mt_not_rcrs:,} MT record(s) not on the rCRS.[/dim]"
             )
+
+    if emitter is not None:
+        emitter.done("report", f"Rendered {rendered:,} annotation(s)")
 
     console.print(
         f"[dim]{len(result.annotations):,} total annotation(s) from {len(ready)} "

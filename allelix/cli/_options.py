@@ -168,6 +168,24 @@ _FILTER_FILE_OPT = click.option(
         "an entry; the rest of the line and blank lines are ignored."
     ),
 )
+_PANEL_OPT = click.option(
+    "--panel",
+    type=click.Choice(["acmg-sf"], case_sensitive=False),
+    default=None,
+    help=(
+        "Filter findings to a built-in informational reference gene list "
+        "(acmg-sf: ACMG SF v3.3, 84 genes). Cannot be combined with --filter-file."
+    ),
+)
+_PROGRESS_JSON_OPT = click.option(
+    "--progress-json",
+    is_flag=True,
+    default=False,
+    help=(
+        "Emit machine-readable NDJSON stage progress events to stderr (leaving "
+        "stdout clean) and suppress plain-text stderr progress/warnings."
+    ),
+)
 _NO_UPDATE_OPT = click.option(
     "--no-update",
     is_flag=True,

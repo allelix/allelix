@@ -34,6 +34,7 @@ from allelix.parsers._helpers import (
     DamagedFileError,
     no_call_allele,
     open_genotype_text,
+    open_probe_text,
     parse_array_position,
 )
 from allelix.parsers.base import GenotypeMetadata, GenotypeParser, read_header_build
@@ -62,7 +63,7 @@ class MyHappyGenesParser(GenotypeParser):
     def can_parse(self, file_path: Path) -> bool:
         """Recognize the file by its `# MyHappyGenes` signature line."""
         try:
-            with open_genotype_text(file_path) as fh:
+            with open_probe_text(file_path) as fh:
                 for _ in range(SNIFF_LINE_LIMIT):
                     line = fh.readline()
                     if not line:

@@ -44,6 +44,7 @@ from allelix.parsers._helpers import (
     normalize_chromosome,
     numeric_chromosome_code,
     open_genotype_text,
+    open_probe_text,
     parse_array_position,
     split_genotype,
 )
@@ -85,7 +86,7 @@ class FTDNAIlluminaParser(GenotypeParser):
         tab-delimited text has the same header.
         """
         try:
-            with open_genotype_text(file_path) as fh:
+            with open_probe_text(file_path) as fh:
                 for _ in range(SNIFF_LINE_LIMIT):
                     line = fh.readline()
                     if not line:

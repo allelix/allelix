@@ -2,12 +2,15 @@
 # should be explicitly flagged rather than silently omitted.
 #
 # Schema:
-#   rsid:     dbSNP identifier
-#   gene:     gene symbol
-#   cluster:  optional grouping (e.g., "APOE" for the two-SNP APOE haplotype)
-#   note:     human-readable warning text for no-call reports
-#   name:     optional common name of the variant (e.g., "F508del"), used when
-#             a call at the site could not be checked
+#   rsid:       dbSNP identifier
+#   gene:       gene symbol
+#   cluster:    optional grouping (e.g., "APOE" for the two-SNP APOE haplotype)
+#   note:       human-readable warning text for no-call reports
+#   name:       optional common name of the variant (e.g., "F508del"), used when
+#               a call at the site could not be checked
+#   chromosome: canonical chromosome name ("1"-"22", "X", "Y", "MT")
+#   pos_grch37: 1-based GRCh37 coordinate (used for exact vendor-probe naming)
+#   pos_grch38: 1-based GRCh38 coordinate (used for exact vendor-probe naming)
 #
 # To add a SNP: append an entry following this format. Entries with the
 # same cluster are grouped in warnings (e.g., "APOE genotype cannot be
@@ -17,126 +20,211 @@
   gene: APOE
   cluster: APOE
   note: Required (with rs7412) to determine APOE genotype
+  chromosome: "19"
+  pos_grch37: 45411941
+  pos_grch38: 44908684
 
 - rsid: rs7412
   gene: APOE
   cluster: APOE
   note: Required (with rs429358) to determine APOE genotype
+  chromosome: "19"
+  pos_grch37: 45412079
+  pos_grch38: 44908822
 
 - rsid: rs5742904
   gene: APOB
   note: Familial hypercholesterolemia marker (FH)
+  chromosome: "2"
+  pos_grch37: 21229160
+  pos_grch38: 21006288
 
 - rsid: rs80357906
   gene: BRCA1
   note: Hereditary breast/ovarian cancer marker
   name: 5382insC
+  chromosome: "17"
+  pos_grch37: 41209079
+  pos_grch38: 43057062
 
 - rsid: rs1801133
   gene: MTHFR
   cluster: MTHFR
   note: Methylation pathway (C677T)
+  chromosome: "1"
+  pos_grch37: 11856378
+  pos_grch38: 11796321
 
 - rsid: rs1801131
   gene: MTHFR
   cluster: MTHFR
   note: Methylation pathway (A1298C)
+  chromosome: "1"
+  pos_grch37: 11854476
+  pos_grch38: 11794419
 
 - rsid: rs4680
   gene: COMT
   note: Catechol-O-methyltransferase activity
+  chromosome: "22"
+  pos_grch37: 19951271
+  pos_grch38: 19963748
 
 - rsid: rs1065852
   gene: CYP2D6
   note: Opioid / SSRI metabolism
+  chromosome: "22"
+  pos_grch37: 42526694
+  pos_grch38: 42130692
 
 - rsid: rs4244285
   gene: CYP2C19
   note: Clopidogrel, PPIs metabolism
+  chromosome: "10"
+  pos_grch37: 96541616
+  pos_grch38: 94781859
 
 - rsid: rs1799853
   gene: CYP2C9
   note: Warfarin metabolism
+  chromosome: "10"
+  pos_grch37: 96702047
+  pos_grch38: 94942290
 
 - rsid: rs4149056
   gene: SLCO1B1
   note: Statin myopathy risk
+  chromosome: "12"
+  pos_grch37: 21331549
+  pos_grch38: 21178615
 
 - rsid: rs3918290
   gene: DPYD
   note: Fluoropyrimidine toxicity
+  chromosome: "1"
+  pos_grch37: 97915614
+  pos_grch38: 97450058
 
-# v2.0.2 additions: clinically actionable single-SNP variants
-# verified to be on consumer arrays. Two new clusters: HFE (hereditary
-# hemochromatosis compound-het) and TPMT (thiopurine *3 haplotype).
+# v2.0.2 additions: single-SNP variants verified to be on consumer arrays.
+# Two new clusters: HFE (hereditary hemochromatosis compound-het) and
+# TPMT (thiopurine *3 haplotype).
 
 - rsid: rs6025
   gene: F5
-  note: Factor V Leiden — hereditary thrombophilia (FDA-cleared GHR variant)
+  note: Factor V Leiden — hereditary thrombophilia
+  chromosome: "1"
+  pos_grch37: 169519049
+  pos_grch38: 169549811
 
 - rsid: rs1799963
   gene: F2
   note: Prothrombin G20210A — hereditary thrombophilia
+  chromosome: "11"
+  pos_grch37: 46761055
+  pos_grch38: 46739505
 
 - rsid: rs1800562
   gene: HFE
   cluster: HFE
-  note: C282Y — hereditary hemochromatosis (compound het with H63D is the clinical form)
+  note: C282Y — hereditary hemochromatosis (compound het with H63D is associated with iron overload)
+  chromosome: "6"
+  pos_grch37: 26093141
+  pos_grch38: 26092913
 
 - rsid: rs1799945
   gene: HFE
   cluster: HFE
-  note: H63D — hereditary hemochromatosis (compound het with C282Y is the clinical form)
+  note: H63D — hereditary hemochromatosis (compound het with C282Y is associated with iron overload)
+  chromosome: "6"
+  pos_grch37: 26091179
+  pos_grch38: 26090951
 
 - rsid: rs113993960
   gene: CFTR
-  note: F508del — most common CF allele; carrier status for reproductive planning
+  note: F508del — most common CFTR variant associated with cystic fibrosis
   name: F508del
+  chromosome: "7"
+  pos_grch37: 117199644
+  pos_grch38: 117559590
 
 - rsid: rs334
   gene: HBB
-  note: Sickle cell (HbS) — most-screened-for variant worldwide; carrier status
+  note: Sickle cell (HbS) — well-characterized hemoglobin beta variant
+  name: HbS
+  chromosome: "11"
+  pos_grch37: 5248232
+  pos_grch38: 5227002
 
 - rsid: rs80359550
   gene: BRCA2
-  note: BRCA2 6174delT — most common Ashkenazi founder mutation (BRCA1 covered by rs80357906)
+  note: BRCA2 6174delT — Ashkenazi founder variant (BRCA1 covered by rs80357906)
   name: 6174delT
+  chromosome: "13"
+  pos_grch37: 32914437
+  pos_grch38: 32340300
 
 - rsid: rs9923231
   gene: VKORC1
   note: Warfarin dosing (CPIC Level A, pairs with CYP2C9 rs1799853)
+  chromosome: "16"
+  pos_grch37: 31107689
+  pos_grch38: 31096368
 
 - rsid: rs1057910
   gene: CYP2C9
   note: CYP2C9*3 — completes warfarin metabolizer profile alongside *2 (rs1799853)
+  chromosome: "10"
+  pos_grch37: 96741053
+  pos_grch38: 94981296
 
 - rsid: rs12248560
   gene: CYP2C19
   note: CYP2C19*17 ultrarapid metabolizer — completes clopidogrel profile alongside *2 (rs4244285)
+  chromosome: "10"
+  pos_grch37: 96521657
+  pos_grch38: 94761900
 
 - rsid: rs3892097
   gene: CYP2D6
   note: CYP2D6*4 — most common LOF in Europeans (complements rs1065852 *10)
+  chromosome: "22"
+  pos_grch37: 42524947
+  pos_grch38: 42128945
 
 - rsid: rs776746
   gene: CYP3A5
   note: CYP3A5*3 — tacrolimus dosing (CPIC Level A)
   name: CYP3A5*3
+  chromosome: "7"
+  pos_grch37: 99270539
+  pos_grch38: 99672916
 
 - rsid: rs1142345
   gene: TPMT
   cluster: TPMT
   note: TPMT*3C — thiopurine dosing (CPIC Level A; with rs1800460 resolves *3A/*3B/*3C)
+  chromosome: "6"
+  pos_grch37: 18130918
+  pos_grch38: 18130687
 
 - rsid: rs1800460
   gene: TPMT
   cluster: TPMT
   note: TPMT*3B — thiopurine dosing (CPIC Level A; with rs1142345 resolves *3A/*3B/*3C)
+  chromosome: "6"
+  pos_grch37: 18139228
+  pos_grch38: 18138997
 
 - rsid: rs116855232
   gene: NUDT15
-  note: Thiopurine toxicity (CPIC Level A; critical in East Asian populations, complements TPMT cluster)
+  note: Thiopurine toxicity (CPIC Level A; prominent in East Asian populations, complements TPMT cluster)
+  chromosome: "13"
+  pos_grch37: 48619855
+  pos_grch38: 48045719
 
 - rsid: rs34637584
   gene: LRRK2
   note: G2019S — most common monogenic Parkinson's variant
+  chromosome: "12"
+  pos_grch37: 40734202
+  pos_grch38: 40340400

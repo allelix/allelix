@@ -34,6 +34,7 @@ from allelix.parsers._helpers import (
     is_haploid_call,
     is_padding_only,
     open_genotype_text,
+    open_probe_text,
     parse_array_position,
     split_csv_line,
     split_genotype,
@@ -91,7 +92,7 @@ class FTDNAParser(GenotypeParser):
         order, which has silently mislabeled formats before.
         """
         try:
-            with open_genotype_text(file_path) as fh:
+            with open_probe_text(file_path) as fh:
                 for _ in range(SNIFF_LINE_LIMIT):
                     line = fh.readline()
                     if not line:

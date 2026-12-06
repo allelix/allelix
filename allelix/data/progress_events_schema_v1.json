@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://allelix.io/schemas/progress-events-v1.json",
+  "title": "Allelix NDJSON Progress Event (v1)",
+  "description": "Single-line JSON object emitted to stderr when --progress-json is enabled.",
+  "type": "object",
+  "required": ["event", "stage", "status", "percent", "current", "total", "message", "ts"],
+  "additionalProperties": false,
+  "properties": {
+    "event": {
+      "type": "string",
+      "const": "stage",
+      "description": "Event discriminator."
+    },
+    "stage": {
+      "type": "string",
+      "enum": ["parse", "annotate", "report", "db_download", "db_build"],
+      "description": "Execution stage producing this event."
+    },
+    "status": {
+      "type": "string",
+      "enum": ["start", "progress", "done", "error"],
+      "description": "Lifecycle status of the stage."
+    },
+    "percent": {
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "maximum": 100,
+      "description": "Completion percentage (0-100) when determinable, or null."
+    },
+    "current": {
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "description": "Completed unit count (variants or bytes) when available, or null."
+    },
+    "total": {
+      "type": ["integer", "null"],
+      "minimum": 0,
+      "description": "Total expected unit count when known, or null."
+    },
+    "message": {
+      "type": "string",
+      "description": "Human-readable informational status or error description."
+    },
+    "ts": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO-8601 timestamp ending in Z."
+    }
+  }
+}

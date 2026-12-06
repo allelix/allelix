@@ -13,6 +13,7 @@ from allelix.parsers._helpers import (
     check_gzip_start,
     quiet_input_notices,
 )
+from allelix.parsers._non_genotype import sniff_non_genotype_hint
 from allelix.parsers.ancestrydna import AncestryDNAParser
 from allelix.parsers.base import GenotypeParser
 from allelix.parsers.decodeme import DeCODEmeParser
@@ -91,6 +92,11 @@ def detect_parser(file_path: Path) -> GenotypeParser:
             if parser.can_parse(file_path):
                 return parser
     check_gzip_start(file_path)
+    hint = sniff_non_genotype_hint(file_path)
+    if hint is not None:
+        raise ParserNotFoundError(
+            f"Allelix doesn't recognise the format of {display_filename(file_path)!r}. {hint}"
+        )
     raise ParserNotFoundError(
         f"Allelix doesn't recognise the format of {display_filename(file_path)!r}. "
         "Use the original "

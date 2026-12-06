@@ -9,10 +9,14 @@ structurally similar formats.
 
 from __future__ import annotations
 
+import bz2
+import codecs
 import copy
 import functools
 import io
 import logging
+import lzma
+import struct
 import zipfile
 import zlib
 from contextlib import contextmanager, suppress
@@ -151,7 +155,13 @@ class _GzipMembers(io.RawIOBase):
     warning comes from a parse.
     """
 
-    def __init__(self, file_path: Path, raw: IO[bytes] | None = None) -> None:
+    def __init__(
+        self,
+        file_path: Path,
+        raw: IO[bytes] | None = None,
+        *,
+        max_trailing: int | None = None,
+    ) -> None:
         super().__init__()
         self._path = file_path
         # ``raw`` is a stream inside a container (a zip member): it is read
@@ -159,11 +169,13 @@ class _GzipMembers(io.RawIOBase):
         # file itself, is skipped.
         self._in_container = raw is not None
         self._raw = raw if raw is not None else open(file_path, "rb")  # noqa: SIM115
+        self._max_trailing = max_trailing
         self._in = b""  # compressed bytes read but not yet decompressed
         self._out = b""  # decompressed bytes; those before _pos are already returned
         self._pos = 0
         self._decomp: zlib._Decompress | None = None
         self._members = 0
+        self._raw_bytes = 0
         self._done = False
         # In a container, the first and last compressed bytes seen on the
         # forward read stand in for the seek-based BGZF end-block check.
@@ -172,6 +184,7 @@ class _GzipMembers(io.RawIOBase):
 
     def _read_raw(self, size: int = -1) -> bytes:
         data = self._raw.read(size)
+        self._raw_bytes += len(data)
         if self._in_container and data:
             if len(self._head) < 14:
                 self._head += data[: 14 - len(self._head)]
@@ -198,12 +211,15 @@ class _GzipMembers(io.RawIOBase):
         if self._decomp is None:
             self._start_member()
             return
-        data = self._in or self._read_raw(_READ_CHUNK)
-        self._in = b""
+        if self._decomp.unconsumed_tail:
+            data = self._decomp.unconsumed_tail
+        else:
+            data = self._in or self._read_raw(_READ_CHUNK)
+            self._in = b""
         if not data:
             raise _damaged(self._path, "the compressed data ends in the middle of a block")
         try:
-            self._out = self._decomp.decompress(data)
+            self._out = self._decomp.decompress(data, _READ_CHUNK)
             self._pos = 0
         except zlib.error as exc:
             raise _damaged(self._path, f"corrupt compressed data: {exc}") from exc
@@ -213,6 +229,13 @@ class _GzipMembers(io.RawIOBase):
             self._members += 1
 
     def _start_member(self) -> None:
+        if (
+            self._max_trailing is not None
+            and self._members >= 1024
+            and self._raw_bytes >= max(self._max_trailing * 2, _READ_CHUNK * 2)
+        ):
+            self._done = True
+            return
         while len(self._in) < 2:
             more = self._read_raw(_READ_CHUNK)
             if not more:
@@ -231,13 +254,23 @@ class _GzipMembers(io.RawIOBase):
             return
         if self._members == 0:
             raise _damaged(self._path, "not gzip data")
-        trailing = len(self._in) + len(self._read_raw())
+        trailing = len(self._in)
         self._in = b""
+        capped = False
+        while True:
+            if self._max_trailing is not None and trailing >= self._max_trailing:
+                capped = True
+                break
+            more = self._read_raw(_READ_CHUNK)
+            if not more:
+                break
+            trailing += len(more)
         self._done = True
+        count_text = f"at least {trailing}" if capped else f"{trailing}"
         _warn_once(
             self._path,
             "trailing",
-            f"{display_filename(self._path)}: ignored {trailing} bytes after the end of the "
+            f"{display_filename(self._path)}: ignored {count_text} bytes after the end of the "
             "compressed data (they are not gzip data); every complete record was read",
         )
 
@@ -273,29 +306,32 @@ _GZIP_PROBE_BYTES = 64 << 10
 
 
 def check_gzip_start(file_path: Path) -> None:
-    """Raise ``DamagedFileError`` when a gzip file's start cannot be decompressed.
+    """Raise ``DamagedFileError`` when a gzip or zip-wrapped start cannot be decompressed.
 
-    For a file no parser claimed: a cut within its first bytes leaves no
-    line to recognise, and is damage, not an unknown format. At most
-    ``_GZIP_PROBE_BYTES`` are read and produced. A complete first member,
-    or a start that fills that budget, is not damage; nor is a file that is
-    not gzip.
+    For a file no parser claimed: a cut within its first bytes (including in a
+    later gzip member reached within the probe budget) is damage, not an
+    unknown format. At most ``_GZIP_PROBE_BYTES`` are produced; a complete
+    stream or a start that fills that budget is not damage, nor is a plain
+    uncompressed file.
     """
     try:
         with open(file_path, "rb") as raw:
-            head = raw.read(_GZIP_PROBE_BYTES)
+            magic = raw.read(4)
     except OSError:
         return
-    if head[:2] != GZIP_MAGIC:
-        return
-    decomp = zlib.decompressobj(wbits=31)
-    try:
-        out = decomp.decompress(head, _GZIP_PROBE_BYTES)
-    except zlib.error as exc:
-        raise _damaged(file_path, f"corrupt compressed data: {exc}") from exc
-    whole_file_read = len(head) < _GZIP_PROBE_BYTES
-    if not decomp.eof and whole_file_read and len(out) < _GZIP_PROBE_BYTES:
-        raise _damaged(file_path, "the compressed data ends in the middle of a block")
+    if magic in _ZIP_MAGICS or magic[:2] == GZIP_MAGIC:
+        try:
+            with quiet_input_notices():
+                fh, bounded = _open_probe_text_with_reader(
+                    file_path, max_bytes=_GZIP_PROBE_BYTES, errors="replace"
+                )
+                with fh:
+                    while fh.read(_READ_CHUNK):
+                        pass
+                    if bounded.lookahead_error is not None:
+                        raise bounded.lookahead_error
+        except OSError:
+            return
 
 
 def _is_debris(info: zipfile.ZipInfo) -> bool:
@@ -365,6 +401,127 @@ def check_container(file_path: Path) -> None:
         raise _damaged(file_path, f"the zip directory is missing or corrupt: {exc}") from exc
 
 
+class _BoundedCompressedZipMember:
+    """Stream a BZIP2 or LZMA zip member with per-call ``max_length`` bounds.
+
+    Python's ``zipfile.ZipExtFile`` passes ``max_length`` only to zlib
+    (``ZIP_DEFLATED``) and calls ``BZ2Decompressor.decompress(data)`` /
+    ``LZMADecompressor.decompress(data)`` unbounded. Streaming the member's
+    validated compressed payload directly caps every decoder call to the
+    caller's buffer size while still verifying CRC-32 at EOF.
+    """
+
+    def __init__(self, file_path: Path, info: zipfile.ZipInfo) -> None:
+        self._name = info.filename
+        self._compress_type = info.compress_type
+        self._flag_bits = info.flag_bits
+        self._comp_left = info.compress_size
+        self._expected_crc = info.CRC
+        self._running_crc = 0
+        self._eof = False
+        self._crc_checked = False
+        self._closed = False
+        self._lzma_hdr = b""
+        self._decomp: bz2.BZ2Decompressor | lzma.LZMADecompressor | None = (
+            bz2.BZ2Decompressor() if info.compress_type == zipfile.ZIP_BZIP2 else None
+        )
+        self._raw = open(file_path, "rb")  # noqa: SIM115
+        try:
+            self._raw.seek(info.header_offset)
+            hdr = self._raw.read(30)
+            if len(hdr) != 30 or hdr[:4] != ZIP_MAGIC:
+                raise zipfile.BadZipFile("Bad magic number for file header")
+            fname_len, extra_len = struct.unpack("<HH", hdr[26:30])
+            self._raw.seek(info.header_offset + 30 + fname_len + extra_len)
+        except BaseException:
+            self.close()
+            raise
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
+    def close(self) -> None:
+        if not self._closed:
+            self._closed = True
+            self._raw.close()
+
+    def _read_compressed(self, limit: int = _READ_CHUNK) -> bytes:
+        want = min(limit, self._comp_left)
+        if want <= 0:
+            return b""
+        data = self._raw.read(want)
+        if not data:
+            raise EOFError("Truncated compressed zip member")
+        self._comp_left -= len(data)
+        return data
+
+    def _finish_crc(self) -> None:
+        self._eof = True
+        if not self._crc_checked:
+            self._crc_checked = True
+            if self._comp_left > 0 or (
+                self._decomp is not None and bool(self._decomp.unused_data)
+            ):
+                raise zipfile.BadZipFile(
+                    f"Compressed stream for {self._name!r} ended before declared compressed extent"
+                )
+            if self._running_crc != self._expected_crc:
+                raise zipfile.BadZipFile(f"Bad CRC-32 for file {self._name!r}")
+
+    def read(self, size: int = -1) -> bytes:
+        if self._closed:
+            raise ValueError("I/O operation on closed file.")
+        if self._eof or size == 0:
+            return b""
+        limit = _READ_CHUNK if size < 0 else size
+        while not self._eof:
+            chunk = b""
+            if self._decomp is None:
+                while len(self._lzma_hdr) < 4:
+                    more = self._read_compressed(max(4, min(_READ_CHUNK, self._comp_left)))
+                    if not more:
+                        raise zipfile.BadZipFile("Truncated LZMA header in zip member")
+                    self._lzma_hdr += more
+                (psize,) = struct.unpack("<H", self._lzma_hdr[2:4])
+                if psize == 0 or psize > 64:
+                    raise zipfile.BadZipFile(f"Invalid LZMA properties size: {psize}")
+                need = 4 + psize
+                while len(self._lzma_hdr) < need:
+                    more = self._read_compressed(
+                        max(need - len(self._lzma_hdr), min(_READ_CHUNK, self._comp_left))
+                    )
+                    if not more:
+                        raise zipfile.BadZipFile("Truncated LZMA properties in zip member")
+                    self._lzma_hdr += more
+                props = self._lzma_hdr[4:need]
+                chunk = self._lzma_hdr[need:]
+                self._lzma_hdr = b""
+                self._decomp = lzma.LZMADecompressor(
+                    lzma.FORMAT_RAW,
+                    filters=[
+                        lzma._decode_filter_properties(lzma.FILTER_LZMA1, props)  # type: ignore[attr-defined]
+                    ],
+                )
+            elif self._decomp.needs_input:
+                if self._comp_left <= 0:
+                    if not self._decomp.eof and (
+                        self._compress_type == zipfile.ZIP_BZIP2 or (self._flag_bits & 0x02)
+                    ):
+                        raise EOFError("Compressed zip member ended before end-of-stream marker")
+                    self._finish_crc()
+                    break
+                chunk = self._read_compressed(_READ_CHUNK)
+            out = self._decomp.decompress(chunk, max_length=limit)
+            if out:
+                self._running_crc = zlib.crc32(out, self._running_crc) & 0xFFFFFFFF
+            if self._decomp.eof:
+                self._finish_crc()
+            if out:
+                return out
+        return b""
+
+
 class _ZipMember(io.RawIOBase):
     """Stream the single member of a zip, naming damage and stopping at the size cap.
 
@@ -378,7 +535,7 @@ class _ZipMember(io.RawIOBase):
     def __init__(self, file_path: Path) -> None:
         super().__init__()
         self._archive: zipfile.ZipFile | None = None
-        self._member: IO[bytes] | None = None
+        self._member: IO[bytes] | _BoundedCompressedZipMember | None = None
         self._path = file_path
         self._declared = 0
         self._read = 0
@@ -394,7 +551,20 @@ class _ZipMember(io.RawIOBase):
             unbounded = copy.copy(info)
             # Far past the cap, so the cap and size checks below run first.
             unbounded.file_size = 1 << 62
-            self._member = self._archive.open(unbounded)
+            try:
+                member = self._archive.open(unbounded)
+            except zipfile.BadZipFile as exc:
+                raise _damaged(file_path, f"corrupt zip member: {exc}") from exc
+            if info.compress_type in (zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA):
+                # Local header, overlap, and flag checks ran in open() with zero
+                # decompression; switch to the max_length-capped reader.
+                member.close()
+                try:
+                    self._member = _BoundedCompressedZipMember(file_path, info)
+                except zipfile.BadZipFile as exc:
+                    raise _damaged(file_path, f"corrupt zip member: {exc}") from exc
+            else:
+                self._member = member
         except BaseException:
             # Preserve the meaningful refusal even if acquired-resource cleanup
             # also fails. close() attempts every acquired resource and the base.
@@ -433,8 +603,15 @@ class _ZipMember(io.RawIOBase):
             raise ValueError("I/O operation on closed file.")
         try:
             data = member.read(len(buffer))
-        except (zipfile.BadZipFile, zlib.error, EOFError, ValueError) as exc:
-            # A CRC failure, corrupt deflate data or a member cut short.
+        except (
+            zipfile.BadZipFile,
+            zlib.error,
+            EOFError,
+            ValueError,
+            OSError,
+            lzma.LZMAError,
+        ) as exc:
+            # A CRC failure, corrupt compressed data or a member cut short.
             raise _damaged(self._path, f"corrupt zip member: {exc}") from exc
         self._read += len(data)
         if self._read > self._declared:
@@ -469,11 +646,23 @@ class _StrayPrefixText(io.TextIOBase):
     (input notice ``input_stray_characters``).
     """
 
-    def __init__(self, inner: TextIO, file_path: Path) -> None:
+    def __init__(
+        self,
+        inner: TextIO,
+        file_path: Path,
+        *,
+        bounded: _BoundedBinaryReader | None = None,
+    ) -> None:
         super().__init__()
         self._inner = inner
         self._path = file_path
         self._first = True
+        self._bounded = bounded
+
+    @property
+    def probe_exhausted(self) -> bool:
+        """True when a bounded probe stopped because its byte budget ran out (not EOF)."""
+        return self._bounded is not None and self._bounded.exhausted
 
     def readable(self) -> bool:
         return True
@@ -518,6 +707,312 @@ class _StrayPrefixText(io.TextIOBase):
     def close(self) -> None:
         self._inner.close()
         super().close()
+
+
+def _utf8_seq_length(lead: int) -> int:
+    """Expected byte length for a UTF-8 lead byte (RFC 3629), or 0 if invalid."""
+    if 0xC2 <= lead <= 0xDF:
+        return 2
+    if 0xE0 <= lead <= 0xEF:
+        return 3
+    if 0xF0 <= lead <= 0xF4:
+        return 4
+    return 0
+
+
+def _is_valid_utf8_prefix(seq: bytes) -> bool:
+    """True when ``seq`` (1..4 bytes) is a legal RFC 3629 UTF-8 sequence or prefix."""
+    if not seq:
+        return True
+    b0 = seq[0]
+    expected = _utf8_seq_length(b0)
+    if expected == 0 or len(seq) > expected:
+        return False
+    if len(seq) >= 2:
+        b1 = seq[1]
+        if b0 == 0xE0:
+            if not 0xA0 <= b1 <= 0xBF:
+                return False
+        elif b0 == 0xED:
+            if not 0x80 <= b1 <= 0x9F:  # exclude UTF-16 surrogates U+D800..U+DFFF
+                return False
+        elif b0 == 0xF0:
+            if not 0x90 <= b1 <= 0xBF:
+                return False
+        elif b0 == 0xF4:
+            if not 0x80 <= b1 <= 0x8F:  # exclude > U+10FFFF
+                return False
+        elif not 0x80 <= b1 <= 0xBF:
+            return False
+    return all(0x80 <= b <= 0xBF for b in seq[2:])
+
+
+class _BoundedBinaryReader(io.RawIOBase):
+    """Cap total decompressed bytes yielded from an underlying binary stream."""
+
+    def __init__(
+        self,
+        inner: io.RawIOBase | io.BufferedIOBase | IO[bytes],
+        limit: int,
+    ) -> None:
+        super().__init__()
+        self._inner = inner
+        self._remaining = max(0, limit)
+        self._probed_eof = False
+        self.exhausted = False
+        self.lookahead_bytes: bytes = b""
+        self.lookahead_error: DamagedFileError | None = None
+
+    def _probe_more(self) -> bytes:
+        """Bounded lookahead (<= 3 bytes) across short reads until 3 bytes or physical EOF."""
+        if self._probed_eof:
+            return self.lookahead_bytes
+        self._probed_eof = True
+        chunks: list[bytes] = []
+        got = 0
+        try:
+            while got < 3:
+                peek = self._inner.read(3 - got)
+                if not peek:
+                    break
+                chunks.append(peek)
+                got += len(peek)
+        except DamagedFileError as exc:
+            self.exhausted = True
+            self.lookahead_error = exc
+            self.lookahead_bytes = b"".join(chunks)
+            return self.lookahead_bytes
+        except OSError:
+            self.exhausted = True
+            self.lookahead_bytes = b"".join(chunks)
+            return self.lookahead_bytes
+        self.lookahead_bytes = b"".join(chunks)
+        self.exhausted = bool(self.lookahead_bytes)
+        return self.lookahead_bytes
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer: memoryview) -> int:  # type: ignore[override]
+        if self._remaining <= 0:
+            self._probe_more()
+            return 0
+        want = min(len(buffer), self._remaining)
+        data = self._inner.read(want)
+        if not data:
+            self._probed_eof = True
+            return 0
+        self._remaining -= len(data)
+        if self._remaining == 0 and not self._probed_eof:
+            self._probe_more()
+        n = len(data)
+        buffer[:n] = data
+        return n
+
+    def close(self) -> None:
+        if not self.closed:
+            self._inner.close()
+        super().close()
+
+
+class _ProbeTextStream(io.TextIOBase):
+    """Incremental UTF-8 + universal-newline text stream over a bounded binary probe.
+
+    Preserves Python's incremental UTF-8 and universal-newline decoder state
+    across reads (including gzip member boundaries) and discards only a
+    validated incomplete trailing multi-byte UTF-8 suffix when the probe byte
+    budget runs out mid-character. Malformed UTF-8 (including surrogates like
+    ``ED A0 80``, overlongs, or > U+10FFFF) and truncated UTF-8 at physical EOF
+    still raise ``UnicodeDecodeError`` under ``errors="strict"``.
+    """
+
+    def __init__(
+        self,
+        bounded: _BoundedBinaryReader,
+        *,
+        errors: str = "strict",
+        chunk_size: int = _READ_CHUNK,
+    ) -> None:
+        super().__init__()
+        self._bounded = bounded
+        self._errors = errors
+        self._utf8_decoder = codecs.getincrementaldecoder("utf-8-sig")(errors)
+        self._decoder = io.IncrementalNewlineDecoder(self._utf8_decoder, translate=True)
+        self._chunk_size = max(1, chunk_size)
+        self._buf = ""
+        self._pos = 0
+        self._eof = False
+
+    def readable(self) -> bool:
+        return True
+
+    def _validate_and_drop_pending_utf8(self) -> None:
+        """Validate pending UTF-8 prefix with lookahead before discarding at budget cut."""
+        pending, _flag = self._utf8_decoder.getstate()
+        if not pending:
+            return
+        expected = _utf8_seq_length(pending[0])
+        need = max(0, expected - len(pending))
+        extra = self._bounded.lookahead_bytes[:need]
+        combined = pending + extra
+        complete = expected > 0 and len(combined) == expected
+        valid_prefix = expected > 0 and _is_valid_utf8_prefix(combined)
+        if not valid_prefix or (not complete and self._bounded.lookahead_error is None):
+            if self._errors == "strict":
+                self._utf8_decoder.decode(b"", final=True)
+            return
+        if complete:
+            probe_dec = codecs.getincrementaldecoder("utf-8-sig")("strict")
+            probe_dec.setstate(self._utf8_decoder.getstate())
+            try:
+                probe_dec.decode(extra, final=False)
+            except UnicodeDecodeError:
+                if self._errors == "strict":
+                    raise
+                return
+        self._utf8_decoder.setstate((b"", 0))
+
+    def _fill(self) -> bool:
+        if self._eof:
+            return False
+        while self._pos >= len(self._buf):
+            raw = self._bounded.read(self._chunk_size)
+            if not raw:
+                self._eof = True
+                if self._bounded.exhausted:
+                    self._validate_and_drop_pending_utf8()
+                tail = self._decoder.decode(b"", final=True)
+                if tail:
+                    self._buf = tail
+                    self._pos = 0
+                    return True
+                return False
+            text = self._decoder.decode(raw, final=False)
+            if text:
+                self._buf = text
+                self._pos = 0
+                return True
+        return True
+
+    def readline(self, size: int | None = -1) -> str:  # type: ignore[override]
+        self._checkClosed()
+        limit = None if size is None or size < 0 else size
+        if limit == 0:
+            return ""
+        parts: list[str] = []
+        remaining = limit
+        while True:
+            if self._pos >= len(self._buf) and not self._fill():
+                break
+            avail = self._buf[self._pos :]
+            nl = avail.find("\n")
+            take = nl + 1 if nl != -1 else len(avail)
+            if remaining is not None and take > remaining:
+                take = remaining
+            parts.append(avail[:take])
+            self._pos += take
+            if nl != -1 and take == nl + 1:
+                break
+            if remaining is not None:
+                remaining -= take
+                if remaining <= 0:
+                    break
+        return "".join(parts)
+
+    def read(self, size: int | None = -1) -> str:
+        self._checkClosed()
+        limit = None if size is None or size < 0 else size
+        if limit == 0:
+            return ""
+        parts: list[str] = []
+        remaining = limit
+        while True:
+            if self._pos >= len(self._buf) and not self._fill():
+                break
+            avail = self._buf[self._pos :]
+            take = len(avail) if remaining is None else min(len(avail), remaining)
+            parts.append(avail[:take])
+            self._pos += take
+            if remaining is not None:
+                remaining -= take
+                if remaining <= 0:
+                    break
+        return "".join(parts)
+
+    def close(self) -> None:
+        if not self.closed:
+            self._bounded.close()
+        super().close()
+
+
+def open_probe_text(
+    file_path: Path,
+    *,
+    max_bytes: int = _GZIP_PROBE_BYTES,
+    errors: str = "strict",
+) -> TextIO:
+    """Open ``file_path`` for bounded format detection with stray-prefix handling."""
+    inner, bounded = _open_probe_text_with_reader(file_path, max_bytes=max_bytes, errors=errors)
+    return cast("TextIO", _StrayPrefixText(inner, file_path, bounded=bounded))
+
+
+def _open_probe_text(
+    file_path: Path,
+    *,
+    max_bytes: int = _GZIP_PROBE_BYTES,
+    errors: str = "strict",
+) -> TextIO:
+    """Open ``file_path`` with a strict ``max_bytes`` decompressed-input budget."""
+    inner, _bounded = _open_probe_text_with_reader(file_path, max_bytes=max_bytes, errors=errors)
+    return inner
+
+
+def _open_probe_text_with_reader(
+    file_path: Path,
+    *,
+    max_bytes: int = _GZIP_PROBE_BYTES,
+    errors: str = "strict",
+) -> tuple[TextIO, _BoundedBinaryReader]:
+    """Open ``file_path`` with a strict ``max_bytes`` decompressed-input budget."""
+    buf_size = max(1, min(_READ_CHUNK, max_bytes))
+    with open(file_path, "rb") as raw:
+        magic = raw.read(4)
+    if magic in _ZIP_MAGICS:
+        member = io.BufferedReader(_ZipMember(file_path), buf_size)
+        try:
+            head = member.peek(4)[:4]
+            if head in _ZIP_MAGICS:
+                raise InputContainerError(
+                    f"{display_filename(file_path)} is a zip file holding another zip file. "
+                    "Unzip it until you reach the genotype file, and pass that file."
+                )
+        except BaseException:
+            member.close()
+            raise
+        gzipped = head[:2] == GZIP_MAGIC
+        inner: io.RawIOBase | io.BufferedIOBase = (
+            _GzipMembers(file_path, raw=member, max_trailing=max_bytes) if gzipped else member
+        )
+        bounded = _BoundedBinaryReader(inner, max_bytes)
+        return (
+            cast("TextIO", _ProbeTextStream(bounded, errors=errors, chunk_size=buf_size)),
+            bounded,
+        )
+    if magic[:2] == GZIP_MAGIC:
+        bounded = _BoundedBinaryReader(
+            _GzipMembers(file_path, max_trailing=max_bytes),
+            max_bytes,
+        )
+        return (
+            cast("TextIO", _ProbeTextStream(bounded, errors=errors, chunk_size=buf_size)),
+            bounded,
+        )
+    raw_file = open(file_path, "rb")  # noqa: SIM115
+    bounded = _BoundedBinaryReader(raw_file, max_bytes)
+    return (
+        cast("TextIO", _ProbeTextStream(bounded, errors=errors, chunk_size=buf_size)),
+        bounded,
+    )
 
 
 def open_genotype_text(file_path: Path, errors: str = "strict") -> TextIO:

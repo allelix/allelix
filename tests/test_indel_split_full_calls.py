@@ -110,7 +110,7 @@ def test_merged_indel_roundtrip_re_resolves_with_the_same_caches(tmp_path, build
     assert signature(first) == signature(second)
     assert {a["rsid"] for a in findings(first, "gwas")} == {RS, OTHER}
     assert "ALLELIX_ALT_RSID" not in out.read_text(), "Q2 still applies to indels"
-    assert first["schema_version"] == second["schema_version"] == "17"
+    assert first["schema_version"] == second["schema_version"] == "18"
     full(first)
     full(second)
 

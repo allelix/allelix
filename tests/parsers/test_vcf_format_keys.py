@@ -73,12 +73,32 @@ def test_the_key_cache_is_bounded():
 
 def test_format_layout_duplicate_keys_and_cache_bound():
     vcf._FORMAT_LAYOUT.clear()
-    assert vcf._format_layout("GT:GQ:DP:FT") == (0, 3, 1, 2)
+    assert vcf._format_layout("GT:GQ:DP:FT") == (0, 3, 1, 2, -1)
+    assert vcf._format_layout("GT:GQ:DP:FT:PS") == (0, 3, 1, 2, 4)
     assert vcf._format_layout("GT:GT") is None
     assert vcf._format_layout("GT:FT:FT") is None
+    assert vcf._format_layout("GT:PS:PS") is None
     for n in range(vcf._FORMAT_LAYOUT_MAX + 200):
-        assert vcf._format_layout(f"GT:K{n}:GQ") == (0, -1, 2, -1)
+        assert vcf._format_layout(f"GT:K{n}:GQ") == (0, -1, 2, -1, -1)
     assert len(vcf._FORMAT_LAYOUT) <= vcf._FORMAT_LAYOUT_MAX
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (None, None),
+        ("", None),
+        (".", None),
+        ("0", 0),
+        ("12345", 12345),
+        ("-1", None),
+        ("12.5", None),
+        ("abc", None),
+        (" 42 ", None),
+    ],
+)
+def test_parse_ps_raw_strict_integer(raw: str | None, expected: int | None) -> None:
+    assert vcf._parse_ps_raw(raw) == expected
 
 
 @pytest.mark.parametrize(

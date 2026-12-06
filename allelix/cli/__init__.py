@@ -17,7 +17,7 @@ import contextlib
 import signal
 import sys
 import threading
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import click
 
@@ -27,7 +27,7 @@ from allelix.parsers import DamagedFileError, InputContainerError
 from allelix.reports import UnwritableDestinationError
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
     from types import FrameType
 
 # Signals that end a command through its normal exit, so every staging entry
@@ -124,6 +124,63 @@ def _replace_unencodable_output(stream: object) -> None:
     reconfigure(errors=_ESCAPE_OR_REPLACE if errors == "surrogateescape" else "replace")
 
 
+def _option_arities(cmd: click.Command) -> dict[str, int]:
+    """Map every option string on ``cmd`` to the number of following value tokens it consumes."""
+    arities: dict[str, int] = {}
+    for param in cmd.params:
+        if not isinstance(param, click.Option):
+            continue
+        takes = 0 if (param.is_flag or param.count) else max(1, param.nargs)
+        for opt in (*param.opts, *param.secondary_opts):
+            arities[opt] = takes
+    return arities
+
+
+def _has_progress_json_option(cmd: click.Command, argv: Sequence[str]) -> bool:
+    """True when ``--progress-json`` appears as an option on a command that parses it."""
+    current: click.Command = cmd
+    arities = _option_arities(current)
+    i = 0
+    n = len(argv)
+    while i < n:
+        tok = argv[i]
+        if isinstance(current, click.Group):
+            if tok == "--":
+                i += 1
+                if i < n and argv[i] in current.commands:
+                    current = current.commands[argv[i]]
+                    arities = _option_arities(current)
+                    i += 1
+                    continue
+                return False
+            if tok.startswith("-"):
+                if tok == "--progress-json" and "--progress-json" in arities:
+                    return True
+                if "=" in tok:
+                    i += 1
+                    continue
+                i += 1 + arities.get(tok, 0)
+                continue
+            if tok in current.commands:
+                current = current.commands[tok]
+                arities = _option_arities(current)
+            i += 1
+            continue
+
+        if tok == "--":
+            return False
+        if tok == "--progress-json":
+            return "--progress-json" in arities
+        if tok.startswith("-"):
+            if "=" in tok:
+                i += 1
+                continue
+            i += 1 + arities.get(tok, 0)
+            continue
+        i += 1
+    return False
+
+
 class _Group(click.Group):
     """Click group that reports a damaged or unreadable file as a plain error.
 
@@ -134,6 +191,54 @@ class _Group(click.Group):
     SIGTERM and SIGHUP end the command as a normal exit would, with status
     128 + the signal number (2.6.1).
     """
+
+    def main(
+        self,
+        args: Sequence[str] | None = None,
+        prog_name: str | None = None,
+        complete_var: str | None = None,
+        standalone_mode: bool = True,
+        windows_expand_args: bool = True,
+        **extra: Any,  # noqa: ANN401 - Click Group.main forwards arbitrary context kwargs
+    ) -> Any:  # noqa: ANN401 - Click Group.main return type
+        argv = list(sys.argv[1:]) if args is None else list(args)
+        want_progress_json = _has_progress_json_option(self, argv)
+        if not want_progress_json:
+            return super().main(
+                args=args,
+                prog_name=prog_name,
+                complete_var=complete_var,
+                standalone_mode=standalone_mode,
+                windows_expand_args=windows_expand_args,
+                **extra,
+            )
+        try:
+            return super().main(
+                args=args,
+                prog_name=prog_name,
+                complete_var=complete_var,
+                standalone_mode=False,
+                windows_expand_args=windows_expand_args,
+                **extra,
+            )
+        except click.ClickException as exc:
+            from allelix.cli._progress import ProgressEmitter
+
+            ProgressEmitter().error(exc.format_message(), stage="parse")
+            if standalone_mode:
+                sys.exit(exc.exit_code)
+            raise
+        except click.exceptions.Abort:
+            from allelix.cli._progress import ProgressEmitter
+
+            ProgressEmitter().error("Aborted.", stage="parse")
+            if standalone_mode:
+                sys.exit(1)
+            raise
+        except click.exceptions.Exit as exc:
+            if standalone_mode:
+                sys.exit(exc.exit_code)
+            return exc.exit_code
 
     def invoke(self, ctx: click.Context) -> object:
         for stream in (sys.stdout, sys.stderr):

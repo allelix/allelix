@@ -42,7 +42,19 @@ def display_filename(path_or_name: Path | str) -> str:
     emit lone surrogates in JSON.
     """
     name = path_or_name.name if isinstance(path_or_name, Path) else path_or_name
-    return os.fsencode(name).decode("utf-8", "replace")
+    try:
+        return os.fsencode(name).decode("utf-8", "replace")
+    except UnicodeEncodeError:
+        return sanitize_display_text(name)
+
+
+def sanitize_display_text(value: str) -> str:
+    """Replace any lone UTF-16 surrogates in ``value`` with U+FFFD for safe UTF-8 output."""
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return "".join("\ufffd" if 0xD800 <= ord(ch) <= 0xDFFF else ch for ch in value)
+    return value
 
 
 def same_destination(first: Path, second: Path) -> bool:

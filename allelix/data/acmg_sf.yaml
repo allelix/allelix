@@ -1,0 +1,106 @@
+# ACMG SF v3.3 informational reference gene list (84 genes).
+# Source: Lee et al. (ACMG Secondary Findings Working Group),
+# Genetics in Medicine 27(8):101454 (2025); tracked by NCBI ClinVar at
+# https://www.ncbi.nlm.nih.gov/clinvar/docs/acmg/
+#
+# Framing: informational reference gene-list filter only — not a medical test
+# or diagnosis.
+
+name: acmg-sf
+version: "3.3"
+title: "ACMG SF v3.3 Reference Gene List"
+citation: "Lee et al. (ACMG Secondary Findings Working Group), Genetics in Medicine 27(8):101454 (2025)"
+source_url: "https://www.ncbi.nlm.nih.gov/clinvar/docs/acmg/"
+disclaimer: >-
+  Informational reference gene-list filter based on ACMG SF v3.3 (84 genes).
+  Not a medical test or diagnosis; absence of findings does not imply a
+  normal result or full coverage of any gene.
+genes:
+  # Cancer predisposition (28)
+  - {symbol: APC, category: cancer}
+  - {symbol: BMPR1A, category: cancer}
+  - {symbol: BRCA1, category: cancer}
+  - {symbol: BRCA2, category: cancer}
+  - {symbol: MAX, category: cancer}
+  - {symbol: MEN1, category: cancer}
+  - {symbol: MLH1, category: cancer}
+  - {symbol: MSH2, category: cancer}
+  - {symbol: MSH6, category: cancer}
+  - {symbol: MUTYH, category: cancer}
+  - {symbol: NF2, category: cancer}
+  - {symbol: PALB2, category: cancer}
+  - {symbol: PMS2, category: cancer}
+  - {symbol: PTEN, category: cancer}
+  - {symbol: RB1, category: cancer}
+  - {symbol: RET, category: cancer}
+  - {symbol: SDHAF2, category: cancer}
+  - {symbol: SDHB, category: cancer}
+  - {symbol: SDHC, category: cancer}
+  - {symbol: SDHD, category: cancer}
+  - {symbol: SMAD4, category: cancer}
+  - {symbol: STK11, category: cancer}
+  - {symbol: TMEM127, category: cancer}
+  - {symbol: TP53, category: cancer}
+  - {symbol: TSC1, category: cancer}
+  - {symbol: TSC2, category: cancer}
+  - {symbol: VHL, category: cancer}
+  - {symbol: WT1, category: cancer}
+  # Cardiovascular (43)
+  - {symbol: ACTA2, category: cardiovascular}
+  - {symbol: ACTC1, category: cardiovascular}
+  - {symbol: ACVRL1, category: cardiovascular}
+  - {symbol: APOB, category: cardiovascular}
+  - {symbol: BAG3, category: cardiovascular}
+  - {symbol: CALM1, category: cardiovascular}
+  - {symbol: CALM2, category: cardiovascular}
+  - {symbol: CALM3, category: cardiovascular}
+  - {symbol: CASQ2, category: cardiovascular}
+  - {symbol: COL3A1, category: cardiovascular}
+  - {symbol: DES, category: cardiovascular}
+  - {symbol: DSC2, category: cardiovascular}
+  - {symbol: DSG2, category: cardiovascular}
+  - {symbol: DSP, category: cardiovascular}
+  - {symbol: ENG, category: cardiovascular}
+  - {symbol: FBN1, category: cardiovascular}
+  - {symbol: FLNC, category: cardiovascular}
+  - {symbol: KCNH2, category: cardiovascular}
+  - {symbol: KCNQ1, category: cardiovascular}
+  - {symbol: LDLR, category: cardiovascular}
+  - {symbol: LMNA, category: cardiovascular}
+  - {symbol: MYBPC3, category: cardiovascular}
+  - {symbol: MYH11, category: cardiovascular}
+  - {symbol: MYH7, category: cardiovascular}
+  - {symbol: MYL2, category: cardiovascular}
+  - {symbol: MYL3, category: cardiovascular}
+  - {symbol: PCSK9, category: cardiovascular}
+  - {symbol: PKP2, category: cardiovascular}
+  - {symbol: PLN, category: cardiovascular}
+  - {symbol: PRKAG2, category: cardiovascular}
+  - {symbol: RBM20, category: cardiovascular}
+  - {symbol: RYR2, category: cardiovascular}
+  - {symbol: SCN5A, category: cardiovascular}
+  - {symbol: SMAD3, category: cardiovascular}
+  - {symbol: TGFBR1, category: cardiovascular}
+  - {symbol: TGFBR2, category: cardiovascular}
+  - {symbol: TMEM43, category: cardiovascular}
+  - {symbol: TNNC1, category: cardiovascular}
+  - {symbol: TNNI3, category: cardiovascular}
+  - {symbol: TNNT2, category: cardiovascular}
+  - {symbol: TPM1, category: cardiovascular}
+  - {symbol: TRDN, category: cardiovascular}
+  - {symbol: TTN, category: cardiovascular}
+  # Inborn errors of metabolism (6)
+  - {symbol: ABCD1, category: metabolism}
+  - {symbol: BTD, category: metabolism}
+  - {symbol: CYP27A1, category: metabolism}
+  - {symbol: GAA, category: metabolism}
+  - {symbol: GLA, category: metabolism}
+  - {symbol: OTC, category: metabolism}
+  # Miscellaneous (7)
+  - {symbol: ATP7B, category: miscellaneous}
+  - {symbol: CACNA1S, category: miscellaneous}
+  - {symbol: HFE, category: miscellaneous}
+  - {symbol: HNF1A, category: miscellaneous}
+  - {symbol: RPE65, category: miscellaneous}
+  - {symbol: RYR1, category: miscellaneous}
+  - {symbol: TTR, category: miscellaneous}

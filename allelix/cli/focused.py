@@ -27,6 +27,7 @@ from allelix.cli._options import (
     _NO_GNOMAD_OPT,
     _NO_UPDATE_OPT,
     _OUTPUT_OPT,
+    _PROGRESS_JSON_OPT,
     _REPORT_FORMAT_OPT,
     _SAMPLE_OPT,
     _SHOW_UNCHECKED_OPT,
@@ -115,6 +116,7 @@ def _not_for_pharma(name: str, default: object) -> Callable:
 @_NO_CADD_OPT
 @_SAMPLE_OPT
 @_SHOW_UNCHECKED_OPT
+@_PROGRESS_JSON_OPT
 def methylation(
     file_path: Path,
     fmt: str | None,
@@ -136,6 +138,7 @@ def methylation(
     no_cadd: bool,
     sample: str | None,
     show_unchecked: bool,
+    progress_json: bool,
 ) -> None:
     """Methylation-pathway-focused report (MTHFR, MTR, MTRR, COMT, CBS, …)."""
     excluded: set[str] = set()
@@ -165,6 +168,7 @@ def methylation(
         no_cadd=no_cadd,
         sample=sample,
         show_unchecked=show_unchecked,
+        progress_json=progress_json,
     )
 
 
@@ -189,6 +193,7 @@ def methylation(
 @_NO_CADD_OPT
 @_SAMPLE_OPT
 @_SHOW_UNCHECKED_OPT
+@_PROGRESS_JSON_OPT
 def pharmacogenomics(
     file_path: Path,
     fmt: str | None,
@@ -210,6 +215,7 @@ def pharmacogenomics(
     no_cadd: bool,
     sample: str | None,
     show_unchecked: bool,
+    progress_json: bool,
 ) -> None:
     """Pharmacogenomics-focused report (annotations from ClinPGx-style sources).
 
@@ -244,4 +250,5 @@ def pharmacogenomics(
         no_cadd=no_cadd,
         sample=sample,
         show_unchecked=show_unchecked,
+        progress_json=progress_json,
     )

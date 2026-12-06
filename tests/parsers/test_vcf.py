@@ -948,6 +948,8 @@ class TestFastPathSlowPathParity:
                     v.input_alt,
                     v.star_half,
                     v.listed_rsids,
+                    v.phased,
+                    v.phase_set,
                 )
                 for v in variants
             ],
@@ -989,6 +991,7 @@ class TestFastPathSlowPathParity:
             '##FORMAT=<ID=FT,Number=1,Type=String,Description="Sample filter">\n'
             '##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="Genotype quality">\n'
             '##FORMAT=<ID=DP,Number=1,Type=Integer,Description="Read depth">\n'
+            '##FORMAT=<ID=PS,Number=1,Type=Integer,Description="Phase set">\n'
             "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS\n"
             # Explicit 0/0 SNV (both passing and low GQ / DP=0) at watched & unwatched loci
             "1\t100\trs100\tA\tG\t50\tPASS\t.\tGT:GQ:DP\t0/0:40:20\n"
@@ -1019,7 +1022,18 @@ class TestFastPathSlowPathParity:
             "1\t550\trs550\t-\tA\t50\tPASS\t.\tGT:GQ:DP\t0/1:40:20\n"
             "1\t551\trs551\t-\tA\t50\tPASS\t.\tGT:GQ:DP\t1/0:40:20\n"
             "1\t552\trs552\t-\tA\t50\tPASS\t.\tGT:GQ:DP\t0|1:40:20\n"
-            "1\t553\trs553\t-\tA\t50\tPASS\t.\tGT:GQ:DP\t1|0:40:20\n",
+            "1\t553\trs553\t-\tA\t50\tPASS\t.\tGT:GQ:DP\t1|0:40:20\n"
+            # Phased + PS parity across valid, missing, invalid, unphased, low-GQ, haploid, 1|2
+            "1\t600\trs600\tA\tG\t50\tPASS\t.\tGT:GQ:DP:PS\t0|1:40:20:600\n"
+            "1\t601\trs601\tC\tT\t50\tPASS\t.\tGT:GQ:DP:PS\t1|0:40:20:600\n"
+            "1\t602\trs602\tG\tA\t50\tPASS\t.\tGT:GQ:DP:PS\t0|1:40:20:.\n"
+            "1\t603\trs603\tT\tC\t50\tPASS\t.\tGT:GQ:DP:PS\t0|1:40:20:bad\n"
+            "1\t604\trs604\tA\tT\t50\tPASS\t.\tGT:GQ:DP:PS\t0/1:40:20:600\n"
+            "1\t605\trs605\tA\tC\t50\tPASS\t.\tGT:GQ:DP:PS\t0|1:5:20:600\n"
+            "1\t606\trs606\tG\tC\t50\tPASS\t.\tGT:GQ:DP:PS\t1|1:40:20:600\n"
+            "1\t607\trs607\tC\tA\t50\tPASS\t.\tGT:GQ:DP:PS\t1:40:20:600\n"
+            "1\t608\trs608\tA\tG,T\t50\tPASS\t.\tGT:GQ:DP:PS\t1|2:40:20:600\n"
+            "1\t609\trs609\tA\tG\t50\tPASS\t.\tGT:PS:PS\t0|1:600:700\n",
             encoding="utf-8",
         )
         watch_loci = {
@@ -1079,3 +1093,68 @@ class TestFastPathSlowPathParity:
         row_low = ["1", "101", "rs2", "A", "G", "50", "PASS", ".", "GT:GQ:DP", "0/0:5:20"]
         v_low, s_low = _parse_record(row_low, "\t".join(row_low), 0, stats, want_state=False)
         assert v_low is None and s_low == (NO_CALL, REASON_LOW_GQ_BLOCK)
+
+    def test_split_vs_merged_phase_parity_duplicate_ps_and_32bit_bounds(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Split 1|.:7 + .|1:7 matches merged 1|2:7; conflicting/out-of-range PS clears phase."""
+        from allelix.parsers import vcf as vcf_mod
+
+        hdr = (
+            "##fileformat=VCFv4.2\n"
+            '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n'
+            '##FORMAT=<ID=PS,Number=1,Type=Integer,Description="Phase set">\n'
+            "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\n"
+        )
+        merged = tmp_path / "merged.vcf"
+        merged.write_text(hdr + "17\t1000\trs1\tA\tG,T\t50\tPASS\t.\tGT:PS\t1|2:7\n")
+        split = tmp_path / "split.vcf"
+        split.write_text(
+            hdr
+            + "17\t1000\trs1\tA\tG\t50\tPASS\t.\tGT:PS\t1|.:7\n"
+            + "17\t1000\trs1\tA\tT\t50\tPASS\t.\tGT:PS\t.|1:7\n"
+        )
+        p_merged = VcfParser()
+        p_merged.combine_split_sites = True
+        p_split = VcfParser()
+        p_split.combine_split_sites = True
+        vm = list(p_merged.parse(merged))
+        vs = list(p_split.parse(split))
+        assert len(vm) == len(vs) == 1
+        assert (vm[0].allele1, vm[0].allele2, vm[0].phased, vm[0].phase_set) == (
+            "G",
+            "T",
+            True,
+            7,
+        )
+        assert (vs[0].allele1, vs[0].allele2, vs[0].phased, vs[0].phase_set) == (
+            "G",
+            "T",
+            True,
+            7,
+        )
+
+        # Duplicate conflicting GT:PS:PS and 32-bit PS bounds match across fast vs slow paths
+        edge = tmp_path / "ps_edges.vcf"
+        edge.write_text(
+            hdr
+            + "1\t100\trs10\tA\tG\t50\tPASS\t.\tGT:PS:PS\t0|1:7:8\n"
+            + "1\t101\trs11\tA\tG\t50\tPASS\t.\tGT:PS:PS\t0|1:7:7\n"
+            + "1\t102\trs12\tA\tG\t50\tPASS\t.\tGT:PS\t0|1:2147483647\n"
+            + "1\t103\trs13\tA\tG\t50\tPASS\t.\tGT:PS\t0|1:2147483648\n"
+            + "1\t104\trs14\tA\tG\t50\tPASS\t.\tGT:PS\t0|1:99999999999\n"
+        )
+        fast_vars = [(v.rsid, v.phased, v.phase_set) for v in VcfParser().parse(edge)]
+        monkeypatch.setattr(vcf_mod, "_format_layout", lambda _fmt: None)
+        slow_vars = [(v.rsid, v.phased, v.phase_set) for v in VcfParser().parse(edge)]
+        assert (
+            fast_vars
+            == slow_vars
+            == [
+                ("rs10", False, None),
+                ("rs11", True, 7),
+                ("rs12", True, 2147483647),
+                ("rs13", False, None),
+                ("rs14", False, None),
+            ]
+        )

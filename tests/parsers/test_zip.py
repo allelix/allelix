@@ -57,7 +57,12 @@ def _variants(path: Path) -> list:
 class TestOneFile:
     def test_stored_and_deflated_read_like_the_plain_file(self, tmp_path: Path) -> None:
         data = FIXTURE.read_bytes()
-        for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED, zipfile.ZIP_BZIP2):
+        for method in (
+            zipfile.ZIP_STORED,
+            zipfile.ZIP_DEFLATED,
+            zipfile.ZIP_BZIP2,
+            zipfile.ZIP_LZMA,
+        ):
             path = _zip(tmp_path / f"m{method}.zip", {"genome.txt": data}, method)
             assert detect_parser(path).name == "23andme"
             assert _variants(path) == _variants(FIXTURE)
@@ -243,3 +248,88 @@ def test_member_is_streamed_not_extracted(tmp_path: Path) -> None:
         assert isinstance(fh._inner, io.TextIOWrapper)  # type: ignore[attr-defined]
         fh.readline()
     assert sorted(p.name for p in tmp_path.iterdir()) == before
+
+
+@pytest.mark.parametrize("method", [zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA])
+def test_bzip2_and_lzma_zip_decoder_enforces_per_call_max_length(
+    tmp_path: Path, method: int
+) -> None:
+    """BZIP2 and LZMA zip members enforce max_length per decoder call."""
+    payload = b"A" * (4 * 1024 * 1024)  # 4 MiB highly compressible payload
+    path = _zip(tmp_path / f"bomb_{method}.zip", {"bomb.txt": payload}, method)
+    with _helpers._ZipMember(path) as member:
+        buf = bytearray(4096)
+        n = member.readinto(memoryview(buf))
+        assert 0 < n <= 4096
+        assert buf[:n] == b"A" * n
+        assert member._read == n
+    # Bounded probe caps total output strictly at max_bytes
+    with _helpers.open_probe_text(path, max_bytes=8192) as fh:
+        text = fh.read()
+    assert len(text) == 8192
+
+
+@pytest.mark.parametrize("method", [zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA])
+def test_bzip2_and_lzma_zip_understated_size_and_corrupt_data_fail_closed(
+    tmp_path: Path, method: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Understated sizes, size-cap violations, and corrupt payloads fail closed on BZIP2/LZMA."""
+    data = FIXTURE.read_bytes() * 200
+    under = _understated(tmp_path / f"under_{method}.zip", data, 50, method)
+    monkeypatch.setattr(_helpers, "ZIP_MAX_MEMBER_BYTES", 1000)
+    with pytest.raises(InputContainerError, match=r"over .* GiB unzipped"):
+        _variants(under)
+
+    monkeypatch.setattr(_helpers, "ZIP_MAX_MEMBER_BYTES", 4 << 30)
+    with pytest.raises(DamagedFileError, match="holds more than"):
+        _variants(under)
+
+    # Corrupt compressed payload raises DamagedFileError (not raw OSError/LZMAError)
+    good = _zip(tmp_path / f"bad_{method}.zip", {"genome.txt": FIXTURE.read_bytes()}, method)
+    raw = bytearray(good.read_bytes())
+    with zipfile.ZipFile(good) as zf:
+        info = zf.infolist()[0]
+        fname_len, extra_len = struct.unpack("<HH", raw[26:30])
+        data_start = info.header_offset + 30 + fname_len + extra_len
+    raw[data_start + info.compress_size // 2] ^= 0xFF
+    good.write_bytes(bytes(raw))
+    with pytest.raises(DamagedFileError, match="corrupt zip member"):
+        _variants(good)
+
+    # Bad CRC-32 on an otherwise valid BZIP2/LZMA stream fails closed at EOF
+    bad_crc = _zip(tmp_path / f"crc_{method}.zip", {"genome.txt": FIXTURE.read_bytes()}, method)
+    crc_raw = bytearray(bad_crc.read_bytes())
+    central = crc_raw.index(b"PK\x01\x02")
+    for crc_at in (14, central + 16):
+        crc_raw[crc_at] ^= 0xFF
+    bad_crc.write_bytes(bytes(crc_raw))
+    with pytest.raises(DamagedFileError, match="Bad CRC-32"):
+        _variants(bad_crc)
+
+
+@pytest.mark.parametrize("method", [zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA])
+def test_bzip2_and_lzma_zip_extra_compressed_tail_fails_closed(
+    tmp_path: Path, method: int
+) -> None:
+    """Extra bytes past decoder EOF inside compress_size fail closed on BZIP2 and LZMA."""
+    data = FIXTURE.read_bytes()
+    good = _zip(tmp_path / f"extra_comp_{method}.zip", {"genome.txt": data}, method)
+    raw = bytearray(good.read_bytes())
+    with zipfile.ZipFile(good) as zf:
+        info = zf.infolist()[0]
+        fname_len, extra_len = struct.unpack("<HH", raw[26:30])
+        data_start = info.header_offset + 30 + fname_len + extra_len
+        data_end = data_start + info.compress_size
+    # Splice trailing garbage inside the member's declared compressed extent (both headers)
+    garbage = b"TRAILING" * 10
+    patched = bytearray(raw[:data_end] + garbage + raw[data_end:])
+    central = patched.index(b"PK\x01\x02")
+    eocd = patched.rindex(b"PK\x05\x06")
+    new_comp_size = info.compress_size + len(garbage)
+    struct.pack_into("<I", patched, 18, new_comp_size)  # local header compress_size
+    struct.pack_into("<I", patched, central + 20, new_comp_size)  # central compress_size
+    struct.pack_into("<I", patched, eocd + 16, central)  # EOCD central directory offset
+    bad_path = tmp_path / f"extra_comp_bad_{method}.zip"
+    bad_path.write_bytes(bytes(patched))
+    with pytest.raises(DamagedFileError, match="corrupt zip member"):
+        _variants(bad_path)

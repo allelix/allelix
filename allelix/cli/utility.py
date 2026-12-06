@@ -22,6 +22,7 @@ from allelix.cli._options import (
     _DATA_DIR_OPT,
     _FILE_ARG,
     _FORMAT_OPT,
+    _PROGRESS_JSON_OPT,
     _SAMPLE_OPT,
 )
 from allelix.databases import resolve_data_dir
@@ -46,6 +47,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
     from allelix.annotators.naming_chain import Named
+    from allelix.cli._progress import ProgressEmitter
     from allelix.exporters.plink import RecordKey
     from allelix.parsers.base import GenotypeParser
     from allelix.parsers.split_site import SplitSite
@@ -59,8 +61,14 @@ if TYPE_CHECKING:
 @_SAMPLE_OPT
 @_DATA_DIR_OPT
 @_BUILD_OPT_POSITIONS
+@_PROGRESS_JSON_OPT
 def stats(
-    file_path: Path, fmt: str | None, sample: str | None, data_dir: Path | None, build: str
+    file_path: Path,
+    fmt: str | None,
+    sample: str | None,
+    data_dir: Path | None,
+    build: str,
+    progress_json: bool,
 ) -> None:
     """Show summary statistics for a genotype file.
 
@@ -70,8 +78,32 @@ def stats(
 
     VCF genotype counts include reference-only records, before filtering.
     """
+    from allelix.cli._progress import progress_json_context
+
+    with progress_json_context(progress_json, initial_stage="parse") as emitter:
+        _stats_inner(
+            file_path=file_path,
+            fmt=fmt,
+            sample=sample,
+            data_dir=data_dir,
+            build=build,
+            emitter=emitter,
+        )
+
+
+def _stats_inner(
+    *,
+    file_path: Path,
+    fmt: str | None,
+    sample: str | None,
+    data_dir: Path | None,
+    build: str,
+    emitter: ProgressEmitter | None = None,
+) -> None:
     from allelix.reports.high_value import format_warnings, load_high_value_snps, scan_no_calls
 
+    if emitter is not None:
+        emitter.start("parse", f"Reading {display_filename(file_path)}")
     parser = _helpers._resolve_parser(file_path, fmt, sample=sample)
     _helpers.note_imputed_input(parser, file_path)
     counter, stderr_handler, snapshot = _helpers._wire_parser_logging()
@@ -96,6 +128,8 @@ def stats(
         ) as resolved:
             for variant in resolved.variants:
                 total += 1
+                if emitter is not None and total % 50_000 == 0:
+                    emitter.progress("parse", current=total, message=f"Read {total:,} variants")
                 for target in resolved.high_value_targets(variant):
                     hv_variants.append(
                         variant if variant.rsid == target else replace(variant, rsid=target)
@@ -112,6 +146,19 @@ def stats(
                 chrom_counts[chrom] = chrom_counts.get(chrom, 0) + 1
     finally:
         _helpers._unwire_parser_logging(counter, stderr_handler, snapshot)
+    if emitter is not None:
+        seen_notices: set[tuple[str, str]] = set()
+        for code, message in (
+            *getattr(parser, "_preflight_input_notices", ()),
+            *counter.input_notices,
+        ):
+            pair = (code, message)
+            if pair in seen_notices:
+                continue
+            seen_notices.add(pair)
+            emitter.emit("parse", "progress", message=f"Warning: {message}", force=True)
+        emitter.done("parse", f"Read {total:,} variants", current=total, total=total)
+        emitter.start("report", "Formatting summary")
 
     summary = Table(title=f"Genotype File Stats: {literal(display_filename(file_path))}")
     summary.add_column("Metric", style="cyan", no_wrap=True)
@@ -127,9 +174,10 @@ def stats(
     summary.add_row("Heterozygous", f"{het:,} ({_helpers._percent(het, total)})")
     summary.add_row("Homozygous", f"{hom:,} ({_helpers._percent(hom, total)})")
     if counter.count:
+        suffix = "" if emitter is not None else " (see warnings on stderr)"
         summary.add_row(
             "Skipped (malformed)",
-            f"[yellow]{counter.count:,}[/yellow] (see warnings on stderr)",
+            f"[yellow]{counter.count:,}[/yellow]{suffix}",
         )
 
     hv_warnings = scan_no_calls(
@@ -157,6 +205,9 @@ def stats(
     if hv_warnings:
         for line in format_warnings(hv_warnings):
             console.print(f"  [red]⚠[/red] {literal(line)}")
+    if emitter is not None and counter.input_notices:
+        for _code, message in counter.input_notices:
+            console.print(f"[bold yellow]Warning:[/bold yellow] {literal(message)}")
 
     chrom_table = Table(title="Variants per Chromosome")
     chrom_table.add_column("Chromosome", style="cyan", no_wrap=True)
@@ -164,6 +215,8 @@ def stats(
     for chrom in sorted(chrom_counts, key=_helpers._chrom_sort_key):
         chrom_table.add_row(literal(chrom), f"{chrom_counts[chrom]:,}")
     console.print(chrom_table)
+    if emitter is not None:
+        emitter.done("report", f"Summarized {total:,} variants")
 
 
 @main.command()
@@ -1955,3 +2008,23 @@ def export_plink_cmd(
         "[dim]Single-sample export. Merging with other samples requires "
         "allele harmonization (--merge-mode or set-all-var-ids).[/dim]"
     )
+
+
+@main.command("schema")
+@click.option(
+    "--progress-events",
+    is_flag=True,
+    default=False,
+    help=(
+        "Print the JSON Schema for --progress-json NDJSON stderr events "
+        "instead of the report schema."
+    ),
+)
+def schema_cmd(progress_events: bool) -> None:
+    """Print the packaged JSON Schema for Allelix reports (stdout, read-only)."""
+    from importlib import resources
+
+    filename = "progress_events_schema_v1.json" if progress_events else "report_schema_v18.json"
+    resource = resources.files("allelix.data").joinpath(filename)
+    with resources.as_file(resource) as path:
+        click.echo(path.read_text(encoding="utf-8"), nl=False)

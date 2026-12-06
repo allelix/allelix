@@ -271,16 +271,25 @@ _CONTENT_RANGE_RE = re.compile(r"^bytes\s+(\d+)-(\d+)/(\d+|\*)$", re.IGNORECASE)
 _RESUMABLE_HTTP_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
 
 
-def _strong_if_range_validator(headers: object) -> tuple[str | None, bool]:
-    """Return ``(validator, is_strong_etag)`` suitable for HTTP ``If-Range`` (RFC 9110)."""
+def _extract_validators(headers: object) -> tuple[str | None, str | None]:
+    """Return ``(strong_etag, last_modified)`` from HTTP response headers (RFC 9110)."""
     getter = getattr(headers, "get", None)
     if getter is None:
-        return None, False
+        return None, None
     etag = (getter("ETag") or getter("etag") or "").strip()
-    if etag and not etag.startswith("W/"):
-        return etag, True
-    last_modified = (getter("Last-Modified") or getter("last-modified") or "").strip()
-    return (last_modified or None), False
+    strong_etag = etag if etag and not etag.startswith("W/") else None
+    last_modified = (getter("Last-Modified") or getter("last-modified") or "").strip() or None
+    return strong_etag, last_modified
+
+
+def _select_if_range_validator(headers: object) -> tuple[str | None, str | None]:
+    """Return ``(kind, value)`` for HTTP ``If-Range`` (``'etag'`` or ``'last_modified'``)."""
+    strong_etag, last_modified = _extract_validators(headers)
+    if strong_etag is not None:
+        return "etag", strong_etag
+    if last_modified is not None:
+        return "last_modified", last_modified
+    return None, None
 
 
 def _parse_content_range(header: str, expected_start: int, url: str) -> tuple[int, int | None]:
@@ -337,17 +346,31 @@ def download(
     with owned_staging(dest, ".part") as part_path:
         offset = 0
         expected_total: int | None = None
+        validator_kind: str | None = None
         validator: str | None = None
-        validator_is_strong_etag = False
         resumes = 0
         range_ignored = False
+        restarted_transfer = False
+        from allelix.cli._progress import get_active_progress
+
+        progress_emitter = get_active_progress()
+        prev_stage = progress_emitter.current_stage if progress_emitter is not None else None
+        if progress_emitter is not None:
+            progress_emitter.current_stage = "db_download"
+        progress_started = False
         try:
             while True:
                 req_headers: dict[str, str] = {"User-Agent": USER_AGENT}
                 if offset > 0:
-                    req_headers["Range"] = f"bytes={offset}-"
-                    if validator:
+                    if validator is not None:
+                        req_headers["Range"] = f"bytes={offset}-"
                         req_headers["If-Range"] = validator
+                    else:
+                        # RFC 9110: without a validator (strong ETag or Last-Modified),
+                        # a 206 resume cannot verify object identity; restart from byte 0.
+                        offset = 0
+                        expected_total = None
+                        restarted_transfer = True
                 request = urllib.request.Request(url, headers=req_headers)
                 try:
                     response = open_url(request, timeout=DOWNLOAD_TIMEOUT_SECONDS)
@@ -360,8 +383,9 @@ def download(
                         if resumes < max_resumes:
                             offset = 0
                             expected_total = None
+                            validator_kind = None
                             validator = None
-                            validator_is_strong_etag = False
+                            restarted_transfer = True
                             resumes += 1
                             continue
                     if offset > 0 and resumes < max_resumes and _is_resumable_error(exc):
@@ -395,20 +419,24 @@ def download(
                 stream_error: Exception | None = None
                 with response:
                     status = getattr(response, "status", 200)
-                    resp_validator, resp_is_strong_etag = _strong_if_range_validator(
-                        response.headers
-                    )
+                    resp_etag, resp_lm = _extract_validators(response.headers)
+                    resp_kind, resp_validator = _select_if_range_validator(response.headers)
                     if offset > 0 and status == 206:
-                        if validator_is_strong_etag:
-                            if not resp_is_strong_etag or resp_validator != validator:
+                        if validator_kind == "etag":
+                            if resp_etag is None or resp_etag != validator:
                                 raise OSError(
                                     f"Remote validator missing or changed during HTTP 206 resume "
-                                    f"({validator!r} -> {resp_validator!r}) from {url}"
+                                    f"(etag {validator!r} -> {resp_etag!r}) from {url}"
                                 )
-                        elif validator and resp_validator and resp_validator != validator:
+                        elif validator_kind == "last_modified":
+                            if resp_lm is None or resp_lm != validator:
+                                raise OSError(
+                                    f"Remote validator missing or changed during HTTP 206 resume "
+                                    f"(last-modified {validator!r} -> {resp_lm!r}) from {url}"
+                                )
+                        else:
                             raise OSError(
-                                f"Remote validator changed during HTTP 206 resume "
-                                f"({validator!r} -> {resp_validator!r}) from {url}"
+                                f"Remote validator missing during HTTP 206 resume from {url}"
                             )
                         cr_header = response.headers.get("Content-Range") or ""
                         expected_range_len, cr_total = _parse_content_range(cr_header, offset, url)
@@ -425,24 +453,35 @@ def download(
                             if (
                                 resp_validator is not None
                                 and validator is not None
-                                and resp_validator != validator
+                                and (resp_kind, resp_validator) != (validator_kind, validator)
                             ):
                                 range_ignored = False
-                                validator = resp_validator
-                                validator_is_strong_etag = resp_is_strong_etag
                             else:
                                 range_ignored = True
+                            validator_kind = resp_kind
+                            validator = resp_validator
                             offset = 0
                             expected_total = None
+                            restarted_transfer = True
                         else:
+                            validator_kind = resp_kind
                             validator = resp_validator
-                            validator_is_strong_etag = resp_is_strong_etag
                         cl = response.headers.get("Content-Length")
                         expected_total = int(cl) if cl is not None else None
                         mode = "wb"
                     else:
                         raise OSError(f"Unexpected HTTP status {status} from {url}")
 
+                    if progress_emitter is not None and (
+                        not progress_started or restarted_transfer
+                    ):
+                        progress_emitter.start(
+                            "db_download",
+                            f"Downloading {dest.name}",
+                            total=expected_total,
+                        )
+                        progress_started = True
+                        restarted_transfer = False
                     with part_path.open(mode) as out:
                         while True:
                             try:
@@ -454,6 +493,13 @@ def download(
                                 break
                             out.write(chunk)
                             bytes_read += len(chunk)
+                            if progress_emitter is not None:
+                                progress_emitter.progress(
+                                    "db_download",
+                                    current=offset + bytes_read,
+                                    total=expected_total,
+                                    message=f"Downloading {dest.name}",
+                                )
                         out.flush()
                         try:
                             os.fsync(out.fileno())
@@ -540,7 +586,17 @@ def download(
                         f"for range, got {bytes_read:,} bytes from {url}"
                     )
                 break
+            final_size = part_path.stat().st_size
             os.replace(part_path, dest)
+            if progress_emitter is not None:
+                progress_emitter.done(
+                    "db_download",
+                    f"Downloaded {dest.name}",
+                    current=final_size,
+                    total=expected_total or final_size,
+                )
+                if prev_stage is not None:
+                    progress_emitter.current_stage = prev_stage
         except Exception as exc:
             if hasattr(exc, "close"):
                 exc.close()

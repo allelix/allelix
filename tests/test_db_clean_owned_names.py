@@ -201,18 +201,29 @@ def test_staging_entries_are_removed_without_force(tmp_path):
         assert [path.name for path in made if path.exists()] == []
 
 
-def test_keep_cadd_keeps_every_cadd_cache_name(tmp_path):
-    with owned_staging(tmp_path / "cadd.sqlite") as staging:
-        for name in ("cadd.sqlite", "cadd.sqlite-wal", "cadd.sqlite.gz"):
-            (tmp_path / name).write_bytes(b"x")
-        (tmp_path / "gnomad.sqlite").write_bytes(b"x")
+def test_keep_cadd_preserves_final_cache_and_removes_cadd_partials_and_staging(tmp_path):
+    staging_dir = tmp_path / ".cadd-1234abcd"
+    staging_dir.mkdir()
+    (staging_dir / "cadd.sqlite.gz").write_bytes(b"partial-in-staging")
+    with owned_staging(tmp_path / "cadd.sqlite") as staging_file:
+        kept_names = ("cadd.sqlite", "cadd.sqlite-wal", "cadd.sqlite.integrity")
+        removed_names = (
+            "cadd.sqlite.gz",
+            "cadd.sqlite.gz.part",
+            "cadd.sqlite.tmp",
+            "gnomad.sqlite",
+        )
+        for name in (*kept_names, *removed_names):
+            (tmp_path / name).write_bytes(b"x" * 16)
 
         result = _clean(tmp_path, "--keep-cadd", "--yes")
 
         assert result.exit_code == 0, result.output
-        assert not (tmp_path / "gnomad.sqlite").exists()
-        assert staging.exists()
-        for name in ("cadd.sqlite", "cadd.sqlite-wal", "cadd.sqlite.gz"):
+        assert not staging_file.exists()
+        assert not staging_dir.exists()
+        for name in removed_names:
+            assert not (tmp_path / name).exists(), name
+        for name in kept_names:
             assert (tmp_path / name).exists(), name
 
 

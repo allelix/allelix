@@ -22,6 +22,23 @@
 
 **Requires Python 3.12 or newer** (tested on 3.12 and 3.14). On Python 3.11 or older pip cannot install this release (it may fall back to an old one, which on 3.10 or older then fails with `ImportError: cannot import name 'UTC' from 'datetime'`); install on 3.12+. Check with `python --version`.
 
+### Isolated single-command installs (recommended on macOS, Linux, and Windows)
+
+Install Allelix into its own isolated environment without managing virtualenvs manually:
+
+```bash
+# With uv (https://docs.astral.sh/uv/) — also downloads Python 3.12+ automatically if needed
+uv tool install allelix
+# Optional tabix-indexed VCF random access for fast `extract --snps`:
+uv tool install "allelix[vcf-index]"
+
+# Or with pipx (https://pipx.pypa.io/)
+pipx install allelix
+pipx install "allelix[vcf-index]"
+```
+
+Or install directly into an active Python 3.12+ virtual environment with `pip`:
+
 On Python 3.14 or newer, pip builds the SNPedia parser dependency (mwparserfromhell) from source, which needs a C compiler until that package publishes wheels for these versions. Without one, install with `WITH_EXTENSION=0 pip install allelix` to use its pure-Python parser.
 
 ```bash
@@ -35,6 +52,14 @@ allelix db update
 
 # Analyze a genotype file
 allelix analyze your_genotype_file.txt --output report.html
+
+# Filter to the built-in ACMG SF v3.3 informational reference gene list (84 genes)
+allelix analyze your_genotype_file.txt --panel acmg-sf --output report.html
+
+# Machine-readable NDJSON progress on stderr + packaged JSON Schema for GUI / pipeline wrappers
+allelix analyze your_genotype_file.txt --progress-json --output report.json
+allelix schema
+allelix schema --progress-events
 
 # VCF / gVCF input — same command, auto-detected
 allelix analyze your_wgs.vcf.gz --output report.html

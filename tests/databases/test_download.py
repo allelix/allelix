@@ -344,11 +344,13 @@ class TestDownloadRangeResume:
                 calls += 1
                 if calls == 1:
                     self.send_response(200)
+                    self.send_header("ETag", '"bad-range-v1"')
                     self.send_header("Content-Length", str(len(payload)))
                     self.end_headers()
                     self.wfile.write(payload[:30])
                 else:
                     self.send_response(206)
+                    self.send_header("ETag", '"bad-range-v1"')
                     # Wrong start offset (0 instead of 30) — must fail closed.
                     self.send_header("Content-Range", f"bytes 0-{len(payload) - 1}/{len(payload)}")
                     self.send_header("Content-Length", str(len(payload)))
@@ -379,6 +381,7 @@ class TestDownloadRangeResume:
                 calls += 1
                 if calls == 1:
                     self.send_response(200)
+                    self.send_header("ETag", '"r416-v1"')
                     self.send_header("Content-Length", str(len(payload)))
                     self.end_headers()
                     self.wfile.write(payload[:20])
@@ -516,11 +519,13 @@ class TestDownloadRangeResume:
                 calls += 1
                 if calls == 1:
                     self.send_response(200)
+                    self.send_header("ETag", '"badend-v1"')
                     self.send_header("Content-Length", str(len(payload)))
                     self.end_headers()
                     self.wfile.write(payload[:30])
                 else:
                     self.send_response(206)
+                    self.send_header("ETag", '"badend-v1"')
                     self.send_header("Content-Range", bad_range)
                     self.send_header("Content-Length", str(len(payload) - 30))
                     self.end_headers()
@@ -598,11 +603,13 @@ class TestDownloadRangeResume:
                 calls += 1
                 if calls == 1:
                     self.send_response(200)
+                    self.send_header("ETag", '"drift-v1"')
                     self.send_header("Content-Length", "100")
                     self.end_headers()
                     self.wfile.write(payload[:30])
                 else:
                     self.send_response(206)
+                    self.send_header("ETag", '"drift-v1"')
                     self.send_header("Content-Range", "bytes 30-119/120")
                     self.send_header("Content-Length", "90")
                     self.end_headers()
@@ -654,8 +661,8 @@ class TestDownloadRangeResume:
         # Exact match on bytes 20-49/* (30 bytes) succeeds.
         def open_exact(req, timeout=None):
             if req.get_header("Range") is None:
-                return _Resp(b"A" * 20, 200, {}, fail=True)
-            return _Resp(b"B" * 30, 206, {"Content-Range": "bytes 20-49/*"})
+                return _Resp(b"A" * 20, 200, {"ETag": '"star-v1"'}, fail=True)
+            return _Resp(b"B" * 30, 206, {"ETag": '"star-v1"', "Content-Range": "bytes 20-49/*"})
 
         monkeypatch.setattr(manager, "open_url", open_exact)
         dest_ok = tmp_path / "exact_star.bin"
@@ -665,8 +672,8 @@ class TestDownloadRangeResume:
         # Short body on bytes 20-49/* (only 10 bytes delivered, max_resumes=1) fails closed.
         def open_short(req, timeout=None):
             if req.get_header("Range") is None:
-                return _Resp(b"A" * 20, 200, {}, fail=True)
-            return _Resp(b"B" * 10, 206, {"Content-Range": "bytes 20-49/*"})
+                return _Resp(b"A" * 20, 200, {"ETag": '"star-v1"'}, fail=True)
+            return _Resp(b"B" * 10, 206, {"ETag": '"star-v1"', "Content-Range": "bytes 20-49/*"})
 
         monkeypatch.setattr(manager, "open_url", open_short)
         dest_short = tmp_path / "short_star.bin"
@@ -682,8 +689,8 @@ class TestDownloadRangeResume:
         # Oversized body on bytes 20-49/* (40 bytes delivered) fails closed.
         def open_over(req, timeout=None):
             if req.get_header("Range") is None:
-                return _Resp(b"A" * 20, 200, {}, fail=True)
-            return _Resp(b"B" * 40, 206, {"Content-Range": "bytes 20-49/*"})
+                return _Resp(b"A" * 20, 200, {"ETag": '"star-v1"'}, fail=True)
+            return _Resp(b"B" * 40, 206, {"ETag": '"star-v1"', "Content-Range": "bytes 20-49/*"})
 
         monkeypatch.setattr(manager, "open_url", open_over)
         dest_over = tmp_path / "over_star.bin"
@@ -737,7 +744,7 @@ class TestDownloadRangeResume:
             status = 200
 
             def __init__(self) -> None:
-                self.headers = {"Content-Length": str(len(payload))}
+                self.headers = {"Content-Length": str(len(payload)), "ETag": '"eof-v1"'}
                 self._buf = io.BytesIO(payload)
                 self._raised = False
 
@@ -764,3 +771,203 @@ class TestDownloadRangeResume:
         dest = tmp_path / "at_eof.bin"
         download("https://example.invalid/at_eof.bin", dest, retry_delays=())
         assert dest.read_bytes() == payload
+
+    def test_resumed_download_emits_single_start_and_done_progress_events(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A resumed HTTP 206 download emits db_download start once and done once after rename."""
+        import http.client
+        import io
+        import json
+
+        from allelix.cli._progress import progress_json_context
+
+        payload = b"0123456789" * 10
+
+        class _ResumableResponse:
+            def __init__(self, data: bytes, *, drop: bool, status: int, headers: dict[str, str]):
+                self._buf = io.BytesIO(data)
+                self._drop = drop
+                self.status = status
+                self.headers = headers
+
+            def read(self, size: int = -1) -> bytes:
+                chunk = self._buf.read(size)
+                if not chunk and self._drop:
+                    self._drop = False
+                    raise http.client.IncompleteRead(b"", 60)
+                return chunk
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def fake_open(req, timeout=None):
+            rng = req.get_header("Range")
+            if rng is None:
+                return _ResumableResponse(
+                    payload[:40],
+                    drop=True,
+                    status=200,
+                    headers={"Content-Length": str(len(payload)), "ETag": '"etag1"'},
+                )
+            start = int(rng.removeprefix("bytes=").split("-", 1)[0])
+            return _ResumableResponse(
+                payload[start:],
+                drop=False,
+                status=206,
+                headers={
+                    "Content-Range": f"bytes {start}-{len(payload) - 1}/{len(payload)}",
+                    "Content-Length": str(len(payload) - start),
+                    "ETag": '"etag1"',
+                },
+            )
+
+        monkeypatch.setattr(manager, "open_url", fake_open)
+        dest = tmp_path / "resumed_progress.bin"
+        buf = io.StringIO()
+        with progress_json_context(True, initial_stage="db_download", stream=buf):
+            download("https://example.invalid/resumed_progress.bin", dest, retry_delays=())
+        assert dest.read_bytes() == payload
+        events = [json.loads(line) for line in buf.getvalue().splitlines() if line.strip()]
+        assert [ev["status"] for ev in events if ev["status"] in ("start", "done")] == [
+            "start",
+            "done",
+        ]
+        assert all(ev["stage"] == "db_download" for ev in events)
+        assert events[-1]["status"] == "done"
+        assert events[-1]["current"] == len(payload)
+
+    @pytest.mark.parametrize(
+        "headers_206",
+        [
+            {},  # omitted Last-Modified
+            {"Last-Modified": "Tue, 02 Jan 2026 00:00:00 GMT"},  # changed Last-Modified
+            {
+                "ETag": '"Mon, 01 Jan 2026 00:00:00 GMT"'
+            },  # wrong validator type (ETag instead of Last-Modified)
+        ],
+        ids=["omitted-last-modified", "changed-last-modified", "swapped-validator-type"],
+    )
+    def test_rejects_last_modified_missing_changed_or_swapped_type_on_http_206(
+        self, tmp_path: Path, headers_206: dict[str, str]
+    ) -> None:
+        """HTTP 206 must verify exact originally selected validator type and value."""
+        payload = b"L" * 100
+        calls = 0
+
+        class _Lm206Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                nonlocal calls
+                calls += 1
+                if calls == 1:
+                    self.send_response(200)
+                    self.send_header("Last-Modified", "Mon, 01 Jan 2026 00:00:00 GMT")
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload[:30])
+                else:
+                    self.send_response(206)
+                    for k, v in headers_206.items():
+                        self.send_header(k, v)
+                    self.send_header(
+                        "Content-Range", f"bytes 30-{len(payload) - 1}/{len(payload)}"
+                    )
+                    self.send_header("Content-Length", str(len(payload) - 30))
+                    self.end_headers()
+                    self.wfile.write(payload[30:])
+
+            def log_message(self, *args, **kwargs) -> None:
+                pass
+
+        server, thread, url = self._serve(_Lm206Handler)
+        dest = tmp_path / "lm206.bin"
+        try:
+            with pytest.raises(OSError, match="Remote validator missing or changed"):
+                download(url, dest, retry_delays=())
+        finally:
+            self._stop(server, thread)
+        assert not dest.exists()
+
+    def test_retry_without_original_validator_restarts_from_zero_without_range(
+        self, tmp_path: Path
+    ) -> None:
+        """When 200 has no validator, retry discards partial and restarts via plain GET."""
+        payload = b"N" * 80
+        seen_ranges: list[str | None] = []
+
+        class _NoValidatorHandler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                seen_ranges.append(self.headers.get("Range"))
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                if len(seen_ranges) == 1:
+                    self.wfile.write(payload[:25])
+                else:
+                    self.wfile.write(payload)
+
+            def log_message(self, *args, **kwargs) -> None:
+                pass
+
+        server, thread, url = self._serve(_NoValidatorHandler)
+        dest = tmp_path / "noval.bin"
+        try:
+            download(url, dest, retry_delays=())
+        finally:
+            self._stop(server, thread)
+        assert dest.read_bytes() == payload
+        assert seen_ranges == [None, None]
+
+    def test_replacement_200_resets_download_progress_attempt(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Replacement 200 OK emits a fresh db_download start and reports progress from 0."""
+        import io
+        import json
+
+        from allelix.cli._progress import progress_json_context
+
+        v1 = b"A" * 100
+        v2 = b"B" * 200
+        calls = 0
+
+        class _ReplacementHandler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                nonlocal calls
+                calls += 1
+                if calls == 1:
+                    self.send_response(200)
+                    self.send_header("ETag", '"old"')
+                    self.send_header("Content-Length", str(len(v1)))
+                    self.end_headers()
+                    self.wfile.write(v1[:80])
+                else:
+                    self.send_response(200)
+                    self.send_header("ETag", '"new"')
+                    self.send_header("Content-Length", str(len(v2)))
+                    self.end_headers()
+                    self.wfile.write(v2)
+
+            def log_message(self, *args, **kwargs) -> None:
+                pass
+
+        server, thread, url = self._serve(_ReplacementHandler)
+        dest = tmp_path / "replaced.bin"
+        buf = io.StringIO()
+        try:
+            with progress_json_context(True, initial_stage="db_download", stream=buf):
+                download(url, dest, retry_delays=())
+        finally:
+            self._stop(server, thread)
+
+        assert dest.read_bytes() == v2
+        events = [json.loads(line) for line in buf.getvalue().splitlines() if line.strip()]
+        starts = [ev for ev in events if ev["status"] == "start"]
+        assert len(starts) == 2
+        assert starts[0]["total"] == len(v1)
+        assert starts[1]["total"] == len(v2)
+        assert events[-1]["status"] == "done"
+        assert events[-1]["current"] == len(v2)

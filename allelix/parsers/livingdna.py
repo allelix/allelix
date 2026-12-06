@@ -42,6 +42,7 @@ from allelix.parsers._helpers import (
     first_nonblank_line,
     is_haploid_call,
     open_genotype_text,
+    open_probe_text,
     parse_array_position,
     split_genotype,
 )
@@ -75,7 +76,7 @@ class LivingDNAParser(GenotypeParser):
     def can_parse(self, file_path: Path) -> bool:
         """Recognize the file by ``Living DNA`` in the first non-blank line."""
         try:
-            with open_genotype_text(file_path) as fh:
+            with open_probe_text(file_path) as fh:
                 first_line = first_nonblank_line(fh, SNIFF_LINE_LIMIT)
                 return SIGNATURE in first_line
         except (OSError, UnicodeDecodeError, DamagedFileError):

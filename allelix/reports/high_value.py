@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 import yaml
 
 from allelix.models import NO_CALL_MARKER
+from allelix.parsers._helpers import normalize_chromosome
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -39,6 +40,22 @@ class HighValueSNP:
     note: str
     # The variant's common name (``6174delT``, ``F508del``), when it has one.
     name: str = ""
+    chromosome: str = ""
+    pos_grch37: int | None = None
+    pos_grch38: int | None = None
+
+    def locus(self, build: str) -> tuple[str, int] | None:
+        """Exact ``(chromosome, position)`` on ``build``, or ``None`` if unset."""
+        if not self.chromosome:
+            return None
+        pos = (
+            self.pos_grch37
+            if build == "GRCh37"
+            else self.pos_grch38
+            if build == "GRCh38"
+            else None
+        )
+        return (self.chromosome, pos) if pos is not None else None
 
 
 @dataclass(frozen=True)
@@ -104,12 +121,22 @@ def _load_yaml(path: Path) -> dict[str, HighValueSNP]:
             msg = f"Entry {i} in {path} is missing required 'rsid' field"
             raise ValueError(msg)
         rsid = entry["rsid"]
+        raw_chrom = entry.get("chromosome", "")
+        raw_pos37 = entry.get("pos_grch37")
+        raw_pos38 = entry.get("pos_grch38")
         out[rsid] = HighValueSNP(
             rsid=rsid,
             gene=entry.get("gene", ""),
             cluster=entry.get("cluster", ""),
             note=entry.get("note", ""),
             name=entry.get("name", ""),
+            chromosome=(
+                normalize_chromosome(str(raw_chrom).strip())
+                if raw_chrom not in (None, "") and str(raw_chrom).strip()
+                else ""
+            ),
+            pos_grch37=int(raw_pos37) if raw_pos37 is not None else None,
+            pos_grch38=int(raw_pos38) if raw_pos38 is not None else None,
         )
     return out
 
@@ -228,6 +255,8 @@ class UncheckedCall:
     plp_gene: str | None = None
     own_plp: bool = False
     withheld_alt: str = ""
+    chromosome: str = ""
+    position: int = 0
 
 
 @dataclass(frozen=True)
@@ -262,6 +291,9 @@ class UncheckedSite:
     high_value: bool = False
     own_plp: bool = False
     withheld_alt: str = ""  # an ALT withheld alone (``UncheckedCall.withheld_alt``)
+    chromosome: str = ""
+    position: int = 0
+    show_locus: bool = False
 
     @property
     def named_inline(self) -> bool:
@@ -298,7 +330,12 @@ class UncheckedSite:
     def text(self) -> str:
         """The site and why it was not checked, in one line."""
         label = " ".join(part for part in (self.gene, self.name) if part)
-        site = f"{label} ({self.rsid})" if label else self.rsid
+        id_text = (
+            f"{self.rsid}, chr{self.chromosome}:{self.position}"
+            if self.show_locus and self.chromosome and self.position > 0
+            else self.rsid
+        )
+        site = f"{label} ({id_text})" if label else id_text
         not_assessed = "Not assessed: this is neither a finding nor a normal result."
         if self.reason == UNCHECKED_DI_CALL and not self.rsid.startswith("rs"):
             # A vendor probe: only ClinVar's side is said; SNPedia may read the
@@ -402,9 +439,9 @@ class UncheckedSite:
             "not assessed. A gVCF or an all-sites VCF says which."
         )
 
-    def to_dict(self) -> dict[str, str]:
+    def to_dict(self) -> dict[str, object]:
         """The JSON report's ``high_value_unchecked`` entry."""
-        return {
+        entry: dict[str, object] = {
             "rsid": self.rsid,
             "gene": self.gene,
             "name": self.name,
@@ -412,6 +449,10 @@ class UncheckedSite:
             "call": self.call,
             "message": self.text,
         }
+        if self.show_locus and self.chromosome and self.position > 0:
+            entry["chromosome"] = self.chromosome
+            entry["position"] = self.position
+        return entry
 
 
 # 2.6.2: the counts of the sites the reports do not name, in this order, each
@@ -482,6 +523,8 @@ def unchecked_sites(
     di_calls_at_plp: dict[str, tuple[str, str]],
     not_in_file: list[str],
     other_calls: Iterable[UncheckedCall] = (),
+    *,
+    build: str = "",
 ) -> list[UncheckedSite]:
     """The high-value and ClinVar P/LP sites that could not be checked, by rsID.
 
@@ -523,28 +566,81 @@ def unchecked_sites(
                 high_value=True,
             )
         )
-    named = {(site.rsid, site.reason) for site in sites}
-    for c in sorted(other_calls, key=lambda c: (c.site, c.reason)):
+    hv_by_locus: dict[tuple[str, int], HighValueSNP] = {}
+    if build:
+        for entry in high_value.values():
+            loc = entry.locus(build)
+            if loc is not None:
+                hv_by_locus.setdefault(loc, entry)
+    named_rsid_reason = {(site.rsid, site.reason) for site in sites}
+    grouped_other: dict[
+        tuple[str, str, str, int], tuple[list[UncheckedCall], HighValueSNP | None]
+    ] = {}
+    for c in other_calls:
+        norm_chrom = normalize_chromosome(c.chromosome) if c.chromosome else ""
         snp = high_value.get(c.site)
-        if (c.site, c.reason) in named or (c.plp_gene is None and snp is None):
+        if snp is None and not c.site.startswith("rs") and norm_chrom and c.position > 0:
+            snp = hv_by_locus.get((norm_chrom, c.position))
+        if (c.site, c.reason) in named_rsid_reason or (c.plp_gene is None and snp is None):
             continue
-        named.add((c.site, c.reason))
+        is_positioned_probe = not c.site.startswith("rs") and bool(norm_chrom) and c.position > 0
+        key = (
+            (c.site, c.reason, norm_chrom, c.position)
+            if is_positioned_probe
+            else (c.site, c.reason, "", 0)
+        )
+        bucket = grouped_other.get(key)
+        if bucket is None:
+            grouped_other[key] = ([c], snp)
+        else:
+            bucket[0].append(c)
+            if bucket[1] is None and snp is not None:
+                grouped_other[key] = (bucket[0], snp)
+
+    loci_per_site: dict[str, set[tuple[str, int]]] = {}
+    for site_id, _reason, chrom, pos in grouped_other:
+        if chrom and pos > 0:
+            loci_per_site.setdefault(site_id, set()).add((chrom, pos))
+
+    for (site_id, reason, norm_chrom, pos), (bucket_calls, snp) in sorted(grouped_other.items()):
+        rep = min(
+            bucket_calls,
+            key=lambda c: (
+                not c.own_plp,
+                c.plp_gene is None,
+                c.plp_gene or "",
+                c.detail,
+                c.withheld_alt,
+                c.call,
+            ),
+        )
+        distinct_calls: set[str] = set()
+        for c in bucket_calls:
+            for part in c.call.split(";"):
+                stripped = part.strip()
+                if stripped:
+                    distinct_calls.add(stripped)
+        merged_call = "; ".join(sorted(distinct_calls))
+        show_locus = bool(norm_chrom and pos > 0 and len(loci_per_site.get(site_id, ())) > 1)
         sites.append(
             UncheckedSite(
-                rsid=c.site,
+                rsid=site_id,
                 gene=snp.gene
                 if snp is not None and snp.gene
                 # A split site's P/LP gene is another rsID's row unless it is its own.
                 else ""
-                if c.reason == UNCHECKED_SPLIT_SITE and not c.own_plp
-                else c.plp_gene or "",
+                if reason == UNCHECKED_SPLIT_SITE and not rep.own_plp
+                else rep.plp_gene or "",
                 name=snp.name if snp is not None else "",
-                reason=c.reason,
-                call=c.call,
-                detail=c.detail,
+                reason=reason,
+                call=merged_call,
+                detail=rep.detail,
                 high_value=snp is not None,
-                own_plp=c.own_plp,
-                withheld_alt=c.withheld_alt,
+                own_plp=any(c.own_plp for c in bucket_calls),
+                withheld_alt=rep.withheld_alt,
+                chromosome=norm_chrom,
+                position=pos,
+                show_locus=show_locus,
             )
         )
     return sites

@@ -374,6 +374,9 @@ class AnalysisResult:
     # what the VCF quality gate did (caller-filtered rows skipped or
     # kept, low-GQ calls turned into no-calls). None for non-VCF input.
     vcf_quality: VcfQualityStats | None = None
+    # Passing allele-specific VCF hom-ref observations (chrom, pos, ref, alt)
+    # colliding with emitted annotations, used to clear contradicted phase.
+    hom_ref_alleles: frozenset[tuple[str, int, str, str]] = frozenset()
     # ADR-0051: what the parse of an array file saw, and the array calls
     # ClinVar can never match at an aggregate-P/LP site
     # (``i_probes_at_plp_loci``, ``di_calls_at_plp_rsids``). None for VCF
@@ -1213,6 +1216,15 @@ def _mark_haploid(annotations: list[Annotation], variants: list[Variant]) -> Non
         written = a.record_key[3] if a.record_key is not None else a.alt
         a.record_index = _allele_record(origin, written)
         a.call_index = origin.record_index
+        if origin.phased and not origin.haploid and origin.is_heterozygous and written:
+            a.phased = True
+            a.phase_set = origin.phase_set
+            a1_match = origin.allele1 == written
+            a2_match = origin.allele2 == written
+            if a1_match and not a2_match:
+                a.haplotype_index = 0
+            elif a2_match and not a1_match:
+                a.haplotype_index = 1
         if origin.haploid:
             a.haploid = True
             gm = a.genotype_match
@@ -2367,16 +2379,18 @@ def _enrich(
     keys = {key for _a, key in keyed}
     if gnomad is not None and gnomad.is_ready():
         used.append(gnomad)
-        freqs = gnomad.bulk_lookup_point_frequencies_by_position(keys)
+        full_freqs = gnomad.bulk_lookup_enrichment_frequencies_by_position(keys)
         for a, key in keyed:
-            row = freqs.get(key)
+            row = full_freqs.get(key)
             if row is None:
                 a.allele_frequency = None
+                a.gnomad_faf95 = None
                 if rarity_afs is not None:
                     rarity_afs[id(a)] = None
             else:
-                af, af_popmax = row
+                af, af_popmax, faf95_max = row
                 a.allele_frequency = af
+                a.gnomad_faf95 = faf95_max
                 if rarity_afs is not None:
                     rarity_afs[id(a)] = point_outbred_af(af, af_popmax)
     if alphamissense is not None and alphamissense.is_ready():
@@ -2466,6 +2480,7 @@ def _unchecked_calls(
     split_names: Sequence[tuple[str, ...]] = (),
     *,
     partial: Sequence[Variant] = (),
+    hv_vendor_probes: Sequence[Variant] = (),
 ) -> list[UncheckedCall]:
     """The calls the run could not check, each with its ClinVar P/LP gene if any.
 
@@ -2490,23 +2505,46 @@ def _unchecked_calls(
     """
     from allelix.annotators._placement import DI_CALL, UNPLACED_WORDS
     from allelix.reports.high_value import (
+        UNCHECKED_DI_CALL,
         UNCHECKED_FOREIGN_ALLELES,
         UNCHECKED_IDENTITY_CONFLICT,
         UNCHECKED_PLACED_ELSEWHERE,
         UNCHECKED_SPLIT_SITE,
         UNCHECKED_UNKNOWN_ALLELES,
         UNCHECKED_UNPLACED,
+        UNCHECKED_VENDOR_PROBE,
         UncheckedCall,
     )
 
-    kept = clinvar.unchecked() if clinvar is not None else {}
+    entries_fn = getattr(clinvar, "unchecked_entries", None)
+    if clinvar is not None and callable(entries_fn):
+        raw_entries: list[tuple[str, str, str, str | None, str, str, int]] = list(entries_fn())
+    else:
+        kept = clinvar.unchecked() if clinvar is not None else {}
+        loci_fn = getattr(clinvar, "unchecked_loci", None)
+        kept_loci: dict[tuple[str, str], tuple[str, int]] = loci_fn() if callable(loci_fn) else {}
+        raw_entries = [
+            (
+                site,
+                reason,
+                call,
+                gene,
+                detail,
+                kept_loci.get((site, reason), ("", 0))[0],
+                kept_loci.get((site, reason), ("", 0))[1],
+            )
+            for (site, reason), (call, gene, detail) in kept.items()
+        ]
     allele_reasons = {
         UNCHECKED_FOREIGN_ALLELES,
         UNCHECKED_UNKNOWN_ALLELES,
         UNCHECKED_PLACED_ELSEWHERE,
     }
     own_plp = (
-        clinvar.plp_genes({site for site, reason in kept if reason in allele_reasons}, build)
+        clinvar.plp_genes(
+            {site for site, reason, *_rest in raw_entries if reason in allele_reasons},
+            build,
+        )
         if clinvar is not None
         else {}
     )
@@ -2520,8 +2558,10 @@ def _unchecked_calls(
             # only the call's own rsID's P/LP gene counts.
             plp_gene=own_plp.get(site) if reason == UNCHECKED_PLACED_ELSEWHERE else gene,
             own_plp=reason in allele_reasons and site in own_plp,
+            chromosome=chrom,
+            position=pos,
         )
-        for (site, reason), (call, gene, detail) in kept.items()
+        for site, reason, call, gene, detail, chrom, pos in raw_entries
     ]
     conflicts = [v for v in variants if id(v) in conflict_ids]
     # an ALT withheld alone is named as the same record alone is: under its own rsID that the
@@ -2619,6 +2659,40 @@ def _unchecked_calls(
             calls.append(
                 UncheckedCall(
                     row_name, w.call, UNCHECKED_SPLIT_SITE, detail=evidence_text, plp_gene=gene
+                )
+            )
+    if hv_vendor_probes:
+        existing_idx: dict[tuple[str, str, str, int], int] = {}
+        for idx, c in enumerate(calls):
+            norm_c = normalize_chromosome(c.chromosome) if c.chromosome else ""
+            existing_idx[(c.site, c.reason, norm_c, c.position)] = idx
+
+        grouped_probes: dict[tuple[str, str, str, int], set[str]] = {}
+        for v in hv_vendor_probes:
+            reason = UNCHECKED_DI_CALL if v.is_di_call else UNCHECKED_VENDOR_PROBE
+            norm_chrom = normalize_chromosome(v.chromosome) if v.chromosome else ""
+            grouped_probes.setdefault((v.rsid, reason, norm_chrom, v.position), set()).add(
+                v.genotype
+            )
+
+        for key, genotypes in sorted(grouped_probes.items()):
+            site, reason, chrom, pos = key
+            if key in existing_idx:
+                prev = calls[existing_idx[key]]
+                merged = set(genotypes)
+                if prev.call:
+                    merged.update(part.strip() for part in prev.call.split(";") if part.strip())
+                merged_call = "; ".join(sorted(merged))
+                if merged_call != prev.call:
+                    calls[existing_idx[key]] = replace(prev, call=merged_call)
+                continue
+            calls.append(
+                UncheckedCall(
+                    site,
+                    "; ".join(sorted(genotypes)),
+                    reason,
+                    chromosome=chrom,
+                    position=pos,
                 )
             )
     return calls
@@ -2866,6 +2940,7 @@ def run_analysis(
     panel_rsids: frozenset[str] | None = None,
     collect_vcf_write_inputs: bool = False,
     resource_owners: Iterable[Annotator] = (),
+    progress_callback: Callable[[int], None] | None = None,
 ) -> AnalysisResult:
     """Stream the file once; batch-annotate; return a fully-populated result.
 
@@ -3271,6 +3346,8 @@ def run_analysis(
                     getattr(parser, "split_pair_records", frozenset()),
                 )
             batch_buf.clear()
+            if progress_callback is not None:
+                progress_callback(total)
 
         def _accept(v: Variant) -> None:
             # A reference call rebuilt from an explicit record is counted with
@@ -3327,6 +3404,10 @@ def run_analysis(
                     ref_index.rsids if ref_index is not None else array("q"),
                     ploidy_loci=frozenset(rc_sites),
                 )
+                cleanup.callback(parser.watch_hom_ref_loci, {})
+                plp_loci_fn = getattr(clinvar_resolver, "plp_phase_candidate_loci", None)
+                if callable(plp_loci_fn):
+                    parser.watch_hom_ref_loci(plp_loci_fn(effective_build))
                 # Explicit reference records at target sites count for ploidy
                 # (ADR-0062 amendment, ADR-0064).
                 # One site's single-base records are one genotype.
@@ -3352,6 +3433,16 @@ def run_analysis(
                 assert identity is not None
                 records = place_stream(records, identity, decision.build, placement)
             dedup_non_vcf = not isinstance(parser, VcfParser)
+            hv_vendor_loci: set[tuple[str, int]] = set()
+            hv_vendor_probes: list[Variant] = []
+            if is_array and hv_set and effective_build in (BUILD_GRCH37, BUILD_GRCH38):
+                from allelix.reports.high_value import load_high_value_snps
+
+                for hv_rsid, hv_snp in load_high_value_snps().items():
+                    if hv_rsid in hv_set:
+                        hv_loc = hv_snp.locus(effective_build)
+                        if hv_loc is not None:
+                            hv_vendor_loci.add(hv_loc)
             # Compact per-chromosome bit-packed set for rs<digits> + single-char
             # alleles keeps peak RSS low even on multi-million-row array files
             # while remaining exact (including haploid vs. diploid ploidy so
@@ -3418,6 +3509,17 @@ def run_analysis(
                             duplicate_rows_collapsed += 1
                             continue
                         seen_fallback.add(fallback_key)
+                if (
+                    hv_vendor_loci
+                    and not variant.ref_from_input
+                    and not variant.is_no_call
+                    and variant.rsid
+                    and not variant.rsid.startswith("rs")
+                    and variant.chromosome
+                    and (normalize_chromosome(variant.chromosome), variant.position)
+                    in hv_vendor_loci
+                ):
+                    hv_vendor_probes.append(variant)
                 _accept(_taken(variant, effective_build, late_seeds, track_seeds=track_seeds))
             seen_packed.clear()
             seen_fallback.clear()
@@ -3750,6 +3852,7 @@ def run_analysis(
                     for w in getattr(parser, "split_site_withheld", ())
                 ],
                 partial=partial_variants,
+                hv_vendor_probes=hv_vendor_probes,
             ),
             panel_rsids=result_panel,
             genotyped_panel_rsids=result_genotyped,
@@ -3770,6 +3873,9 @@ def run_analysis(
             vcf_quality=_with_trimmed_matches(
                 getattr(parser, "quality_stats", None), clinvar_counts
             ),
+            hom_ref_alleles=_contradicting_hom_ref_alleles(
+                getattr(parser, "quality_stats", None), annotations
+            ),
             array_quality=array_quality,
             placement=placement,
             probe_classes=_probe_classes(clinvar_resolver, clinvar_counts, effective_build)
@@ -3789,6 +3895,24 @@ def run_analysis(
             strand_abstentions=strand_abstentions,
             gwas_direction_conflict=gwas_direction_conflict,
         )
+
+
+def _contradicting_hom_ref_alleles(
+    vcf_stats: VcfQualityStats | None,
+    annotations: Sequence[Annotation],
+) -> frozenset[tuple[str, int, str, str]]:
+    """Intersect passing VCF hom-ref alleles with emitted annotation VCF alleles."""
+    if vcf_stats is None or not vcf_stats.hom_ref_alleles:
+        return frozenset()
+    from allelix.reports.same_gene_hets import annotation_vcf_allele_keys
+
+    hits: set[tuple[str, int, str, str]] = set()
+    ref_set = vcf_stats.hom_ref_alleles
+    for a in annotations:
+        for key in annotation_vcf_allele_keys(a):
+            if key in ref_set:
+                hits.add(key)
+    return frozenset(hits)
 
 
 def _direction_conflict(annotator: Annotator) -> int:

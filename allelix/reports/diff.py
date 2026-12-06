@@ -49,7 +49,7 @@ if TYPE_CHECKING:
 
     from allelix.models import Annotation
 
-_SUPPORTED_SCHEMA_VERSIONS = {str(version) for version in range(1, 18)}
+_SUPPORTED_SCHEMA_VERSIONS = {str(version) for version in range(1, 19)}
 
 # magnitude comparison tolerance. Magnitudes are scored on a
 # 0-10 scale; representation noise from JSON round-tripping (e.g. 7.5
@@ -94,16 +94,20 @@ class DiffResult:
     # Published sites per rsID across the full compared reports (including
     # unchanged findings), used to disambiguate changed/new/removed rows.
     known_sites: dict[str, set[tuple[str, int]]] = field(default_factory=dict)
+    # Operational comparison notes (e.g. cross-build or different-input baseline hazards).
+    extra_notes: list[str] = field(default_factory=list)
 
     @property
     def notes(self) -> list[str]:
-        """Plain notes on what the diff did not compare."""
-        if not self.consequence_uncompared:
-            return []
-        return [
-            f"Gene effects not compared for {self.consequence_uncompared} findings: "
-            "one report has none."
-        ]
+        """Plain notes on what the diff did not compare and comparison hazards."""
+        out: list[str] = []
+        if self.consequence_uncompared:
+            out.append(
+                f"Gene effects not compared for {self.consequence_uncompared} findings: "
+                "one report has none."
+            )
+        out.extend(self.extra_notes)
+        return out
 
     @property
     def has_changes(self) -> bool:

@@ -122,7 +122,12 @@ of them, and `stats` and `compare` list them as the reader gives them.
 
 Allelix reads a file only when it recognises its source: each reader checks
 the file's header and layout first. A file no reader recognises is
-rejected: "Allelix doesn't recognise the format of …". Use the original
+rejected: "Allelix doesn't recognise the format of …". When a rejected file
+matches a common non-genotype summary export (such as 23andMe
+`computed_data.csv` / `ancestry_composition.csv`, AncestryDNA ethnicity or
+matches CSV/JSON exports, or a Promethease HTML/CSV report — plain, gzipped,
+or inside a single-file zip), Allelix still refuses the file and adds a
+specific hint pointing to the raw genotype download instead. Use the original
 file exactly as your testing company provided it, not edited or re-saved
 (opened and saved again in a spreadsheet, for example). Zipped or gzipped
 is fine.
@@ -1404,7 +1409,9 @@ these variants; that needs clinical testing.
 
 Since 2.6.2 the console and the HTML report name only part of this list,
 which on a 23andMe v5 file runs to thousands of sites: a site whose rsID
-is on the high-value list, for any reason, and a call that is not `D`/`I`
+is on the high-value list (or a vendor probe without an rsID whose exact
+`(chromosome, position)` on the active build matches a curated high-value
+entry), for any reason, and a call that is not `D`/`I`
 where ClinVar classifies the call's own rsID as Pathogenic or Likely
 pathogenic. Each other kind of site is one line with its count and why:
 `D`/`I` calls at Pathogenic or Likely pathogenic rsIDs, `D`/`I` calls
@@ -1911,3 +1918,61 @@ PLINK retains its existing bytes and order. Publication is atomic per file,
 with all PLINK content staged and closed before its first replacement. A
 later PLINK replacement failure can leave a mix of complete new files and
 unchanged prior files. See [ADR-0056](adr/0056-input-output-file-safety.md).
+
+## Built-in Reference Gene Lists (`--panel`)
+
+`analyze --panel acmg-sf` filters findings to the packaged ACMG SF v3.3
+informational reference gene list (84 HGNC genes, tracked by NCBI ClinVar)
+using the same gene-filter path as `--filter-file`. `--panel` and
+`--filter-file` are mutually exclusive. When `--panel` is active, JSON reports
+record the panel metadata under `filters.panel` (JSON schema 18; `null`
+otherwise), and unchecked/no-call notices remain transparently visible. Full
+HTML reports also provide an interactive `ACMG SF gene list` filter toggle chip.
+This is an informational reference gene-list filter only — absence of findings
+does not indicate a normal result or full gene coverage.
+
+## Same-Gene Multiple Heterozygous Findings (`same_gene_het_groups`)
+
+JSON reports (schema 18), HTML reports, and terminal output surface a
+`same_gene_het_groups` summary whenever two or more distinct qualifying
+heterozygous ClinVar Pathogenic or Likely pathogenic findings fall in the same
+gene (evaluated strictly after ClinVar aggregate-conflict and zero-star BA1
+common-allele score-down rules, excluding haploid and half-call records):
+
+- `in_trans`: phased VCF diploid genotypes (`|`) sharing an explicit identical
+  integer `PS` (phase set) that place carried variants on opposite haplotypes.
+- `in_cis`: phased VCF diploid genotypes (`|`) sharing one explicit identical
+  integer `PS` that place all carried variants in the group on the same
+  haplotype.
+- `unknown`: all unphased genotypes (`/`), array inputs, or phased VCF calls
+  with missing (`.`), non-integer, or distinct `PS` values. Missing `PS` values
+  are never conflated across loci.
+
+## Machine-Readable Progress & Packaged JSON Schema (`--progress-json`, `allelix schema`)
+
+- `allelix schema` prints the packaged JSON Schema for JSON reports
+  (`schema_version` 18) to stdout; `allelix schema --progress-events` prints
+  the JSON Schema for `--progress-json` NDJSON stderr events. Both are strictly
+  read-only and require no databases or network access.
+- Passing `--progress-json` to `analyze`, `stats`, `methylation`,
+  `pharmacogenomics`, or `db update` emits throttled single-line JSON stage
+  events (`event`, `stage`, `status`, `percent`, `current`, `total`, `message`,
+  `ts`) strictly to `stderr` while keeping `stdout` clean and suppressing
+  plain-text stderr parser warnings. Fatal CLI errors emit a structured
+  `status: "error"` event to `stderr` before exiting non-zero. Under
+  `db update --cadd --progress-json`, interactive prompts are disabled: pass
+  `--accept-cadd-license` (or set `license.cadd = true` for a commercial
+  license) to confirm UW CoMotion CADD terms non-interactively.
+
+## 1-Page Printable HTML Summary
+
+HTML reports include a collapsible **1-Page Printable Summary** block and
+dedicated `@media print` styling that hides interactive chrome and formats in
+ink-friendly black-on-white. When printed or saved to PDF, it expands
+automatically to summarize un-capped ClinVar Pathogenic / Likely pathogenic
+entries with at least 2 review stars (showing gene, MANE transcript & HGVS,
+build & coordinates, rsID, genotype, ClinVar ID (`VariationID`) with review
+stars, and gnomAD AF/FAF95), same-gene multiple heterozygous groups with
+explicit phase status, and ClinPGx Level 1A/1B reference entries — framed
+strictly as a research and educational reference summary with prominent
+non-diagnostic header and footer notices.

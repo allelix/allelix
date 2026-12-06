@@ -31,7 +31,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, ClassVar
 
-from allelix.parsers._helpers import DamagedFileError, first_nonblank_line, open_genotype_text
+from allelix.parsers._helpers import (
+    DamagedFileError,
+    first_nonblank_line,
+    open_genotype_text,
+    open_probe_text,
+)
 from allelix.parsers.base import GenotypeMetadata, read_header_build
 from allelix.parsers.twentythreeandme import TwentyThreeAndMeParser
 
@@ -55,7 +60,7 @@ class GenesForGoodParser(TwentyThreeAndMeParser):
 
     def can_parse(self, file_path: Path) -> bool:
         """Recognize the file by its first line, ``# Genes for Good v...``."""
-        return _banner(file_path).startswith(BANNER_PREFIX)
+        return _banner(file_path, bounded=True).startswith(BANNER_PREFIX)
 
     def get_metadata(self, file_path: Path) -> GenotypeMetadata:
         """The header's build line, and ``method`` for the imputed download."""
@@ -64,15 +69,16 @@ class GenesForGoodParser(TwentyThreeAndMeParser):
             sample_id="",
             build=read_header_build(file_path),
         )
-        if IMPUTED_MARKER in _banner(file_path).lower():
+        if IMPUTED_MARKER in _banner(file_path, bounded=False).lower():
             meta["method"] = METHOD_ARRAY_IMPUTED
         return meta
 
 
-def _banner(file_path: Path) -> str:
+def _banner(file_path: Path, *, bounded: bool = False) -> str:
     """The file's first non-blank line, or "" when it cannot be read."""
+    opener = open_probe_text if bounded else open_genotype_text
     try:
-        with open_genotype_text(file_path) as fh:
+        with opener(file_path) as fh:
             return first_nonblank_line(fh, _SNIFF_LINES)
     except (OSError, UnicodeDecodeError, DamagedFileError):
         return ""

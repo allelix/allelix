@@ -1,0 +1,407 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://allelix.io/schemas/report-v18.json",
+  "title": "Allelix JSON Report Schema (v18)",
+  "description": "Machine-readable schema for Allelix informational research and educational genotype reports (schema_version 18).",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "allelix_version",
+    "generated_at",
+    "regulatory_notice",
+    "input",
+    "annotators",
+    "sources",
+    "report_warnings",
+    "filters",
+    "clinvar",
+    "strand_abstentions",
+    "same_gene_het_groups",
+    "annotations"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "18",
+      "description": "Monotonic JSON report schema version."
+    },
+    "allelix_version": {
+      "type": "string",
+      "description": "Version of Allelix that produced this report."
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "UTC ISO-8601 timestamp when the report was written."
+    },
+    "regulatory_notice": {
+      "type": "string",
+      "description": "Non-diagnostic informational and educational reference posture notice."
+    },
+    "input": {
+      "type": "object",
+      "required": [
+        "file",
+        "format",
+        "method",
+        "sample_id",
+        "build",
+        "build_source",
+        "build_evidence",
+        "total_variants",
+        "skipped_lines",
+        "gvcf",
+        "vcf_quality",
+        "array_quality",
+        "placement",
+        "probe_classes",
+        "consequence"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "file": {"type": "string"},
+        "format": {"type": "string"},
+        "method": {"type": ["string", "null"]},
+        "sample_id": {"type": ["string", "null"]},
+        "build": {"type": "string"},
+        "build_source": {"type": ["string", "null"]},
+        "build_evidence": {"type": ["object", "null"]},
+        "total_variants": {"type": "integer", "minimum": 0},
+        "skipped_lines": {"type": "integer", "minimum": 0},
+        "gvcf": {"type": "boolean"},
+        "vcf_quality": {"type": ["object", "null"]},
+        "array_quality": {"type": ["object", "null"]},
+        "placement": {"type": ["object", "null"]},
+        "probe_classes": {"type": ["object", "null"]},
+        "consequence": {"type": ["object", "null"]}
+      }
+    },
+    "annotators": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "version"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {"type": "string"},
+          "version": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "state"],
+        "properties": {
+          "name": {"type": "string"},
+          "state": {"type": "string"}
+        }
+      }
+    },
+    "report_warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["code", "message"],
+        "properties": {
+          "code": {"type": "string"},
+          "message": {"type": "string"},
+          "count": {"type": ["integer", "null"]}
+        }
+      }
+    },
+    "filters": {
+      "type": "object",
+      "required": ["min_magnitude", "category", "genes", "rsids", "panel"],
+      "additionalProperties": false,
+      "properties": {
+        "min_magnitude": {"type": "number"},
+        "category": {"type": ["string", "null"]},
+        "genes": {
+          "type": ["array", "null"],
+          "items": {"type": "string"}
+        },
+        "rsids": {
+          "type": ["array", "null"],
+          "items": {"type": "string"}
+        },
+        "panel": {
+          "type": ["object", "null"],
+          "required": ["name", "version", "title", "gene_count", "citation", "source_url"],
+          "additionalProperties": false,
+          "properties": {
+            "name": {"type": "string"},
+            "version": {"type": "string"},
+            "title": {"type": "string"},
+            "gene_count": {"type": "integer", "minimum": 1},
+            "citation": {"type": "string"},
+            "source_url": {"type": "string"}
+          }
+        }
+      }
+    },
+    "clinvar": {
+      "type": "object",
+      "required": [
+        "pathogenic_rows_scored_down",
+        "unrecognised_rows_hidden",
+        "common_allele_rows_scored_down",
+        "scored_down_variants"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "pathogenic_rows_scored_down": {"type": "integer", "minimum": 0},
+        "unrecognised_rows_hidden": {"type": "integer", "minimum": 0},
+        "common_allele_rows_scored_down": {"type": "integer", "minimum": 0},
+        "scored_down_variants": {
+          "type": "array",
+          "items": {"type": "object"}
+        }
+      }
+    },
+    "strand_abstentions": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {"type": "integer", "minimum": 0}
+      }
+    },
+    "same_gene_het_groups": {
+      "type": "array",
+      "description": "Genes with two or more distinct qualifying heterozygous ClinVar Pathogenic or Likely pathogenic findings and explicit cis/trans/unknown phase status.",
+      "items": {
+        "type": "object",
+        "required": ["gene", "variant_count", "phase_status", "phase_set", "message", "variants"],
+        "additionalProperties": false,
+        "properties": {
+          "gene": {"type": "string"},
+          "variant_count": {"type": "integer", "minimum": 2},
+          "phase_status": {"type": "string", "enum": ["in_trans", "in_cis", "unknown"]},
+          "phase_set": {"type": ["integer", "null"], "minimum": 0, "maximum": 2147483647},
+          "message": {"type": "string"},
+          "variants": {
+            "type": "array",
+            "minItems": 2,
+            "items": {
+              "type": "object",
+              "required": [
+                "rsid",
+                "chromosome",
+                "position",
+                "ref",
+                "alt",
+                "genotype",
+                "significance",
+                "condition",
+                "review_status",
+                "magnitude",
+                "phased",
+                "phase_set",
+                "haplotype"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "rsid": {"type": "string"},
+                "chromosome": {"type": "string"},
+                "position": {"type": ["integer", "null"]},
+                "ref": {"type": "string"},
+                "alt": {"type": "string"},
+                "genotype": {"type": "string"},
+                "significance": {"type": "string"},
+                "condition": {"type": "string"},
+                "review_status": {"type": "string"},
+                "magnitude": {"type": "number"},
+                "phased": {"type": "boolean"},
+                "phase_set": {"type": ["integer", "null"], "minimum": 0, "maximum": 2147483647},
+                "haplotype": {"type": ["integer", "null"], "enum": [0, 1, null]}
+              }
+            }
+          }
+        }
+      }
+    },
+    "annotations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "source",
+          "rsid",
+          "significance",
+          "category",
+          "magnitude",
+          "description",
+          "attribution",
+          "genotype_match",
+          "references",
+          "condition",
+          "gene",
+          "review_status",
+          "alt",
+          "allele_frequency",
+          "am_pathogenicity",
+          "am_class",
+          "cadd_phred",
+          "plausibility",
+          "plausibility_reason",
+          "trait",
+          "p_value",
+          "pvalue_mlog",
+          "phecode",
+          "effect_direction",
+          "consequence",
+          "clinvar_aggregate",
+          "aggregate_review_status",
+          "submitters_same",
+          "submitters_total",
+          "aggregate_capped",
+          "outside_aggregate",
+          "common_allele_capped",
+          "clinvar_allele_af",
+          "chromosome",
+          "position",
+          "ref",
+          "zygosity"
+        ],
+        "properties": {
+          "source": {"type": "string"},
+          "rsid": {"type": "string"},
+          "significance": {"type": "string"},
+          "category": {"type": "string"},
+          "magnitude": {"type": "number"},
+          "description": {"type": "string"},
+          "attribution": {"type": "string"},
+          "genotype_match": {"type": "string"},
+          "references": {"type": "array", "items": {"type": "string"}},
+          "condition": {"type": "string"},
+          "gene": {"type": "string"},
+          "review_status": {"type": "string"},
+          "alt": {"type": "string"},
+          "allele_frequency": {"type": ["number", "null"]},
+          "am_pathogenicity": {"type": ["number", "null"]},
+          "am_class": {"type": "string"},
+          "cadd_phred": {"type": ["number", "null"]},
+          "plausibility": {"type": "string"},
+          "plausibility_reason": {"type": "string"},
+          "trait": {"type": "string"},
+          "p_value": {"type": ["number", "null"]},
+          "pvalue_mlog": {"type": ["number", "null"]},
+          "phecode": {"type": "string"},
+          "effect_direction": {"type": "string"},
+          "consequence": {"type": ["object", "null"]},
+          "clinvar_aggregate": {"type": "string"},
+          "aggregate_review_status": {"type": "string"},
+          "submitters_same": {"type": ["integer", "null"]},
+          "submitters_total": {"type": ["integer", "null"]},
+          "aggregate_capped": {"type": "boolean"},
+          "outside_aggregate": {"type": "boolean"},
+          "common_allele_capped": {"type": "boolean"},
+          "clinvar_allele_af": {"type": ["number", "null"]},
+          "chromosome": {"type": ["string", "null"]},
+          "position": {"type": ["integer", "null"]},
+          "ref": {"type": "string"},
+          "zygosity": {"type": "string"},
+          "am_caveat": {"type": "string"}
+        }
+      }
+    },
+    "license_attributions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["source", "source_url", "license", "license_url", "attribution"],
+        "additionalProperties": false,
+        "properties": {
+          "source": {"type": "string"},
+          "source_url": {"type": "string"},
+          "license": {"type": "string"},
+          "license_url": {"type": "string"},
+          "attribution": {"type": "string"},
+          "citation": {"type": "string"}
+        }
+      }
+    },
+    "high_value_no_calls": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["rsid", "gene", "note", "reason"],
+        "properties": {
+          "rsid": {"type": "string"},
+          "gene": {"type": "string"},
+          "note": {"type": "string"},
+          "reason": {"type": "string"}
+        }
+      }
+    },
+    "high_value_unchecked": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["rsid", "gene", "name", "reason", "call", "message"],
+        "properties": {
+          "rsid": {"type": "string"},
+          "gene": {"type": "string"},
+          "name": {"type": "string"},
+          "reason": {"type": "string"},
+          "call": {"type": "string"},
+          "message": {"type": "string"},
+          "chromosome": {"type": "string"},
+          "position": {"type": "integer", "minimum": 1}
+        }
+      }
+    },
+    "panel_coverage": {
+      "type": "object",
+      "required": ["requested", "counts", "variants"],
+      "additionalProperties": false,
+      "properties": {
+        "requested": {"type": "integer", "minimum": 0},
+        "counts": {
+          "type": "object",
+          "required": ["annotated", "typed_no_annotation", "no_call", "not_on_chip"],
+          "additionalProperties": false,
+          "properties": {
+            "annotated": {"type": "integer", "minimum": 0},
+            "typed_no_annotation": {"type": "integer", "minimum": 0},
+            "no_call": {"type": "integer", "minimum": 0},
+            "not_on_chip": {"type": "integer", "minimum": 0}
+          }
+        },
+        "variants": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["rsid", "gene", "state", "genotype", "annotation_count", "reason"],
+            "additionalProperties": false,
+            "properties": {
+              "rsid": {"type": "string"},
+              "gene": {"type": ["string", "null"]},
+              "state": {
+                "type": "string",
+                "enum": ["annotated", "typed_no_annotation", "no_call", "not_on_chip"]
+              },
+              "genotype": {"type": ["string", "null"]},
+              "annotation_count": {"type": "integer", "minimum": 0},
+              "reason": {"type": ["string", "null"]}
+            }
+          }
+        }
+      }
+    },
+    "diff": {
+      "type": "object",
+      "required": ["previous_report", "summary", "new", "changed", "removed"],
+      "properties": {
+        "previous_report": {"type": ["string", "null"]},
+        "summary": {"type": "string"},
+        "new": {"type": "array", "items": {"type": "object"}},
+        "changed": {"type": "array", "items": {"type": "object"}},
+        "removed": {"type": "array", "items": {"type": "object"}},
+        "notes": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  }
+}

@@ -36,7 +36,7 @@ import re
 from typing import TYPE_CHECKING, ClassVar
 
 from allelix.models import NO_CALL_MARKER, Variant
-from allelix.parsers._helpers import DamagedFileError, open_genotype_text
+from allelix.parsers._helpers import DamagedFileError, open_genotype_text, open_probe_text
 from allelix.parsers.base import ArrayInputStats, GenotypeMetadata, GenotypeParser
 
 if TYPE_CHECKING:
@@ -81,11 +81,15 @@ class RsidGenotypeListParser(GenotypeParser):
     def can_parse(self, file_path: Path) -> bool:
         """Every sniffed data line is ``ID<TAB>genotype``; at least 3, and 80%, rsIDs."""
         try:
-            with open_genotype_text(file_path) as fh:
+            with open_probe_text(file_path) as fh:
                 lines = 0
                 rsids = 0
                 preamble = 0
                 for raw in fh:
+                    # A trailing line cut mid-line by the probe byte budget is not EOF;
+                    # classify using the complete lines already seen.
+                    if not raw.endswith(("\n", "\r")) and getattr(fh, "probe_exhausted", False):
+                        break
                     line = raw.rstrip("\r\n")
                     if not line.strip() or line.startswith("#"):
                         if lines == 0:

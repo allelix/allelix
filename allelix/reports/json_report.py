@@ -77,7 +77,12 @@ if TYPE_CHECKING:
     from allelix.reports.diff import DiffResult
 
 
-SCHEMA_VERSION = "17"
+SCHEMA_VERSION = "18"
+# v17 -> v18 (2.11, one bump for every 2.11 report field): adds top-level
+# ``same_gene_het_groups`` (genes with >= 2 distinct qualifying heterozygous
+# ClinVar P/LP findings and explicit cis/trans/unknown phase status) and
+# ``filters.panel`` (metadata when a built-in informational reference gene
+# list such as ``--panel acmg-sf`` was applied; null otherwise).
 # v16 -> v17 (2.9, one bump for every 2.9 report field): each annotation
 # carries ``pvalue_mlog`` (``-log10(p)`` for GWAS Catalog rows; null on other
 # sources or rows without a p-value) so extreme associations (``< 1e-308``)
@@ -342,17 +347,31 @@ def render_json(
     source_min_magnitudes: dict[str, float] | None = None,
     diff: DiffResult | None = None,
     high_value_no_calls: list[dict[str, str]] | None = None,
-    high_value_unchecked: list[dict[str, str]] | None = None,
+    high_value_unchecked: list[dict[str, object]] | None = None,
+    panel_info: dict[str, object] | None = None,
 ) -> int:
     """Write a JSON report to `output_path`. Returns the number of annotations included."""
+    from allelix.reports.same_gene_hets import (
+        compute_same_gene_het_groups,
+        same_gene_het_groups_to_dicts,
+    )
+
+    gene_filter = tuple(genes) if genes is not None else None
+    rsid_filter = tuple(rsids) if rsids is not None else None
     filtered = result.filter(
         min_magnitude=min_magnitude,
         category=category,
-        genes=genes,
-        rsids=rsids,
+        genes=gene_filter,
+        rsids=rsid_filter,
         source_min_magnitudes=source_min_magnitudes,
     )
     filtered = rollup_gwas_duplicates(filtered)
+    same_gene_hets = compute_same_gene_het_groups(
+        filtered,
+        allowed_genes=gene_filter,
+        allowed_rsids=rsid_filter,
+        hom_ref_alleles=result.hom_ref_alleles,
+    )
     diag = result.build_diagnostics
     payload: dict = {
         "schema_version": SCHEMA_VERSION,
@@ -388,8 +407,9 @@ def render_json(
         "filters": {
             "min_magnitude": min_magnitude,
             "category": category,
-            "genes": sorted(genes) if genes is not None else None,
-            "rsids": sorted(rsids) if rsids is not None else None,
+            "genes": sorted(gene_filter) if gene_filter is not None else None,
+            "rsids": sorted(rsid_filter) if rsid_filter is not None else None,
+            "panel": panel_info,
         },
         "clinvar": {
             "pathogenic_rows_scored_down": result.clinvar_scored_down,
@@ -403,6 +423,7 @@ def render_json(
             source: {reason: counts.get(reason, 0) for reason in _abstain_reasons(source)}
             for source, counts in sorted(result.strand_abstentions.items())
         },
+        "same_gene_het_groups": same_gene_het_groups_to_dicts(same_gene_hets),
         "annotations": [_annotation_dict(a) for a in filtered],
     }
 

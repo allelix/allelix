@@ -232,7 +232,7 @@ def test_csq_declares_schema_sources_and_each_alts_own_transcript_and_name(
     data = _data(tmp_path, monkeypatch, build)
     text, rows, report, _ = _run(tmp_path / "run", data, build)
     assert "##ALLELIX_VCF_SchemaVersion=0.8.0\n" in text
-    assert report["schema_version"] == "17"
+    assert report["schema_version"] == "18"
     source = (
         "Name=MANE,Version=1.5,Build=GRCh38,Sets=MANE_Select;MANE_Plus_Clinical"
         if build == "GRCh38"

@@ -184,6 +184,11 @@ class Variant:
     # did not look (VCF input, or a call built directly with its REF); empty
     # when it looked and neither source knows the rsID there.
     allele_evidence: frozenset[str] | None = field(default=None, compare=False, repr=False)
+    # True when a VCF diploid call uses the phased separator ``|``.
+    phased: bool = field(default=False, compare=False, repr=False)
+    # Integer VCF FORMAT ``PS`` (phase set) when phased and explicitly present;
+    # None for unphased, non-VCF, missing (``.``), or non-integer values.
+    phase_set: int | None = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         """Normalize allele case at construction (ADR-0035).
@@ -406,6 +411,11 @@ class Annotation:
     # ``_INTERNAL_ANNOTATION_FIELDS`` and from equality / repr, so two
     # Annotations with the same public content still compare equal.
     #
+    # ``gnomad_faf95``: allele-verified gnomAD outbred continental FAF95
+    #   (``fafmax_faf95_max``) from the enrichment query, kept internal so
+    #   display surfaces can show FAF95 for any qualifying finding without
+    #   altering ``clinvar_allele_af`` (reserved for ADR-0052 zero-star BA1).
+    gnomad_faf95: float | None = field(default=None, compare=False, repr=False)
     # ``locus_ref``: forward-strand reference allele at the locus, when the
     #   annotator knows it (the ClinVar row's REF, or ``Variant.ref``).
     # ``carried_alleles``: the user's two alleles in the same orientation
@@ -430,6 +440,12 @@ class Annotation:
     # ``haploid``: the call is one the file declares haploid (Variant.haploid);
     #   ``genotype_match`` then holds the one allele.
     haploid: bool = field(default=False, compare=False, repr=False)
+    # Internal phasing provenance stamped from ``Variant`` in ``_mark_haploid``
+    # for same-gene multiple-heterozygous grouping; excluded from per-annotation
+    # serialization via ``_INTERNAL_ANNOTATION_FIELDS``.
+    phased: bool = field(default=False, compare=False, repr=False)
+    phase_set: int | None = field(default=None, compare=False, repr=False)
+    haplotype_index: int | None = field(default=None, compare=False, repr=False)
     # ``record_index``: the input VCF record the finding's call was read
     #   from (``Variant.record_index``; None for other inputs). Ploidy and
     #   genotype come from that call alone (ADR-0062). For a split site's
@@ -513,12 +529,16 @@ class Annotation:
 _INTERNAL_ANNOTATION_FIELDS: frozenset[str] = frozenset(
     {
         "is_must_include",
+        "gnomad_faf95",
         "locus_ref",
         "carried_alleles",
         "locus",
         "reference_carries_alt",
         "record_key",
         "haploid",
+        "phased",
+        "phase_set",
+        "haplotype_index",
         "record_index",
         "call_index",
         "effect_measure",

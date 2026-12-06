@@ -56,6 +56,7 @@ from allelix.databases.manager import (
     verify_file_hash,
 )
 from allelix.models import DI_ALLELES, NO_CALL_MARKER, Annotation, diploid_label
+from allelix.parsers._helpers import normalize_chromosome
 from allelix.utils.allele import (
     complement,
     resolve_rsid_at_locus,
@@ -77,7 +78,7 @@ _BATCH_CHUNK = 500  # SQLite default SQLITE_MAX_VARIABLE_NUMBER is 999
 # ADR-0071: the sections this version writes to and reads from a ClinVar
 # sidecar. A change to any section's query is a new kind, so an older
 # sidecar reads as missing.
-_SIDECAR_KIND = "clinvar:2"
+_SIDECAR_KIND = "clinvar:4"
 # The one-base REF == ALT rows ``reference_carried_sites`` reduces.
 _REFERENCE_CARRIED_SQL = (
     "SELECT DISTINCT chromosome, position, ref, rsid, normal_allele "
@@ -86,6 +87,49 @@ _REFERENCE_CARRIED_SQL = (
 # Every distinct locus of the cache (L2): the position queries skip a
 # position the cache does not hold, as it would return no row.
 _LOCI_SQL = "SELECT DISTINCT chromosome, position FROM clinvar_variants ORDER BY 1, 2"
+# Canonical normalized P/LP clinical_significance labels shared with
+# same_gene_hets.py so the VCF hom-ref watch and grouping never diverge.
+QUALIFYING_PLP_LABELS: frozenset[str] = frozenset(
+    {
+        "pathogenic",
+        "likely_pathogenic",
+        "pathogenic/likely_pathogenic",
+        "pathogenic,_low_penetrance",
+        "likely_pathogenic,_low_penetrance",
+    }
+)
+# Un-capped P/LP rows whose normalized positions bound hom-ref phase contradiction
+# tracking during VCF analysis (including reference-carried P/LP loci).
+_PLP_PHASE_SQL = (
+    "SELECT chromosome, position, ref, alt, clinical_significance "
+    "FROM clinvar_variants "
+    "WHERE position > 0 AND outside_aggregate = 0 "
+    "AND REPLACE(LOWER(TRIM(clinical_significance)), ' ', '_') IN ("
+    + ", ".join(f"'{label}'" for label in sorted(QUALIFYING_PLP_LABELS))
+    + ")"
+)
+
+
+def _collect_plp_phase_loci(conn: sqlite3.Connection) -> dict[str, array[int]]:
+    """Normalized per-chromosome sorted positions of un-capped ClinVar P/LP rows."""
+    by_chrom: dict[str, set[int]] = {}
+    for chrom, pos, ref, alt, clnsig in conn.execute(_PLP_PHASE_SQL):
+        if not chrom or _normalize_clnsig(clnsig or "") not in QUALIFYING_PLP_LABELS:
+            continue
+        ipos = int(pos)
+        ref_u = (ref or "").upper()
+        alt_u = (alt or "").upper()
+        positions = by_chrom.setdefault(normalize_chromosome(chrom), set())
+        if ref_u and alt_u and ref_u != alt_u:
+            positions.add(trim_allele_pair(ipos, ref_u, alt_u)[0])
+        elif ref_u and len(ref_u) > 1:
+            # Multi-base reference-carried rows (e.g. CA>CA at 1:100) can match a
+            # heterozygous call whose trimmed position lies anywhere in REF's span.
+            positions.update(range(ipos, ipos + len(ref_u)))
+        else:
+            positions.add(ipos)
+    return {chrom: array("q", sorted(positions)) for chrom, positions in sorted(by_chrom.items())}
+
 
 _MD5_HEX_RE = re.compile(r"^[0-9a-fA-F]{32}$")
 _CHECKSUM_MAX_BYTES = 4096
@@ -403,6 +447,13 @@ class ClinVarAnnotator(Annotator):
         # calls ClinVar did not fully check, named in the report:
         # (call ID, reason) -> (call, P/LP gene or None, detail).
         self._unchecked: dict[tuple[str, str], tuple[str, str | None, str]] = {}
+        # Normalized (chromosome, position) for each entry in ``self._unchecked``.
+        self._unchecked_loci: dict[tuple[str, str], tuple[str, int]] = {}
+        # Locus-preserving unchecked entries keyed by (site, reason, chrom, pos)
+        # for positioned vendor probes so reused probe IDs never collapse.
+        self._unchecked_entries: dict[
+            tuple[str, str, str, int], tuple[set[str], str | None, str]
+        ] = {}
         # rsID -> (the call as the file wrote it, gene) for those D/I calls.
         self._di_calls_at_plp: dict[str, tuple[str, str]] = {}
         for build in self._builds:
@@ -446,6 +497,8 @@ class ClinVarAnnotator(Annotator):
         # Per build, the sidecar's loci as ``{chromosome: (positions, start,
         # end)}`` over one sorted array, once read; None without a sidecar.
         self._loci: dict[str, dict[str, tuple[array, int, int]] | None] = {}
+        # Per build, normalized candidate P/LP positions for VCF hom-ref tracking.
+        self._plp_phase_loci: dict[str, dict[str, array[int]]] = {}
         # Per build, the rows ``_rows_at_loci`` last read and the positions it
         # asked (L3): resolution and annotation of one batch ask the same
         # loci, so the second reads only what the first did not ask.
@@ -513,6 +566,12 @@ class ClinVarAnnotator(Annotator):
         also verifies that download, so a refresh is never done without it.
         A failed fetch is tried once more (a transient failure may clear).
         """
+        from allelix.cli._progress import get_active_progress
+
+        progress_emitter = get_active_progress()
+        prev_stage = progress_emitter.current_stage if progress_emitter is not None else None
+        if progress_emitter is not None:
+            progress_emitter.current_stage = "db_download"
         signal = self._fetch_remote_signal_for_tsv() or self._fetch_remote_signal_for_tsv()
         if signal is None:
             raise RuntimeError(
@@ -540,6 +599,8 @@ class ClinVarAnnotator(Annotator):
             download(ss_url, ss_path)
             verify_file_hash(vs_path, "md5", variant_md5)
             verify_file_hash(ss_path, "md5", signal.removeprefix("md5:"))
+            if progress_emitter is not None and prev_stage is not None:
+                progress_emitter.current_stage = prev_stage
             candidates = {}
             for build in self._builds:
                 candidate = staging / clinvar_db_filename(build)
@@ -720,10 +781,13 @@ class ClinVarAnnotator(Annotator):
         self._prefetched_rows.clear()
         self._sidecars.clear()
         self._loci.clear()
+        self._plp_phase_loci.clear()
         self._held_rows.clear()
 
     def _sidecar_section(self, build: str, name: str) -> list | None:
         """Section ``name`` of ``build``'s sidecar (ADR-0071), or None: then read the cache."""
+        if build not in self._db_paths:
+            return None
         if build not in self._sidecars:
             self._sidecars[build] = _sidecar.load(
                 self._db_paths[build], clinvar_record_name(build), _SIDECAR_KIND
@@ -756,15 +820,25 @@ class ClinVarAnnotator(Annotator):
                 if not chromosomes or chromosomes[-1][0] != chrom:
                     chromosomes.append([chrom, len(positions)])
                 positions.append(pos)
+            plp_loci = _collect_plp_phase_loci(conn)
+            plp_chroms: list[list] = []
+            plp_positions = array("q")
+            for chrom, pos_arr in plp_loci.items():
+                if pos_arr:
+                    plp_chroms.append([chrom, len(plp_positions)])
+                    plp_positions.extend(pos_arr)
             sections: dict[str, _sidecar.Section] = {
                 "reference_carried_rows": rows,
                 "locus_chromosomes": [[c, start] for c, start in chromosomes],
                 "locus_positions": positions,
+                "plp_phase_chromosomes": plp_chroms,
+                "plp_phase_positions": plp_positions,
             }
             if _sidecar.write(db_path, record, _SIDECAR_KIND, stamp, sections):
                 written.append(_sidecar.sidecar_path(db_path).name)
         self._sidecars.clear()
         self._loci.clear()
+        self._plp_phase_loci.clear()
         return written
 
     def _held_loci(self, build: str) -> dict[str, tuple[array, int, int]] | None:
@@ -1083,6 +1157,36 @@ class ClinVarAnnotator(Annotator):
         ):
             found.setdefault((chrom, pos), set()).add((ref, rsid, bool(normal_allele)))
         return {locus: next(iter(v)) for locus, v in found.items() if len(v) == 1}
+
+    def plp_phase_candidate_loci(self, build: str) -> dict[str, array[int]]:
+        """Sorted per-chromosome normalized positions of un-capped ClinVar P/LP rows.
+
+        Reads the stamped ADR-0071 sidecar when available (milliseconds, zero
+        SQLite scan) and falls back cleanly to SQL when the sidecar is absent,
+        stale, or unreadable, without ever writing to the cache directory.
+        """
+        cached = self._plp_phase_loci.get(build)
+        if cached is not None:
+            return cached
+        if build not in self._db_paths:
+            return {}
+        plp_chroms = self._sidecar_section(build, "plp_phase_chromosomes")
+        found = self._sidecars.get(build)
+        plp_pos = found.section("plp_phase_positions") if found is not None else None
+        if plp_chroms is not None and isinstance(plp_pos, array):
+            bounds = [start for _, start in plp_chroms] + [len(plp_pos)]
+            loaded = {
+                chrom: plp_pos[start : bounds[i + 1]]
+                for i, (chrom, start) in enumerate(plp_chroms)
+            }
+            self._plp_phase_loci[build] = loaded
+            return loaded
+        conn = self._connection(build)
+        if conn is None:
+            return {}
+        loaded = _collect_plp_phase_loci(conn)
+        self._plp_phase_loci[build] = loaded
+        return loaded
 
     def normal_allele_for(
         self, rsid: str, build: str, locus: tuple[str, int] | None = None
@@ -1551,7 +1655,35 @@ class ClinVarAnnotator(Annotator):
         a D/I call named by position under an rsID ClinVar holds gives that
         rsID's own gene.
         """
-        self._unchecked.setdefault((variant.rsid, reason), (variant.genotype, gene, detail))
+        key = (variant.rsid, reason)
+        loc = variant_locus(variant)
+        self._unchecked.setdefault(key, (variant.genotype, gene, detail))
+        self._unchecked_loci.setdefault(key, loc)
+        is_positioned_probe = not variant.rsid.startswith("rs") and bool(loc[0]) and loc[1] > 0
+        ekey = (
+            (variant.rsid, reason, loc[0], loc[1])
+            if is_positioned_probe
+            else (variant.rsid, reason, "", 0)
+        )
+        existing = self._unchecked_entries.get(ekey)
+        if existing is None:
+            self._unchecked_entries[ekey] = ({variant.genotype}, gene, detail)
+        else:
+            calls_set, prev_gene, prev_detail = existing
+            calls_set.add(variant.genotype)
+            chosen_gene = prev_gene
+            if (
+                (chosen_gene is None and gene is not None)
+                or (chosen_gene == "" and gene)
+                or (chosen_gene and gene and gene < chosen_gene)
+            ):
+                chosen_gene = gene
+            chosen_detail = prev_detail
+            if (not chosen_detail and detail) or (
+                chosen_detail and detail and detail < chosen_detail
+            ):
+                chosen_detail = detail
+            self._unchecked_entries[ekey] = (calls_set, chosen_gene, chosen_detail)
 
     @staticmethod
     def _plp_gene_at_locus(variant: Variant, rows: list[tuple]) -> str | None:
@@ -1570,6 +1702,21 @@ class ClinVarAnnotator(Annotator):
         holds the rsID, and says in the detail which row named it.
         """
         return dict(self._unchecked)
+
+    def unchecked_loci(self) -> dict[tuple[str, str], tuple[str, int]]:
+        """Normalized ``(chromosome, position)`` for each entry in ``unchecked()``."""
+        return dict(self._unchecked_loci)
+
+    def unchecked_entries(
+        self,
+    ) -> list[tuple[str, str, str, str | None, str, str, int]]:
+        """Locus-preserving unchecked entries: (site, reason, call, gene, detail, chrom, pos)."""
+        return [
+            (site, reason, "; ".join(sorted(c for c in calls_set if c)), gene, detail, chrom, pos)
+            for (site, reason, chrom, pos), (calls_set, gene, detail) in sorted(
+                self._unchecked_entries.items()
+            )
+        ]
 
     def plp_genes(self, rsids: Iterable[str], build: str) -> dict[str, str]:
         """The rsIDs with an aggregate-P/LP row on ``build``, with ClinVar's gene."""

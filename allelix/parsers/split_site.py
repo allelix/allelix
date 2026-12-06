@@ -199,7 +199,7 @@ def contradicts(records: list[SiteRecord]) -> bool:
         return True
     phased: dict[str, set[int]] = {}
     for r in records:
-        if "|" not in r.gt:
+        if "|" not in r.gt or not r.phase_set:
             continue
         held = phased.setdefault(r.phase_set, set())
         for haplotype, i in enumerate(r.gt.split("|")):
@@ -538,7 +538,13 @@ def _phase_agrees(kept: SiteRecord, sibling: SiteRecord) -> bool:
     contradicts itself. Unphased records, or different phase sets, say nothing
     about which copy is which.
     """
-    if "|" not in kept.gt or "|" not in sibling.gt or kept.phase_set != sibling.phase_set:
+    if (
+        "|" not in kept.gt
+        or "|" not in sibling.gt
+        or not kept.phase_set
+        or not sibling.phase_set
+        or kept.phase_set != sibling.phase_set
+    ):
         return True
     return kept.gt.split("|").index("0") == sibling.gt.split("|").index("0")
 
@@ -577,7 +583,9 @@ def _complementary(first: SiteRecord, second: SiteRecord, ref: str) -> bool:
         return False
     shapes = sorted((first.gt, second.gt))
     return shapes in (["0/1", "1/0"], ["./1", "1/."]) or (
-        shapes in (["0|1", "1|0"], [".|1", "1|."]) and first.phase_set == second.phase_set
+        shapes in (["0|1", "1|0"], [".|1", "1|."])
+        and bool(first.phase_set)
+        and first.phase_set == second.phase_set
     )
 
 
@@ -638,6 +646,25 @@ def _exact_pair(
             else frozenset((one.index, two.index))
         ),
     )
+    both_phased = "|" in first.gt and "|" in second.gt
+    if both_phased and first.phase_set and first.phase_set == second.phase_set:
+        if first.phase_set == ".":
+            pair_phased = True
+            pair_ps: int | None = None
+        elif first.phase_set.isascii() and first.phase_set.isdigit():
+            val = int(first.phase_set)
+            if 0 <= val <= 2**31 - 1:
+                pair_phased = True
+                pair_ps = val
+            else:
+                pair_phased = False
+                pair_ps = None
+        else:
+            pair_phased = False
+            pair_ps = None
+    else:
+        pair_phased = False
+        pair_ps = None
     call = replace(
         v1,
         rsid=r1 or r2,
@@ -645,6 +672,8 @@ def _exact_pair(
         allele1=a1,
         allele2=a2,
         haploid=False,
+        phased=pair_phased,
+        phase_set=pair_ps,
         input_alt=f"{a1},{a2}",
         record_index=min(one.index, two.index),
         allele_records=((a1, first.index), (a2, second.index)),

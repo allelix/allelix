@@ -69,6 +69,7 @@ from allelix.parsers._helpers import (
     normalize_chromosome,
     numeric_chromosome_code,
     open_genotype_text,
+    open_probe_text,
     parse_array_position,
 )
 from allelix.parsers.base import GenotypeMetadata, GenotypeParser, read_header_build
@@ -121,7 +122,7 @@ class FTDNAFamFinderParser(GenotypeParser):
         accidentally match.
         """
         try:
-            with open_genotype_text(file_path) as fh:
+            with open_probe_text(file_path) as fh:
                 marker_seen = False
                 for _ in range(SNIFF_LINE_LIMIT):
                     line = fh.readline()

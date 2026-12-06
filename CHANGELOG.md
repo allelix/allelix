@@ -2,6 +2,62 @@
 
 All notable changes are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.11.0] - 2026-12-06
+
+### Added
+- 1-Page Printable Summary and `@media print` stylesheet in HTML reports:
+  hides interactive controls and dark-mode backgrounds when printing or saving
+  to PDF, summarizing un-capped ClinVar `>= 2`-star Pathogenic / Likely
+  pathogenic entries (gene, MANE transcript & HGVS, coordinates, rsID,
+  genotype, ClinVar ID (`VariationID`) & review stars, gnomAD AF/FAF95),
+  same-gene multiple heterozygous groups, and ClinPGx Level 1A/1B entries
+  under prominent research & educational non-diagnostic header/footer notices.
+- Machine-readable GUI and pipeline contract: opt-in `--progress-json` flag on
+  `analyze`, `stats`, `methylation`, `pharmacogenomics`, and `db update`
+  emitting throttled NDJSON stage events strictly to `stderr` (including
+  structured `status: "error"` lines on failures while keeping `stdout` clean,
+  plus `--accept-cadd-license` for non-interactive CADD downloads under
+  `db update --progress-json`),
+  plus read-only `allelix schema` (`--progress-events`) printing the packaged
+  JSON Schemas (`report_schema_v18.json` and `progress_events_schema_v1.json`).
+- Built-in informational reference gene-list filter (`analyze --panel acmg-sf`,
+  shipping the 84-gene ACMG SF v3.3 list with attribution and strict
+  non-diagnostic framing, mutually exclusive with `--filter-file`), plus an
+  interactive `ACMG SF gene list` filter toggle chip in HTML reports and
+  `filters.panel` metadata in JSON reports (schema 18).
+- Same-gene multiple heterozygous ClinVar Pathogenic / Likely pathogenic
+  grouping (`same_gene_het_groups` in JSON schema 18, HTML, and terminal
+  reports), evaluated after ClinVar aggregate-conflict and zero-star BA1
+  score-down rules, with strict integer-`PS` cis/trans phase classification on
+  phased VCF inputs and explicit `Phase unknown` notices on unphased, array, or
+  separate/missing-`PS` data.
+- Specific refusal hints when a rejected input matches a common non-genotype
+  vendor export (23andMe `computed_data.csv`, `ancestry_composition.csv`, and
+  relatives exports; AncestryDNA ethnicity/matches CSV and JSON exports;
+  Promethease HTML and CSV reports), across plain, `.gz`, single-file `.zip`,
+  and UTF-8 BOM inputs, while remaining strictly fail-closed.
+- Exact `(chromosome, position)` matching on the active genome build
+  (`GRCh37` / `GRCh38`) for unchecked vendor probes (`i…`) against curated
+  `high_value_snps.yaml` entries, naming high-value vendor probes (such as
+  *BRCA1* `5382insC`, *CFTR* `F508del`, and *HBB* `HbS`) inline in console and
+  HTML unchecked notices and subtracting them cleanly from rolled-up probe
+  counts without interpreting `D`/`I` calls.
+
+### Fixed
+- `db clean --keep-cadd` now preserves only the finalized `cadd.sqlite` cache
+  and its live SQLite/integrity side files (`-wal`, `-shm`, `-journal`,
+  `.integrity`) while removing orphaned CADD partials (`cadd.sqlite.gz`,
+  `cadd.sqlite.gz.part`, `cadd.sqlite.tmp`) and `.cadd-*` staging directories.
+- Hardened GitHub Actions workflows (`.github/workflows/ci.yml`, `slow.yml`)
+  by pinning all third-party actions to full 40-character commit SHAs, adding
+  explicit least-privilege `permissions: contents: read` blocks, and adding
+  `.github/dependabot.yml` for `github-actions` updates.
+
+### Documentation
+- Documented isolated single-command installs via `uv tool install allelix`
+  and `pipx install allelix` (including optional `[vcf-index]` extras) alongside
+  `--panel acmg-sf`, `--progress-json`, and `allelix schema` in `README.md`.
+
 ## [2.10.0] - 2026-12-03
 
 ### Added
@@ -6221,6 +6277,7 @@ vocabulary drift.
 - GitHub Actions CI matrix on Python 3.11 and 3.12.
 
 
+[2.11.0]: https://github.com/allelix/allelix/compare/v2.10.0...v2.11.0
 [2.10.0]: https://github.com/allelix/allelix/compare/v2.9.0...v2.10.0
 [2.9.0]: https://github.com/allelix/allelix/compare/v2.8.1...v2.9.0
 [2.8.1]: https://github.com/allelix/allelix/compare/v2.8.0...v2.8.1

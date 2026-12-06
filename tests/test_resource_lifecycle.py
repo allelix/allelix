@@ -193,7 +193,7 @@ def test_enrichment_success_repeat_and_deduplicated_ownership(enriched_data, tmp
     "name,method",
     [
         ("rsid_identity", "translate_to_grch38"),
-        ("gnomad", "bulk_lookup_point_frequencies_by_position"),
+        ("gnomad", "bulk_lookup_enrichment_frequencies_by_position"),
         ("alphamissense", "bulk_lookup_by_position"),
         ("cadd", "bulk_lookup"),
     ],

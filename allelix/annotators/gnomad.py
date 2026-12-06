@@ -484,6 +484,37 @@ class GnomadAnnotator(Annotator):
                     result[(chrom, pos, ref, alt)] = (af, af_popmax)
         return result
 
+    def bulk_lookup_enrichment_frequencies_by_position(
+        self, keys: set[tuple[str, int, str, str]]
+    ) -> dict[tuple[str, int, str, str], tuple[float | None, float | None, float | None]]:
+        """Return ``{(chrom, pos, ref, alt): (af, af_popmax, faf95_max)}`` in one query.
+
+        Reads the allele-verified ``faf95_max`` alongside point frequencies from
+        the same primary-key row so report display surfaces can show FAF95
+        without extra queries or altering BA1 eligibility.
+        """
+        if not keys:
+            return {}
+        conn = self._connection()
+        result: dict[
+            tuple[str, int, str, str], tuple[float | None, float | None, float | None]
+        ] = {}
+        key_list = list(keys)
+        batch_size = _BULK_BATCH_SIZE // 4
+        for i in range(0, len(key_list), batch_size):
+            batch = key_list[i : i + batch_size]
+            clauses = " OR ".join(["(chrom = ? AND pos = ? AND ref = ? AND alt = ?)"] * len(batch))
+            params = [v for k in batch for v in k]
+            rows = conn.execute(
+                "SELECT chrom, pos, ref, alt, af, af_popmax, faf95_max "
+                f"FROM gnomad_frequencies WHERE {clauses}",
+                params,
+            ).fetchall()
+            for chrom, pos, ref, alt, af, af_popmax, faf95_max in rows:
+                if af is not None or af_popmax is not None or faf95_max is not None:
+                    result[(chrom, pos, ref, alt)] = (af, af_popmax, faf95_max)
+        return result
+
     def bulk_lookup_faf95_by_position(
         self, keys: set[tuple[str, int, str, str]]
     ) -> dict[tuple[str, int, str, str], float]:

@@ -59,21 +59,57 @@ def render_terminal(
     genes: Iterable[str] | None = None,
     rsids: Iterable[str] | None = None,
     source_min_magnitudes: dict[str, float] | None = None,
+    panel_info: dict[str, object] | None = None,
 ) -> int:
     """Render an AnalysisResult as a Rich table. Returns annotation count.
 
     Per ADR-0003 (regulatory posture), every row shows the source attribution
     in its own column — no rendered claim is unattributed.
     """
+    from allelix.reports.same_gene_hets import compute_same_gene_het_groups
+
+    gene_filter = tuple(genes) if genes is not None else None
+    rsid_filter = tuple(rsids) if rsids is not None else None
     filtered = result.filter(
         min_magnitude=min_magnitude,
         category=category,
-        genes=genes,
-        rsids=rsids,
+        genes=gene_filter,
+        rsids=rsid_filter,
         source_min_magnitudes=source_min_magnitudes,
     )
     filtered = rollup_gwas_duplicates(filtered)
+    if panel_info is not None:
+        title = str(panel_info.get("title") or panel_info.get("name") or "Reference gene list")
+        gene_count = panel_info.get("gene_count")
+        count_part = f" ({gene_count} genes)" if gene_count else ""
+        console.print(
+            f"[dim]Reference gene-list filter: {literal(title)}{count_part} — "
+            "informational lookup only; absence of findings does not indicate a "
+            "normal result or full gene coverage.[/dim]"
+        )
     _print_table(filtered, console)
+    same_gene_hets = compute_same_gene_het_groups(
+        filtered,
+        allowed_genes=gene_filter,
+        allowed_rsids=rsid_filter,
+        hom_ref_alleles=result.hom_ref_alleles,
+    )
+    if same_gene_hets:
+        console.print()
+        console.print(
+            "[bold yellow]Multiple Heterozygous Findings in the Same Gene "
+            "(Informational Reference Summary):[/bold yellow]"
+        )
+        for group in same_gene_hets:
+            labels = ", ".join(
+                f"{v.rsid or f'{v.chromosome}:{v.position}'} ({v.genotype})"
+                for v in group.variants
+            )
+            console.print(
+                f"  [bold]{literal(group.gene)}[/bold] ({len(group.variants)} heterozygous "
+                f"ClinVar P/LP variants; {literal(group.phase_status)}): {literal(labels)}"
+            )
+            console.print(f"    [dim]{literal(group.message)}[/dim]")
     _print_panel_coverage_warning(result, console, filtered)
     _print_regulatory_notice(console)
     return len(filtered)
@@ -163,7 +199,10 @@ def render_terminal_diff(
         return literal("\n".join([d["rsid"], *lines]))
 
     for note in diff.notes:
-        console.print(f"[dim]{literal(note)}[/dim]")
+        if note.startswith("Warning:"):
+            console.print(f"[bold yellow]{literal(note)}[/bold yellow]")
+        else:
+            console.print(f"[dim]{literal(note)}[/dim]")
     if not diff.has_changes:
         console.print(f"[green]{literal(summary)}[/green]")
         return 0

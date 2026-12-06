@@ -40,6 +40,7 @@ from allelix.parsers._helpers import (
     normalize_chromosome,
     numeric_chromosome_code,
     open_genotype_text,
+    open_probe_text,
     parse_array_position,
     split_genotype,
 )
@@ -71,7 +72,7 @@ class DeCODEmeParser(GenotypeParser):
     def can_parse(self, file_path: Path) -> bool:
         """Recognize the file by its column line, the first non-blank line."""
         try:
-            with open_genotype_text(file_path) as fh:
+            with open_probe_text(file_path) as fh:
                 return _is_column_line(first_nonblank_line(fh, _SNIFF_LINES))
         except (OSError, UnicodeDecodeError, DamagedFileError):
             return False

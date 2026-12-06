@@ -63,6 +63,7 @@ from allelix.parsers._helpers import (
     normalize_chromosome,
     numeric_chromosome_code,
     open_genotype_text,
+    open_probe_text,
     parse_position,
 )
 from allelix.parsers.base import GenotypeMetadata, GenotypeParser
@@ -379,6 +380,9 @@ class VcfQualityStats:
     # upper-case REF, and the state of reference blocks covering it.
     start_states: dict[Locus, dict[str, LocusState]] = field(default_factory=dict)
     block_states: dict[Locus, LocusState] = field(default_factory=dict)
+    # Passing allele-specific hom-ref observations (normalized chrom, pos, ref, alt)
+    # from explicit non-block records, used to detect phase/zygosity contradictions.
+    hom_ref_alleles: set[tuple[str, int, str, str]] = field(default_factory=set)
 
 
 # ``extract`` (2.5.2): placements to watch, by normalized chromosome, as
@@ -678,6 +682,23 @@ class VcfParser(GenotypeParser):
         self.drop_ucsc_mito = False
         self.rcrs_mito_names: frozenset[str] = frozenset()
         self.ucsc_mito_dropped = 0
+        # Sorted per-chromosome candidate clinical positions for passing
+        # allele-specific hom-ref contradiction tracking (opt-in by pipeline).
+        self._hom_ref_watch_loci: dict[str, array[int]] = {}
+
+    def watch_hom_ref_loci(self, loci: Mapping[str, array[int] | Sequence[int]]) -> None:
+        """Watch candidate ``{chrom: sorted positions}`` for passing hom-ref ALT rows.
+
+        When empty (default on ``stats``, ``compare``, ``extract``, ``export``),
+        ``quality_stats.hom_ref_alleles`` retains zero entries.
+        """
+        self._hom_ref_watch_loci = {
+            normalize_chromosome(chrom): (
+                pos_list if isinstance(pos_list, array) else array("q", sorted(set(pos_list)))
+            )
+            for chrom, pos_list in loci.items()
+            if pos_list
+        }
 
     def watch(self, loci: set[Locus], rsids: set[str], *, rows: bool = False) -> None:
         """Record what the file says at these positions and rsIDs.
@@ -793,7 +814,7 @@ class VcfParser(GenotypeParser):
         of preamble quirks the BOM hypothesis doesn't explain.
         """
         try:
-            with _open_vcf(file_path) as handle:
+            with open_probe_text(file_path, errors="replace") as handle:
                 scanned = 0
                 for line in handle:
                     stripped = line.strip()
@@ -978,6 +999,7 @@ class VcfParser(GenotypeParser):
             self._sample_idx = sample_idx
             has_panel = bool(self._panel_rsids)
             has_extract = bool(extract_rsids or extract_loci)
+            hom_ref_watch = self._hom_ref_watch_loci
             position_first = combine and self._POSITION_FIRST
             source_field = source_id.FIELD
             unfiltered = _UNFILTERED
@@ -1188,6 +1210,17 @@ class VcfParser(GenotypeParser):
                     want_state=bool(rsid or panel_ids or extract_hit),
                     parsed_pos=parsed_pos,
                 )
+                if (
+                    hom_ref_watch
+                    and variant is None
+                    and state == (REFERENCE, "")
+                    and n_cols >= 5
+                    and not _cannot_yield_call(cols[4])
+                    and not (drop_mito and is_ucsc_mito_name(cols[0]) and cols[0] not in keep_mito)
+                ):
+                    _record_hom_ref_alleles(
+                        cols, parsed_pos, stats.hom_ref_alleles, chrom_names, hom_ref_watch
+                    )
                 if (
                     extract_hit
                     and variant is None
@@ -2125,11 +2158,6 @@ def _listed_rsids(raw: str, alt_field: str) -> tuple[str, ...]:
     return listed
 
 
-def _phase_set(fields: dict[str, str]) -> str:
-    """A phased call's phase set: its ``PS``, or the file's one default set."""
-    return fields.get("PS") or "."
-
-
 def _locus_of(cols: list[str], names: dict[str, str]) -> tuple[str, int] | None:
     """A record's (normalized chromosome, POS), as its calls carry them; None: unreadable POS."""
     try:
@@ -2217,7 +2245,7 @@ def _site_records(
                 ref=cols[3],
                 alt=cols[4],
                 gt=fields.get("GT", ""),
-                phase_set=_phase_set(fields),
+                phase_set=_site_phase_set(cols, sample_idx),
                 raw_id=cols[2],
                 written_id="" if _listed_rsids(cols[2], cols[4]) else _rs_id(cols[2]),
                 variant=variant,
@@ -2410,9 +2438,9 @@ _FAST_REF_BLOCK_ALTS = frozenset({"<NON_REF>", "<*>", "."})
 _FAST_BIALLELIC_NONREF_GTS = frozenset({"0/1", "1/0", "0|1", "1|0", "1/1", "1|1", "1"})
 _FAST_HOM_REF_GTS = frozenset({"0/0", "0|0", "0"})
 
-# FORMAT string -> (gt_idx, ft_idx, gq_idx, dp_idx), each -1 when absent;
-# None if any of those four keys repeats in the FORMAT string.
-_FORMAT_LAYOUT: dict[str, tuple[int, int, int, int] | None] = {}
+# FORMAT string -> (gt_idx, ft_idx, gq_idx, dp_idx, ps_idx), each -1 when absent;
+# None if any of those five keys repeats in the FORMAT string.
+_FORMAT_LAYOUT: dict[str, tuple[int, int, int, int, int] | None] = {}
 _FORMAT_LAYOUT_MAX = 1024
 
 # Raw chromosome string -> (normalized_chrom, is_par, numeric_code).
@@ -2420,11 +2448,11 @@ _CHROM_META: dict[str, tuple[str, bool, str | None]] = {}
 _CHROM_META_MAX = 4096
 
 
-def _format_layout(fmt: str) -> tuple[int, int, int, int] | None:
-    """Column indices of GT, FT, GQ, DP within ``fmt``, or None on duplicate keys."""
+def _format_layout(fmt: str) -> tuple[int, int, int, int, int] | None:
+    """Column indices of GT, FT, GQ, DP, PS within ``fmt``, or None on duplicate keys."""
     if fmt in _FORMAT_LAYOUT:
         return _FORMAT_LAYOUT[fmt]
-    gt_i = ft_i = gq_i = dp_i = -1
+    gt_i = ft_i = gq_i = dp_i = ps_i = -1
     dup = False
     for i, key in enumerate(fmt.split(":")):
         if key == "GT":
@@ -2443,10 +2471,77 @@ def _format_layout(fmt: str) -> tuple[int, int, int, int] | None:
             if dp_i >= 0:
                 dup = True
             dp_i = i
-    layout: tuple[int, int, int, int] | None = None if dup else (gt_i, ft_i, gq_i, dp_i)
+        elif key == "PS":
+            if ps_i >= 0:
+                dup = True
+            ps_i = i
+    layout: tuple[int, int, int, int, int] | None = None if dup else (gt_i, ft_i, gq_i, dp_i, ps_i)
     if len(_FORMAT_LAYOUT) < _FORMAT_LAYOUT_MAX:
         _FORMAT_LAYOUT[fmt] = layout
     return layout
+
+
+_MAX_VCF_PS = 2**31 - 1
+
+
+def _parse_ps_raw(raw: str | None) -> int | None:
+    """Parse an explicit 32-bit VCF FORMAT ``PS`` integer; None for missing or invalid."""
+    if not raw or raw == ".":
+        return None
+    if raw.isascii() and raw.isdigit():
+        try:
+            val = int(raw)
+        except ValueError:
+            return None
+        return val if 0 <= val <= _MAX_VCF_PS else None
+    return None
+
+
+def _sample_ps(cols: list[str], sample_idx: int) -> tuple[int | None, bool]:
+    """Extract ``(phase_set, ambiguous)`` from the chosen sample's FORMAT ``PS`` entries.
+
+    A single missing/absent ``PS`` returns ``(None, False)``. An out-of-range
+    or non-integer ``PS``, or duplicate ``PS`` keys in FORMAT whose values
+    disagree (e.g. ``GT:PS:PS`` with ``0|1:7:8``), returns ``(None, True)`` so
+    callers clear ambiguous phase instead of letting dictionary overwrite pick
+    one arbitrary value.
+    """
+    if sample_idx < 0 or len(cols) < 10 or sample_idx + 9 >= len(cols):
+        return None, False
+    keys = _FORMAT_KEYS.get(cols[8])
+    if keys is None:
+        keys = tuple(cols[8].split(":"))
+        if len(_FORMAT_KEYS) < _FORMAT_KEYS_MAX:
+            _FORMAT_KEYS[cols[8]] = keys
+    ps_indices = [i for i, k in enumerate(keys) if k == "PS"]
+    if not ps_indices:
+        return None, False
+    svals = cols[9 + sample_idx].split(":")
+    n_svals = len(svals)
+    parsed_vals: set[int] = set()
+    saw_missing = False
+    for idx in ps_indices:
+        raw = svals[idx] if idx < n_svals else "."
+        if not raw or raw == ".":
+            saw_missing = True
+            continue
+        val = _parse_ps_raw(raw)
+        if val is None:
+            return None, True
+        parsed_vals.add(val)
+    if len(parsed_vals) > 1 or (parsed_vals and saw_missing):
+        return None, True
+    if not parsed_vals:
+        return None, False
+    return next(iter(parsed_vals)), False
+
+
+def _site_phase_set(cols: list[str], sample_idx: int) -> str:
+    """Split-site phase-set token: integer string, ``'.'`` if absent, or ``''`` if ambiguous."""
+    ps_val, ambiguous = _sample_ps(cols, sample_idx)
+    if ambiguous:
+        return ""
+    return "." if ps_val is None else str(ps_val)
 
 
 def _parse_int_raw(raw: str) -> int | None:
@@ -2528,7 +2623,7 @@ def _parse_record(
     ):
         layout = _format_layout(cols[8])
         if layout is not None:
-            gt_i, ft_i, gq_i, dp_i = layout
+            gt_i, ft_i, gq_i, dp_i, ps_i = layout
             svals = cols[9 + sample_idx].split(":")
             n_svals = len(svals)
             gt_field = svals[gt_i] if 0 <= gt_i < n_svals else None
@@ -2576,6 +2671,8 @@ def _parse_record(
                     fa1 = fa2 = NO_CALL_MARKER
                     fstate: LocusState = (NO_CALL, REASON_LOW_GQ_CALL)
                     haploid = False
+                    phased = False
+                    phase_set: int | None = None
                 else:
                     fstate = (CALLED, "")
                     if gt_field in ("0/1", "0|1"):
@@ -2586,6 +2683,17 @@ def _parse_record(
                         fa1, fa2, haploid = alt, alt, False
                     else:
                         fa1, fa2, haploid = alt, alt, True
+                    if "|" in gt_field:
+                        raw_ps = svals[ps_i] if 0 <= ps_i < n_svals else ""
+                        if raw_ps and raw_ps != ".":
+                            phase_set = _parse_ps_raw(raw_ps)
+                            phased = phase_set is not None
+                        else:
+                            phase_set = None
+                            phased = True
+                    else:
+                        phased = False
+                        phase_set = None
                 norm_chrom, par_flag, num_code = _chrom_meta(chrom)
                 if rsid == "." or not rsid:
                     canon_rsid = ""
@@ -2605,6 +2713,8 @@ def _parse_record(
                     par=par_flag,
                     chromosome_as_read=num_code,
                     input_alt=alt,
+                    phased=phased,
+                    phase_set=phase_set,
                 )
                 variant.star_half = False
                 variant.listed_rsids = listed
@@ -2786,6 +2896,13 @@ def _parse_record(
     # copy. ``_resolve_genotype`` doubles it for matching (ADR-0050).
     gt_field = fields.get("GT", "")
     haploid = "/" not in gt_field and "|" not in gt_field and NO_CALL_MARKER not in (a1, a2)
+    raw_phased = "|" in gt_field and NO_CALL_MARKER not in (a1, a2) and not haploid
+    if raw_phased:
+        phase_set, ps_ambiguous = _sample_ps(cols, sample_idx)
+        phased = not ps_ambiguous
+    else:
+        phased = False
+        phase_set = None
     norm_chrom, par_flag, num_code = _chrom_meta(chrom)
     variant = Variant(
         rsid="" if rsid == "." or not rsid else _canonical_rsid(rsid),
@@ -2800,6 +2917,8 @@ def _parse_record(
         par=par_flag,
         chromosome_as_read=num_code,
         input_alt=alt,
+        phased=phased,
+        phase_set=phase_set,
     )
     variant.star_half = star_half
     variant.listed_rsids = () if rsid == "." or not rsid else _listed_rsids(rsid, alt)
@@ -2814,6 +2933,52 @@ def _reference_half_call(alt: str, gt: list[str] | None, cols: list[str]) -> boo
         and sorted(gt) == [".", "0"]
         and _info_end(cols) is None
     )
+
+
+def _sorted_has_pos(positions: array[int], pos: int) -> bool:
+    idx = bisect_left(positions, pos)
+    return idx < len(positions) and positions[idx] == pos
+
+
+def _record_hom_ref_alleles(
+    cols: list[str],
+    parsed_pos: int | None,
+    out: set[tuple[str, int, str, str]],
+    chrom_names: dict[str, str],
+    watch_loci: Mapping[str, array[int]],
+) -> None:
+    """Record normalized ``(chrom, pos, ref, alt)`` for watched passing hom-ref real-ALT rows."""
+    pos = parsed_pos if parsed_pos is not None else readable_int(cols[1])
+    if pos is None or pos < 1:
+        return
+    ref = cols[3].upper()
+    if not ref or ref == ".":
+        return
+    chrom = chrom_names.get(cols[0])
+    if chrom is None:
+        chrom = chrom_names[cols[0]] = _chrom_meta(cols[0])[0]
+    watch_pos = watch_loci.get(chrom)
+    if watch_pos is None:
+        return
+    alt_field = cols[4]
+    if len(ref) == 1 and alt_field in _FAST_SINGLE_BASES:
+        if _sorted_has_pos(watch_pos, pos):
+            out.add((chrom, pos, ref, alt_field))
+        return
+    for raw_alt in alt_field.split(","):
+        alt_u = raw_alt.upper()
+        if (
+            not alt_u
+            or alt_u in (".", _SPANNING_DELETION)
+            or "<" in alt_u
+            or ">" in alt_u
+            or "[" in alt_u
+            or "]" in alt_u
+        ):
+            continue
+        tpos, tref, talt = trim_allele_pair(pos, ref, alt_u)
+        if _sorted_has_pos(watch_pos, tpos):
+            out.add((chrom, tpos, tref, talt))
 
 
 def _count_alt_less_call(gt: list[str] | None, stats: VcfQualityStats) -> None:
