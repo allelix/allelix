@@ -406,3 +406,21 @@ class TestUnnamedSeedAlleleFiltering:
         # A D/I call at an SNV seed must not vote.
         c_snv, p_snv = KNOWN_SNP_POSITIONS["rs1801133"][BUILD_GRCH37]
         assert known_snp_seed(Variant("i12345", c_snv, p_snv, "D", "D")) is None
+
+    def test_lowercase_rs_prefix_vendor_id_votes_as_positional_seed_like_uppercase(self) -> None:
+        """rspo1 is not a numeric rsID and must resolve positional seeds identically to RSPO1."""
+        from allelix.utils.build_detect import known_snp_seed
+
+        chrom, pos38 = KNOWN_SNP_POSITIONS["rs1801133"][BUILD_GRCH38]
+        v_upper = Variant("RSPO1", chrom, pos38, "G", "A", ref="G", ref_from_input=True)
+        v_lower = Variant("rspo1", chrom, pos38, "G", "A", ref="G", ref_from_input=True)
+        v_other_rs = Variant("rs99999999", chrom, pos38, "G", "A", ref="G", ref_from_input=True)
+
+        assert known_snp_seed(v_upper) == "rs1801133"
+        assert known_snp_seed(v_lower) == "rs1801133"
+        assert known_snp_seed(v_other_rs) is None
+
+        res_upper = detect_build([v_upper])
+        res_lower = detect_build([v_lower])
+        assert res_lower.build == res_upper.build == BUILD_GRCH38
+        assert res_lower.matched == res_upper.matched == 1

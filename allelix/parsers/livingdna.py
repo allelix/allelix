@@ -41,6 +41,7 @@ from allelix.parsers._helpers import (
     DamagedFileError,
     first_nonblank_line,
     is_haploid_call,
+    normalize_rsid,
     open_genotype_text,
     open_probe_text,
     parse_array_position,
@@ -110,7 +111,7 @@ class LivingDNAParser(GenotypeParser):
                 allele1, allele2 = split_genotype(genotype)
 
                 yield Variant(
-                    rsid=rsid,
+                    rsid=normalize_rsid(rsid),
                     chromosome=chrom,
                     position=position,
                     allele1=allele1,

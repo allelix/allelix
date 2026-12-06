@@ -80,6 +80,7 @@ from allelix.reports.high_value import (
     UNCHECKED_UNPLACED,
     UNCHECKED_VENDOR_PROBE,
 )
+from allelix.utils.allele import is_rsid
 from allelix.utils.plausibility import IMPLAUSIBLE, SUSPICIOUS, most_severe
 
 if TYPE_CHECKING:
@@ -253,7 +254,9 @@ a { color: var(--link); }
 .notice {
   background: var(--notice-bg, #fff8e1); border-left: 4px solid var(--notice-border, #f9a825);
   padding: 1rem; margin: 1.5rem 0; border-radius: 4px; font-size: .95rem;
+  min-width: 0; max-width: 100%;
 }
+.panel-info { overflow-wrap: anywhere; }
 /* A cache path has no spaces: let it break anywhere rather than widen the
    page on a phone (2.7.1). */
 .sources-not-used { overflow-wrap: anywhere; }
@@ -325,15 +328,42 @@ a { color: var(--link); }
   font-size: 12px;
   overflow-wrap: anywhere;
 }
-.notice table.panel-coverage {
-  margin-top: .75rem; border-collapse: collapse; font-size: .85rem;
+.panel-coverage-wrap {
+  margin-top: .75rem;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
-.notice table.panel-coverage th,
-.notice table.panel-coverage td {
-  text-align: left; padding: .25rem .75rem .25rem 0;
-  border-bottom: 1px solid var(--border);
+table.panel-coverage {
+  width: 100%; table-layout: auto; border-collapse: collapse;
+  font-size: .85rem; background: var(--bg-surface);
+  border: 1px solid var(--border); border-radius: 6px;
 }
-.notice table.panel-coverage th { font-weight: 600; }
+table.panel-coverage th,
+table.panel-coverage td {
+  text-align: left; padding: .4rem .75rem;
+  border-bottom: 1px solid var(--border-light);
+  vertical-align: top; white-space: nowrap;
+}
+table.panel-coverage thead th {
+  font-size: 11px; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.4px;
+  color: var(--text-muted); background: var(--bg);
+  border-bottom: 2px solid var(--border);
+}
+table.panel-coverage tbody tr:last-child td { border-bottom: none; }
+table.legend-table {
+  width: auto; max-width: 100%; table-layout: auto;
+  border-collapse: collapse; font-size: .85rem;
+  margin: .5rem 0; background: var(--bg-surface);
+  border: 1px solid var(--border); border-radius: 6px;
+}
+table.legend-table td {
+  padding: 5px 10px; border-bottom: 1px solid var(--border-light);
+  vertical-align: top; text-align: left;
+}
+table.legend-table tr:last-child td { border-bottom: none; }
+table.legend-table td:first-child { white-space: nowrap; padding-right: 16px; }
 .education {
   background: var(--bg-surface); border-left: 4px solid var(--border);
   padding: 1rem 1.25rem; margin: 1.5rem 0; border-radius: 4px; font-size: .9rem;
@@ -407,77 +437,60 @@ details.education[open] summary { margin-bottom: .5rem; }
 .print-summary-header, .print-summary-footer {
   font-size: 12px; color: var(--text-muted); margin: 8px 0;
 }
-.print-summary-meta { font-size: 12px; color: var(--text-muted); margin: 4px 0 10px 0; }
+.print-summary-meta {
+  font-size: 12px; color: var(--text-muted); margin: 4px 0 10px 0; overflow-wrap: anywhere;
+}
+.print-summary-body { overflow-wrap: anywhere; }
 .print-summary-table {
-  width: 100%; border-collapse: collapse; margin: 8px 0 12px 0; font-size: 12px;
+  width: 100%; table-layout: auto; border-collapse: collapse;
+  margin: 8px 0 12px 0; font-size: 12px;
+  background: var(--bg-surface);
 }
 .print-summary-table th, .print-summary-table td {
-  border: 1px solid var(--border); padding: 5px 7px; text-align: left;
-  vertical-align: top; overflow-wrap: anywhere;
+  border: 1px solid var(--border); padding: 6px 8px; text-align: left;
+  vertical-align: top; overflow-wrap: break-word;
 }
+.print-summary-table thead th {
+  font-size: 11px; font-weight: 600;
+  color: var(--text-muted); background: var(--bg);
+  border-bottom: 2px solid var(--border);
+}
+.print-summary-table td:first-child,
+.print-summary-table td code { white-space: nowrap; }
 .print-summary-subhead { font-size: 13px; margin: 10px 0 4px 0; }
 .print-only-heading { display: none; }
-@media print {
-  :root, :root:not([data-theme="light"]), [data-theme="dark"] {
-    --bg: white;
-    --bg-surface: white;
-    --text: black;
-    --text-muted: dimgray;
-    --border: silver;
-    --border-light: gainsboro;
-    --notice-bg: white;
-    --notice-border: gray;
-    --link: black;
-  }
-  body { background: white; color: black; padding: 0; font-size: 11px; }
-  .controls, .detail-panel, .sidebar-backdrop, .theme-toggle,
-  .tech-details, .coverage-drawer, .legend, .education,
-  .same-gene-hets, #variant-table, .summary, .diff-changed, .panel-coverage {
-    display: none !important;
-  }
-  .print-summary-details {
-    display: block !important; border: none; padding: 0; margin: 0;
-    page-break-inside: auto;
-  }
-  .print-summary-details > summary { display: none; }
-  .print-summary-details::details-content {
-    content-visibility: visible !important; display: block !important;
-  }
-  .print-summary-details > .print-summary-body { display: block !important; }
-  .print-only-heading { display: block; font-size: 16px; margin: 0 0 4px 0; }
-  .print-summary-table tr, .same-gene-het-group { break-inside: avoid; }
-  a { text-decoration: none; color: black; }
-}
 
-/* Table */
-table {
+/* Interactive variant table */
+#variant-table {
   width: 100%; table-layout: fixed; border-collapse: collapse;
   background: var(--bg-surface); border: 1px solid var(--border);
   border-radius: 8px; overflow: hidden;
 }
-thead th {
+#variant-table thead th {
   text-align: left; padding: 10px 12px;
   font-size: 11px; font-weight: 600;
   text-transform: uppercase; letter-spacing: 0.5px;
   color: var(--text-muted); background: var(--bg);
   border-bottom: 2px solid var(--border); user-select: none;
 }
-th.sortable { cursor: pointer; }
-th.sortable:hover { color: var(--text); }
-th .sort-arrow { font-size: .7rem; margin-left: .25rem; color: var(--text-muted); }
+#variant-table th.sortable { cursor: pointer; }
+#variant-table th.sortable:hover { color: var(--text); }
+#variant-table th .sort-arrow {
+  font-size: .7rem; margin-left: .25rem; color: var(--text-muted);
+}
 
-th:nth-child(1) { width: 50px; }
-th:nth-child(2) { width: 100px; }
-th:nth-child(3) { width: 80px; }
-th:nth-child(4) { width: 80px; }
+#variant-table th:nth-child(1) { width: 50px; }
+#variant-table th:nth-child(2) { width: 100px; }
+#variant-table th:nth-child(3) { width: 80px; }
+#variant-table th:nth-child(4) { width: 80px; }
 
-tbody td {
+#variant-table tbody td {
   padding: 8px 12px; font-size: 13px;
   border-bottom: 1px solid var(--border-light); vertical-align: middle;
 }
-tbody tr { cursor: pointer; transition: background-color 0.15s; }
-tbody tr:hover { background: var(--hover); }
-tbody tr.selected {
+#variant-table tbody tr { cursor: pointer; transition: background-color 0.15s; }
+#variant-table tbody tr:hover { background: var(--hover); }
+#variant-table tbody tr.selected {
   background: var(--selected);
   box-shadow: inset 3px 0 0 #1976d2;
 }
@@ -632,17 +645,82 @@ footer {
 
 @media (max-width: 1023px) {
   .detail-panel { width: 100%; }
-  th:nth-child(2), td:nth-child(2) { width: 80px; }
-  th:nth-child(3), td:nth-child(3) { width: 60px; }
-  th:nth-child(4), td:nth-child(4) { width: 70px; }
+  #variant-table th:nth-child(2), #variant-table td:nth-child(2) { width: 80px; }
+  #variant-table th:nth-child(3), #variant-table td:nth-child(3) { width: 60px; }
+  #variant-table th:nth-child(4), #variant-table td:nth-child(4) { width: 70px; }
 }
 @media (max-width: 480px) {
   body { padding: 14px; }
   .field-row { grid-template-columns: 96px minmax(0, 1fr); gap: 2px 8px; }
 }
+@media screen and (max-width: 640px) {
+  .print-summary-table {
+    display: block; width: 100%; border: none; background: transparent;
+  }
+  .print-summary-table thead { display: none; }
+  .print-summary-table tbody { display: block; width: 100%; }
+  .print-summary-table tr {
+    display: block; width: 100%; margin: 0 0 10px 0;
+    border: 1px solid var(--border); border-radius: 6px;
+    background: var(--bg-surface);
+  }
+  .print-summary-table td {
+    display: block; width: 100%; border: none;
+    border-bottom: 1px solid var(--border-light);
+    padding: 5px 8px; white-space: normal;
+    overflow-wrap: anywhere; word-break: break-word;
+  }
+  .print-summary-table td:last-child { border-bottom: none; }
+  .print-summary-table td:first-child,
+  .print-summary-table td code {
+    white-space: normal; overflow-wrap: anywhere;
+  }
+  .print-summary-table td::before {
+    content: attr(data-label); display: block;
+    font-size: 10px; font-weight: 600;
+    text-transform: uppercase; letter-spacing: 0.4px;
+    color: var(--text-muted); margin-bottom: 2px;
+  }
+}
 @media print {
-  .sidebar-backdrop, .controls, .theme-toggle { display: none; }
-  a { color: inherit; }
+  :root, :root:not([data-theme="light"]), [data-theme="dark"] {
+    --bg: white;
+    --bg-surface: white;
+    --text: black;
+    --text-muted: dimgray;
+    --border: silver;
+    --border-light: gainsboro;
+    --notice-bg: white;
+    --notice-border: gray;
+    --notice-warn-bg: #fff8e1;
+    --notice-warn-border: #b45309;
+    --link: black;
+    --phase-trans-bg: #fee2e2;
+    --phase-trans-fg: #7f1d1d;
+    --phase-cis-bg: #e0f2fe;
+    --phase-cis-fg: #0c4a6e;
+    --phase-unknown-bg: #fef3c7;
+    --phase-unknown-fg: #78350f;
+  }
+  body { background: white; color: black; padding: 0; font-size: 11px; }
+  .controls, .detail-panel, .sidebar-backdrop, .theme-toggle,
+  .tech-details, .coverage-drawer, .legend, .education,
+  .same-gene-hets, #variant-table, .summary, .diff-changed,
+  .notice.disclaimer, .panel-coverage-wrap, .panel-coverage {
+    display: none !important;
+  }
+  .print-summary-details {
+    display: block !important; border: none; padding: 0; margin: 0;
+    page-break-inside: auto;
+  }
+  .print-summary-details > summary { display: none; }
+  .print-summary-details::details-content {
+    content-visibility: visible !important; display: block !important;
+  }
+  .print-summary-details > .print-summary-body { display: block !important; }
+  .print-only-heading { display: block; font-size: 16px; margin: 0 0 4px 0; }
+  .print-summary-table tr, .same-gene-het-group { break-inside: avoid; }
+  a { text-decoration: none; color: black; }
 }
 """
 
@@ -757,7 +835,7 @@ SNPedia&rsquo;s magnitude documentation</a> for details.</p>
 relative to all possible human SNVs. CADD predicts how disruptive a change
 is, not whether its effect is good or bad for you: ClinVar and the other
 sources say that, and a protective variant can score high.</p>
-<table style="width:auto; font-size:.85rem; margin:.5rem 0;">
+<table class="legend-table">
 <tr><td><strong>&ge; 30</strong></td><td>Top 0.1% predicted deleterious</td></tr>
 <tr><td><strong>&ge; 20</strong></td><td>Top 1% predicted deleterious</td></tr>
 <tr><td><strong>&ge; 10</strong></td><td>Top 10% predicted deleterious</td></tr>
@@ -767,7 +845,7 @@ sources say that, and a protective variant can score high.</p>
 <h3>AlphaMissense (missense pathogenicity)</h3>
 <p>DeepMind&rsquo;s protein-structure-based pathogenicity prediction for
 missense variants. Score 0&ndash;1; higher = more likely pathogenic.</p>
-<table style="width:auto; font-size:.85rem; margin:.5rem 0;">
+<table class="legend-table">
 <tr><td><strong>&ge; 0.564</strong></td><td>Likely pathogenic</td></tr>
 <tr><td><strong>0.340 &ndash; 0.564</strong></td><td>Ambiguous</td></tr>
 <tr><td><strong>&lt; 0.340</strong></td><td>Likely benign</td></tr>
@@ -778,7 +856,7 @@ missense variants. Score 0&ndash;1; higher = more likely pathogenic.</p>
 
 # The ClinVar, ClinPGx and GWAS sections of the legend are generated from the
 # scoring code, so the legend cannot drift from the scores again.
-_LEGEND_TABLE = '<table style="width:auto; font-size:.85rem; margin:.5rem 0;">'
+_LEGEND_TABLE = '<table class="legend-table">'
 
 _LOE_TEXT: dict[str, str] = {
     "1a": "CPIC guideline or FDA label",
@@ -1178,7 +1256,7 @@ def _site_tag_label(gene: str, name: str, rsid: str) -> str:
 
 def _unchecked_site_key(site: UncheckedSite) -> tuple[str, str, int]:
     """Locus-aware identity key for unchecked sites so reused vendor probes never collapse."""
-    if not site.rsid.startswith("rs") and site.chromosome and site.position > 0:
+    if not is_rsid(site.rsid) and site.chromosome and site.position > 0:
         return (site.rsid, site.chromosome, site.position)
     return (site.rsid, "", 0)
 
@@ -1427,11 +1505,12 @@ def _panel_coverage_section(coverage: PanelCoverage | None, parser_name: str = "
         for v in coverage["variants"]
     )
     table = (
+        "<div class='panel-coverage-wrap'>"
         "<table class='panel-coverage'><thead><tr><th>rsID</th><th>Gene</th>"
         "<th>Genotype</th><th>State</th>"
         + ("<th>Reason</th>" if vcf else "")
         + "<th>Annotations</th></tr></thead>"
-        f"<tbody>{rows}</tbody></table>"
+        f"<tbody>{rows}</tbody></table></div>"
         if rows
         else ""
     )
@@ -1558,10 +1637,17 @@ def _cadd_label(phred: float) -> str:
     return f"{phred:.1f}"
 
 
+def _serialize_allele_frequency(af: float) -> float:
+    """Serialize allele frequency with significant-figure precision (no 5e-7 jump)."""
+    if af <= 0.0:
+        return 0.0
+    return float(f"{af:.6g}")
+
+
 def _add_metrics(target: dict, ann: Annotation) -> None:
     """Copy the annotation's enrichment values into ``target`` where it has none yet."""
     if ann.allele_frequency is not None and "allele_frequency" not in target:
-        target["allele_frequency"] = round(ann.allele_frequency, 6)
+        target["allele_frequency"] = _serialize_allele_frequency(ann.allele_frequency)
     if ann.am_pathogenicity is not None and "am_pathogenicity" not in target:
         target["am_pathogenicity"] = round(ann.am_pathogenicity, 4)
     if ann.am_class and "am_class" not in target:
@@ -1991,11 +2077,18 @@ document.addEventListener("DOMContentLoaded", function() {
     panelBody.innerHTML = h;
   }
 
+  function formatAlleleFrequency(af) {
+    if (af <= 0) return "0%";
+    var pct = af * 100;
+    if (pct >= 1) return pct.toFixed(1) + "%";
+    if (pct >= 0.0001) return Number(pct.toPrecision(3)).toString() + "%";
+    return pct.toExponential(1) + "%";
+  }
+
   function metricRows(m, prefix) {
     var rows = "";
     if (m.allele_frequency != null)
-      rows += fieldRow("Frequency",
-        prefix + (m.allele_frequency * 100).toFixed(1) + "%");
+      rows += fieldRow("Frequency", prefix + formatAlleleFrequency(m.allele_frequency));
     if (m.am_pathogenicity != null) {
       var amText = m.am_pathogenicity.toFixed(3);
       if (m.am_class) amText += " (" + m.am_class + ")";
@@ -2245,12 +2338,54 @@ def _truncate_words(text: str, limit: int = 140) -> str:
     return f"{cleaned}\u2026"
 
 
+def _preview_filter_tokens(tokens: list[str], singular: str, plural: str, limit: int = 8) -> str:
+    label = singular if len(tokens) == 1 else plural
+    shown = ", ".join(tokens[:limit])
+    suffix = ", \u2026" if len(tokens) > limit else ""
+    return f"{len(tokens)} {label} ({shown}{suffix})"
+
+
+def _custom_filter_scope_text(
+    genes: Sequence[str] | None,
+    rsids: Sequence[str] | None,
+    *,
+    filter_path: Path | None = None,
+    filter_label: str | None = None,
+) -> str | None:
+    """Concise description of a filter scope (focused command, ``--filter-file``, or gene/rsID)."""
+    if genes is None and rsids is None and filter_path is None:
+        return None
+    gene_list = sorted({g.strip().upper() for g in (genes or ()) if g.strip()})
+    rsid_list = sorted({r.strip() for r in (rsids or ()) if r.strip()})
+    if filter_label:
+        prefix = f"{filter_label}: "
+    elif filter_path is not None:
+        prefix = f"Custom filter ({display_filename(filter_path)}): "
+    elif gene_list and rsid_list:
+        prefix = "Gene / rsID filter: "
+    elif gene_list:
+        prefix = "Gene filter: "
+    elif rsid_list:
+        prefix = "rsID filter: "
+    else:
+        prefix = "Filter: "
+    if not gene_list and not rsid_list:
+        return f"{prefix}empty filter (0 genes, 0 rsIDs — matches no variants)"
+    parts: list[str] = []
+    if gene_list:
+        parts.append(_preview_filter_tokens(gene_list, "gene", "genes"))
+    if rsid_list:
+        parts.append(_preview_filter_tokens(rsid_list, "rsID", "rsIDs"))
+    return prefix + ", ".join(parts)
+
+
 def _printable_summary_section(
     result: AnalysisResult,
     filtered: Sequence[Annotation],
     same_gene_hets: Sequence[SameGeneHetGroup],
     panel_info: dict[str, object] | None,
     *,
+    custom_filter_scope: str | None = None,
     high_value_unchecked: Sequence[str] | None = None,
     high_value_unchecked_named: Sequence[str] | None = None,
     high_value_unchecked_counts: Sequence[str] | None = None,
@@ -2338,6 +2473,8 @@ def _printable_summary_section(
     ]
     if panel_info:
         meta_parts.append(f"Filter: {_escape(str(panel_info.get('title') or panel_info['name']))}")
+    elif custom_filter_scope:
+        meta_parts.append(_escape(custom_filter_scope))
     meta_html = f'<p class="print-summary-meta">{" · ".join(meta_parts)}</p>'
 
     sections: list[str] = []
@@ -2361,13 +2498,15 @@ def _printable_summary_section(
             stars_str = _review_stars(a.aggregate_review_status)
             rows.append(
                 "<tr>"
-                f"<td>{_escape(a.gene) or '—'}</td>"
-                f"<td>{_escape(_mane_hgvs_cell(a.consequence))}</td>"
-                f"<td>{_escape(coords)}</td>"
-                f"<td><code>{_escape(a.rsid or '—')}</code></td>"
-                f"<td>{_escape(a.genotype_match)}</td>"
-                f"<td>{cv_link} {_escape(stars_str)}</td>"
-                f"<td>{_escape(_gnomad_freq_cell(a))}</td>"
+                f'<td data-label="Gene">{_escape(a.gene) or "—"}</td>'
+                f'<td data-label="MANE Transcript &amp; HGVS">'
+                f"{_escape(_mane_hgvs_cell(a.consequence))}</td>"
+                f'<td data-label="Build &amp; Coordinates">{_escape(coords)}</td>'
+                f'<td data-label="rsID"><code>{_escape(a.rsid or "—")}</code></td>'
+                f'<td data-label="Genotype">{_escape(a.genotype_match)}</td>'
+                f'<td data-label="ClinVar ID (VariationID) &amp; Stars">'
+                f"{cv_link} {_escape(stars_str)}</td>"
+                f'<td data-label="gnomAD AF / FAF95">{_escape(_gnomad_freq_cell(a))}</td>'
                 "</tr>"
             )
         sections.append(
@@ -2399,11 +2538,12 @@ def _printable_summary_section(
     if clinpgx_high:
         pgx_rows = "".join(
             "<tr>"
-            f"<td>{_escape(a.gene) or '—'}</td>"
-            f"<td><code>{_escape(a.rsid or '—')}</code></td>"
-            f"<td>{_escape(a.genotype_match)}</td>"
-            f"<td>{_escape(a.significance.replace('pharmgkb_loe_', 'Level ').upper())}</td>"
-            f"<td>{_escape(_truncate_words(a.description, 140))}</td>"
+            f'<td data-label="Gene">{_escape(a.gene) or "—"}</td>'
+            f'<td data-label="rsID"><code>{_escape(a.rsid or "—")}</code></td>'
+            f'<td data-label="Genotype">{_escape(a.genotype_match)}</td>'
+            f'<td data-label="Evidence">'
+            f"{_escape(a.significance.replace('pharmgkb_loe_', 'Level ').upper())}</td>"
+            f'<td data-label="Summary">{_escape(_truncate_words(a.description, 140))}</td>'
             "</tr>"
             for a in clinpgx_high
         )
@@ -2462,10 +2602,22 @@ def _printable_summary_section(
     )
 
 
-def _panel_info_banner(panel_info: dict[str, object] | None) -> str:
-    """Render an informational banner when a built-in reference gene list was applied."""
+def _panel_info_banner(
+    panel_info: dict[str, object] | None,
+    *,
+    custom_filter_scope: str | None = None,
+) -> str:
+    """Render an informational banner for a built-in gene list or custom filter scope."""
     if not panel_info:
-        return ""
+        if not custom_filter_scope:
+            return ""
+        return (
+            '<div class="notice panel-info">'
+            f"<strong>{_escape(custom_filter_scope)}</strong>. "
+            "Informational reference lookup only — not a medical test or diagnosis. "
+            "Absence of findings does not indicate a normal result or full variant coverage."
+            "</div>"
+        )
     title = _escape(
         str(panel_info.get("title") or panel_info.get("name") or "Reference Gene List")
     )
@@ -2539,6 +2691,8 @@ def render_html(
     high_value_unchecked_counts: list[str] | None = None,
     high_value_unchecked_sites: list[UncheckedSite] | None = None,
     panel_info: dict[str, object] | None = None,
+    filter_path: Path | None = None,
+    filter_label: str | None = None,
 ) -> int:
     """Write a self-contained HTML report. Returns the number of annotations rendered.
 
@@ -2798,11 +2952,19 @@ def render_html(
         ]
     )
 
+    custom_filter_scope = (
+        None
+        if panel_info
+        else _custom_filter_scope_text(
+            gene_filter, rsid_filter, filter_path=filter_path, filter_label=filter_label
+        )
+    )
     printable_summary = _printable_summary_section(
         result,
         filtered,
         same_gene_hets,
         panel_info,
+        custom_filter_scope=custom_filter_scope,
         high_value_unchecked=high_value_unchecked,
         high_value_unchecked_named=high_value_unchecked_named,
         high_value_unchecked_counts=high_value_unchecked_counts,
@@ -2853,7 +3015,7 @@ def render_html(
         f"{diff_banner}"
         f'<div class="summary">{summary_cards}</div>'
         f"{coverage_drawer}"
-        f"{_panel_info_banner(panel_info)}"
+        f"{_panel_info_banner(panel_info, custom_filter_scope=custom_filter_scope)}"
         f"{_same_gene_hets_section(same_gene_hets)}"
         f"{printable_summary}"
         f"{floor_note}"

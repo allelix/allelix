@@ -854,6 +854,14 @@ class TestCanonicalRsid:
         assert _canonical_rsid("RS1801133") == "rs1801133"
         assert _canonical_rsid("rs1801133") == "rs1801133"
 
+    def test_rs_prefix_non_rsid_preserves_case(self) -> None:
+        """Non-rsID tokens starting with RS (e.g., RSPO1) are never lowercased."""
+        from allelix.parsers.vcf import _canonical_rsid
+
+        assert _canonical_rsid("RSPO1") == "RSPO1"
+        assert _canonical_rsid("rspo1") == "rspo1"
+        assert _canonical_rsid("RSPO1;RS1801133") == "rs1801133"
+
     def test_cosmic_preserved(self) -> None:
         """Non-rs external-DB IDs pass through unchanged."""
         from allelix.parsers.vcf import _canonical_rsid
@@ -948,6 +956,7 @@ class TestFastPathSlowPathParity:
                     v.input_alt,
                     v.star_half,
                     v.listed_rsids,
+                    v.source_id_tokens,
                     v.phased,
                     v.phase_set,
                 )
@@ -1033,7 +1042,10 @@ class TestFastPathSlowPathParity:
             "1\t606\trs606\tG\tC\t50\tPASS\t.\tGT:GQ:DP:PS\t1|1:40:20:600\n"
             "1\t607\trs607\tC\tA\t50\tPASS\t.\tGT:GQ:DP:PS\t1:40:20:600\n"
             "1\t608\trs608\tA\tG,T\t50\tPASS\t.\tGT:GQ:DP:PS\t1|2:40:20:600\n"
-            "1\t609\trs609\tA\tG\t50\tPASS\t.\tGT:PS:PS\t0|1:600:700\n",
+            "1\t609\trs609\tA\tG\t50\tPASS\t.\tGT:PS:PS\t0|1:600:700\n"
+            # Mixed rsID + vendor ID and non-rsID aliases exercise source_id_tokens parity
+            "1\t610\trs1801133;VG01S1234\tG\tA\t50\tPASS\t.\tGT:GQ:DP\t0/1:40:20\n"
+            "1\t611\tRSPO1;ProbeX\tC\tT\t50\tPASS\t.\tGT:GQ:DP\t0/1:40:20\n",
             encoding="utf-8",
         )
         watch_loci = {
@@ -1074,6 +1086,12 @@ class TestFastPathSlowPathParity:
         # 4. REF == "-" rows fall through and count as half_calls matching the slow path.
         assert fast["half_calls"] >= 4
         assert fast["locus_states"][("1", 550)] == (vcf_mod.NO_CALL, "no_call")
+        # 5. Mixed-ID and vendor-ID ALT rows emit non-empty source_id_tokens on both paths.
+        vendor_by_pos = {v[2]: (v[0], v[10]) for v in fast["variants"] if v[2] in (610, 611)}
+        assert vendor_by_pos == {
+            610: ("rs1801133", ("VG01S1234",)),
+            611: ("RSPO1", ("RSPO1", "ProbeX")),
+        }
 
     def test_parse_record_hom_ref_returns_state_even_when_want_state_false(self) -> None:
         """_parse_record on 0/0 SNV returns (REFERENCE, '') or LOW_GQ even if want_state=False."""

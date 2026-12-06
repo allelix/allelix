@@ -1559,8 +1559,10 @@ same record can depend on their order. Concordance percentages use shared
 eligible keys; no shared keys is displayed without a percentage.
 
 `allelix extract` shows confident reference calls too. An explicit `0/0`
-(or `0|0`, haploid `0`, ALT `.`) record is shown as REF/REF. A gVCF reference
-block covering the rsID's position is shown as that site's REF/REF. A
+(or `0|0`, ALT `.`) record is shown as `REF/REF`, while a file-declared haploid
+call (`0`, `1`, or a 1-letter array call) is shown as its single allele (`REF`
+or `ALT`). A gVCF reference block covering the rsID's position is shown as that
+site's `REF/REF` (or `REF` when the block's GT is haploid `0`). A
 filtered, low-quality or zero-depth record is a no-call. In a VCF without
 rsIDs, a no-call (`./.`, haploid `.`) or a half call carrying only REF
 (`0/.`) at the rsID's position is shown too, as is a padded record whose

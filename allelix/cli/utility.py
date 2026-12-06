@@ -172,7 +172,7 @@ def _stats_inner(
     summary.add_row("Total SNPs", f"{total:,}")
     summary.add_row("No-calls", f"{no_calls:,} ({_helpers._percent(no_calls, total)})")
     summary.add_row("Heterozygous", f"{het:,} ({_helpers._percent(het, total)})")
-    summary.add_row("Homozygous", f"{hom:,} ({_helpers._percent(hom, total)})")
+    summary.add_row("Homozygous (incl. haploid)", f"{hom:,} ({_helpers._percent(hom, total)})")
     if counter.count:
         suffix = "" if emitter is not None else " (see warnings on stderr)"
         summary.add_row(
@@ -219,6 +219,20 @@ def _stats_inner(
         emitter.done("report", f"Summarized {total:,} variants")
 
 
+def _canonical_extract_id(raw: str) -> str:
+    r"""Normalize ASCII ``^rs[0-9]+$`` (case-insensitive) to lowercase; preserve other IDs."""
+    from allelix.parsers._helpers import normalize_rsid
+
+    return normalize_rsid(raw.strip())
+
+
+def _is_rsid_token(token: str) -> bool:
+    """True only for genuine ASCII ``rs<digits>`` identifiers (case-insensitive)."""
+    from allelix.parsers._helpers import is_rsid
+
+    return is_rsid(token, case_sensitive=False)
+
+
 @main.command()
 @_FILE_ARG
 @_FORMAT_OPT
@@ -238,12 +252,14 @@ def extract(
     sample: str | None,
     build: str,
 ) -> None:
-    """Print diploid genotypes for specific rsIDs — spot-check carrier status.
+    """Print genotypes for specific rsIDs (or exact vendor IDs) — spot-check calls.
 
     Useful for verifying ClinVar / ClinPGx hits against the actual file
-    before trusting them. The "Genotype" column shows the diploid call as
-    the array (or VCF) reported it; "Het?" and "No-call?" answer the
-    questions the carrier rule (ADR-0007) actually checks.
+    before trusting them. The "Genotype" column shows each call using the
+    file's declared ploidy (e.g. ``C/T`` or ``G/G`` for diploid calls, ``G``
+    or ``A`` for haploid calls and haploid reference blocks); "Het?" and
+    "No-call?" answer the questions the carrier rule (ADR-0007) actually
+    checks.
 
     For VCF input, an indexed fast-path is used automatically when the
     file name ends in ``.vcf.gz``, a ``.tbi`` index is present alongside,
@@ -256,7 +272,7 @@ def extract(
     """
     parser = _helpers._resolve_parser(file_path, fmt, sample=sample)
     _helpers.note_imputed_input(parser, file_path)
-    wanted = {s.strip() for s in snps.split(",") if s.strip()}
+    wanted = {_canonical_extract_id(s) for s in snps.split(",") if s.strip()}
     if not wanted:
         raise click.ClickException("--snps cannot be empty.")
 
@@ -313,13 +329,14 @@ def _sequential_extract(
     rsID matches whether the file named it or a resolver recovered it.
 
     A VCF's reference and rejected records count too (2.5.2): an explicit
-    ``0/0`` (``0|0``, haploid ``0``, ALT ``.``) is a REF/REF call, a gVCF
-    reference block covering a placement is that site's REF/REF, and a
-    filtered, low-quality or zero-depth record is a no-call
-    (``VcfParser.watch_extract``). A call resolution leaves without an rsID
-    (a no-call, a REF-only half call) counts for every rsID placed at its
-    position. One choice among them, the indexed
-    path's too (``_extract_choice``, ADR-0054).
+    diploid ``0/0`` (``0|0``, ALT ``.``) is a ``REF/REF`` call and a haploid
+    ``0`` preserves single-allele ``REF``; a gVCF reference block covering a
+    placement reports that site's ``REF/REF`` (or single ``REF`` when the
+    block's GT is haploid ``0``); and a filtered, low-quality or zero-depth
+    record is a no-call (``VcfParser.watch_extract``). A call resolution leaves
+    without an rsID (a no-call, a REF-only half call) counts for every rsID
+    placed at its position. One choice among them, the indexed path's too
+    (``_extract_choice``, ADR-0054).
 
     The stream stops early once every request is settled (``_settled``: a
     usable call at its best-ranked placement, by header contig order then
@@ -358,12 +375,23 @@ def _sequential_extract(
 
             # the rsIDs each split site's resolved calls answer by name, by site
             site_answers: dict[int, set[str]] = {}
+            exact_wanted = {token for token in wanted if not _is_rsid_token(token)}
 
             def take(variant: Variant, *, answered: frozenset[str] = frozenset()) -> None:
                 if variant.split_site is not None:
                     site_answers.setdefault(id(variant.split_site), set()).update(
                         _own_ids(variant)
                     )
+                if exact_wanted:
+                    exact_tokens = (
+                        (variant.rsid, *variant.source_id_tokens)
+                        if variant.rsid
+                        else variant.source_id_tokens
+                    )
+                    for tok in dict.fromkeys(exact_tokens):
+                        if tok in exact_wanted:
+                            call = variant if tok == variant.rsid else replace(variant, rsid=tok)
+                            streamed.setdefault(tok, []).append(call)
                 if variant.naming_conflict and _reports_genotype(variant):
                     # the whole-call identity conflict: the chain names its
                     # ALT nothing, so it answers no rsID (ADR-0054, ADR-0063);
@@ -372,8 +400,10 @@ def _sequential_extract(
                 # A full split-site call whose ALTs two rsIDs name is the
                 # person's genotype under each of them.
                 for view in rsid_views(variant):
-                    if view.rsid in wanted and view.rsid != variant.rsid:
-                        streamed.setdefault(view.rsid, []).append(view)
+                    view_id = _canonical_extract_id(view.rsid)
+                    if view_id in wanted and view_id != _canonical_extract_id(variant.rsid):
+                        call = view if view_id == view.rsid else replace(view, rsid=view_id)
+                        streamed.setdefault(view_id, []).append(call)
                 own = _own_ids(variant)
                 if variant.is_half_call and not _carries_alt(variant):
                     # a VCF record that carries no ALT beside a missing allele answers as the
@@ -441,8 +471,11 @@ def _sequential_extract(
     # placed there, never absent and never a genotype (2.7.1).
     attr = _attribution(placements)
     for site in getattr(parser, "split_site_withheld", []):
-        names = site_names(wanted, site.chromosome, site.position, site.refs, site.rsids, *attr)
-        for rsid in (name for name in names if name in wanted):
+        names = set(
+            site_names(wanted, site.chromosome, site.position, site.refs, site.rsids, *attr)
+        )
+        names.update(tok for tok in site.source_id_tokens if tok in wanted)
+        for rsid in (name for name in sorted(names) if name in wanted):
             streamed.setdefault(rsid, []).append(_withheld_no_call(rsid, site, effective))
             _note_withheld(rsid, site)
     found: dict[str, Variant] = {}
@@ -492,13 +525,16 @@ def _extract_placements(wanted: set[str], data_dir: Path | None, build: str) -> 
     from allelix.annotators.gnomad import GnomadAnnotator
     from allelix.annotators.rsid_identity import RsidIdentityAnnotator
 
+    rsid_wanted = {token for token in wanted if _is_rsid_token(token)}
+    if not rsid_wanted:
+        return {}
     resolved_dir = resolve_data_dir(data_dir)
     out: _Placed = {}
     if build == BUILD_GRCH38:
         gnomad = configured_source("gnomad", GnomadAnnotator, resolved_dir)
         with gnomad:
             if gnomad.is_ready():
-                for rsid, rows in gnomad.bulk_resolve_coordinates(wanted).items():
+                for rsid, rows in gnomad.bulk_resolve_coordinates(rsid_wanted).items():
                     for chrom, pos, ref, _alt in rows:
                         out.setdefault(rsid, {})[(normalize_chromosome(chrom), pos)] = ref.upper()
     if build not in ("GRCh37", BUILD_GRCH38):
@@ -507,8 +543,8 @@ def _extract_placements(wanted: set[str], data_dir: Path | None, build: str) -> 
     with identity:
         if not identity.is_ready():
             return out
-        rows_by_rsid = identity.placements(set(wanted))
-    unplaced = wanted - out.keys()
+        rows_by_rsid = identity.placements(set(rsid_wanted))
+    unplaced = rsid_wanted - out.keys()
     for rsid, identity_rows in rows_by_rsid.items():
         loci: dict[tuple[str, int], str] = {}
         base: set[tuple[str, int]] = set()
@@ -1080,7 +1116,7 @@ def _indexed_candidates(
                     uncalled.add(order)
                     take(replace(variant, split_site=None), order)
         for held in withheld:
-            if rsid in site_names(
+            if rsid in held.source_id_tokens or rsid in site_names(
                 {rsid}, held.chromosome, held.position, held.refs, held.rsids, *placed
             ):
                 out.append(_withheld_no_call(rsid, held, BUILD_GRCH38))
@@ -1100,7 +1136,12 @@ def _indexed_candidates(
         variant, state = _parse_record(cols, line, sample_idx, stats, want_state=True)
         if variant is None and state is not None:
             for named, locus, call in extract_reference_candidates(
-                cols, state, order, rsids=frozenset({rsid}), loci=loci
+                cols,
+                state,
+                order,
+                rsids=frozenset({rsid}),
+                loci=loci,
+                sample_idx=sample_idx,
             ):
                 if named == rsid and _placed_elsewhere(call, {(chrom, pos): ""}):
                     continue
@@ -1234,12 +1275,18 @@ def _uncalled_records(site: SplitSite) -> list[Variant]:
 def _own_ids(variant: Variant) -> list[str]:
     """The rsIDs a call answers by its own ID column (ADR-0054).
 
-    Its rsID, and, where it carries no ALT, every rsID its ID column lists:
-    a listed rsID is the record's ID too.
+    Its canonical rsID, and, where it carries no ALT, every rsID its ID column
+    lists: a listed rsID is the record's ID too. Genuine ``rs<digits>`` tokens
+    are canonicalized to lowercase so uppercase array rows match lowercase
+    requests.
     """
-    own = [variant.rsid] if variant.rsid.startswith("rs") else []
+    canon = _canonical_extract_id(variant.rsid)
+    own = [canon] if _is_rsid_token(canon) else []
     if not _carries_alt(variant):
-        own += [x for x in variant.listed_rsids if x not in own]
+        for listed in variant.listed_rsids:
+            listed_canon = _canonical_extract_id(listed)
+            if listed_canon not in own:
+                own.append(listed_canon)
     return own
 
 
@@ -1250,7 +1297,7 @@ def _unnamed(variant: Variant) -> bool:
     rsID's call. A call carrying an ALT is named by resolution when it is the
     rsID's variant; left without an rsID, it is another variant, not this one.
     """
-    if variant.rsid.startswith("rs"):
+    if _is_rsid_token(_canonical_extract_id(variant.rsid)):
         return False
     called = {a.upper() for a in (variant.allele1, variant.allele2) if a and a != NO_CALL_MARKER}
     return not called or (variant.ref is not None and called == {variant.ref.upper()})
@@ -1367,8 +1414,11 @@ def _shown_genotype(variant: Variant) -> str:
 
     A real ALT beside a spanning deletion's ``*`` shows its known allele
     first (``A/-``), in either ALT order and whichever GT slot holds it,
-    phased or not, as its split form's half call does.
+    phased or not, as its split form's half call does. A file-declared
+    haploid call shows its single allele (``G``, not ``G/G``).
     """
+    if variant.haploid and not variant.is_no_call:
+        return variant.allele1
     known, sep, other = variant.genotype.partition("/")
     if variant.star_half and sep and known == "-" and other != "-":
         return f"{other}/-"

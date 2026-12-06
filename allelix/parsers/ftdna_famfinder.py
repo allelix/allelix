@@ -67,6 +67,7 @@ from allelix.parsers._helpers import (
     DamagedFileError,
     is_par_code,
     normalize_chromosome,
+    normalize_rsid,
     numeric_chromosome_code,
     open_genotype_text,
     open_probe_text,
@@ -241,7 +242,7 @@ class FTDNAFamFinderParser(GenotypeParser):
                     continue
 
                 yield Variant(
-                    rsid=rsid,
+                    rsid=normalize_rsid(rsid),
                     chromosome=normalized_chrom,
                     par=is_par_code(chrom),
                     chromosome_as_read=numeric_chromosome_code(chrom),

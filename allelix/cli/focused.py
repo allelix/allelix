@@ -155,6 +155,7 @@ def methylation(
         min_magnitude=min_magnitude,
         category=None,
         genes=METHYLATION_PANEL_GENES,
+        filter_label="Methylation pathway",
         build=_helpers._normalize_cli_build(build),
         include_benign=include_benign,
         gwas_min_magnitude=gwas_min_magnitude,

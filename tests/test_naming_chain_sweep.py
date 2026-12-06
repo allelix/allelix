@@ -320,8 +320,7 @@ def _genotype(case: Case, i: int, alt: str) -> str:
     shown = [
         "G" if x == "0" else "-" if not x.isdigit() else alt_list[int(x) - 1] for x in rec.slots()
     ]
-    if len(shown) == 1:
-        # a haploid call is shown as both copies (extract's one display)
+    if len(shown) == 1 and shown[0] == "-":
         shown = shown * 2
     return "/".join("-" if x == "*" else x for x in shown)
 

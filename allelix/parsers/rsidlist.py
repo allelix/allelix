@@ -36,7 +36,13 @@ import re
 from typing import TYPE_CHECKING, ClassVar
 
 from allelix.models import NO_CALL_MARKER, Variant
-from allelix.parsers._helpers import DamagedFileError, open_genotype_text, open_probe_text
+from allelix.parsers._helpers import (
+    DamagedFileError,
+    is_rsid,
+    normalize_rsid,
+    open_genotype_text,
+    open_probe_text,
+)
 from allelix.parsers.base import ArrayInputStats, GenotypeMetadata, GenotypeParser
 
 if TYPE_CHECKING:
@@ -54,7 +60,6 @@ _SNIFF_PREAMBLE = 200
 # Placeholder build: the run places every row and sets the build it decided.
 _PLACEHOLDER_BUILD = "GRCh38"
 _ID = re.compile(r"\S+")
-_RSID = re.compile(r"rs\d+")
 _CALL = re.compile(r"[ACGTDI]{1,2}|--|-|00|0", re.IGNORECASE)
 _NO_CALLS = frozenset({"--", "-", "00", "0"})
 _BASES = frozenset("ACGTDI")
@@ -105,7 +110,7 @@ class RsidGenotypeListParser(GenotypeParser):
                     ):
                         return False
                     lines += 1
-                    rsids += bool(_RSID.fullmatch(fields[0]))
+                    rsids += int(is_rsid(fields[0], case_sensitive=False))
                     if lines >= SNIFF_DATA_LINES:
                         break
         except (OSError, UnicodeDecodeError, DamagedFileError):
@@ -133,7 +138,7 @@ class RsidGenotypeListParser(GenotypeParser):
                 if unreadable:
                     stats.unreadable_genotypes += 1
                 yield Variant(
-                    rsid=rsid,
+                    rsid=normalize_rsid(rsid),
                     chromosome="",
                     position=0,
                     allele1=allele1,

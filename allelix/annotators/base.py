@@ -265,6 +265,10 @@ class Annotator(ABC):
         """
         ...
 
+    def is_update_ready(self) -> bool:
+        """Whether all managed caches/builds are installed and current for ``db update``."""
+        return self.is_ready()
+
     def cache_status(self) -> CacheStatus:
         """The cache's state, and why it cannot be used (ADR-0048).
 
@@ -291,6 +295,10 @@ class Annotator(ABC):
         """
         db_path: Path | None = getattr(self, "_db_path", None)
         return (db_path,) if db_path is not None else ()
+
+    def setup_write_destinations(self, *, force: bool = False) -> tuple[Path, ...]:
+        """The files ``setup()`` will actually write or replace on this run."""
+        return self.setup_destinations()
 
     def published(self) -> bool:
         """Whether this build of allelix pins a published cache to download (2.8).

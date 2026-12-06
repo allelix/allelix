@@ -26,7 +26,7 @@ import re
 from typing import TYPE_CHECKING, NamedTuple
 
 from allelix.models import DI_ALLELES, NO_CALL_MARKER
-from allelix.utils.allele import trim_allele_pair
+from allelix.utils.allele import is_rsid, trim_allele_pair
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -282,7 +282,7 @@ def known_snp_seed(variant: Variant) -> str | None:
     """
     if variant.rsid in KNOWN_SNP_POSITIONS:
         return variant.rsid
-    if variant.rsid.startswith("rs"):
+    if is_rsid(variant.rsid):
         return None
     hit = _positional_seed_hit(variant)
     return hit[0] if hit is not None else None
@@ -305,7 +305,7 @@ def detect_build(variants: Iterable[Variant]) -> BuildDetectionResult:
         if variant.rsid in KNOWN_SNP_POSITIONS:
             seed = variant.rsid
             positional_build: str | None = None
-        elif variant.rsid.startswith("rs"):
+        elif is_rsid(variant.rsid):
             continue
         else:
             hit = _positional_seed_hit(variant)

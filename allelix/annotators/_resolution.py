@@ -45,6 +45,7 @@ from typing import TYPE_CHECKING, Any, cast
 from allelix.annotators.base import variant_locus
 from allelix.models import NO_CALL_MARKER
 from allelix.parsers.split_site import bind_alleles
+from allelix.utils.allele import is_rsid as _is_rsid
 from allelix.utils.allele import resolve_rsid_at_locus, trim_allele_pair
 from allelix.utils.build_detect import BUILD_GRCH37, BUILD_GRCH38
 
@@ -62,6 +63,7 @@ if TYPE_CHECKING:
 ResolvedCoords = dict[str, tuple[str, int, str, str]]
 
 _IDENTITY_BUILDS: frozenset[str] = frozenset({BUILD_GRCH37, BUILD_GRCH38})
+
 
 # Variants per resolver round trip when streaming.
 _BATCH_SIZE = 1000
@@ -197,8 +199,8 @@ def resolve_batch(
                 if (
                     alt is not None
                     and not v.naming_conflict
-                    and v.rsid.startswith("rs")
-                    and not before[id(v)].startswith("rs")
+                    and _is_rsid(v.rsid)
+                    and not _is_rsid(before[id(v)])
                 ):
                     resolved_coords.setdefault(
                         v.rsid, (v.chromosome, v.position, (v.ref or "").upper(), alt)
@@ -235,7 +237,7 @@ def _plain_call(v: Variant, written0: str) -> tuple[str | None, bool]:
         (a1 and a1 != NO_CALL_MARKER and a1.upper() != ref)
         or (a2 and a2 != NO_CALL_MARKER and a2.upper() != ref)
     )
-    if v.locus_records or written0.startswith("rs"):
+    if v.locus_records or _is_rsid(written0):
         return None, final
     alt = v.input_alt
     if "," in alt or alt == "*" or alt.startswith("<") or "[" in alt or "]" in alt:
@@ -375,7 +377,7 @@ def _name_listed_alleles(variants: list[Variant], identity: RsidIdentityAnnotato
             if len(on_record) > 1:
                 mine = {a.upper() for a in (v.allele1, v.allele2)}
                 on_record = [b for b in on_record if b.alt.upper() in mine]
-            own = [b.rsid for b in on_record if b.rsid.startswith("rs") and not b.rejected]
+            own = [b.rsid for b in on_record if _is_rsid(b.rsid) and not b.rejected]
             name = own[0] if own else ""
         else:
             name = min(site.rsids, key=_rsid_number)
@@ -404,7 +406,7 @@ def _name_listed(calls: list[Variant], identity: RsidIdentityAnnotator | None) -
     listed rsID belongs to which ALT, and the first for every ALT is the
     old wrong binding.
     """
-    calls = [v for v in calls if not v.rsid.startswith("rs")]
+    calls = [v for v in calls if not _is_rsid(v.rsid)]
     if not calls:
         return
     ready = identity is not None and identity.is_ready()
@@ -467,7 +469,7 @@ def _resolve_as_written(
     if clinvar is not None:
         # bulk_resolve_rsids skips any build whose cache is missing or not
         # ready for this version.
-        rsidless = [v for v in variants if not v.rsid.startswith("rs")]
+        rsidless = [v for v in variants if not _is_rsid(v.rsid)]
         if rsidless:
             for (chrom, pos, ref, alt), rsid in clinvar.bulk_resolve_rsids(rsidless).items():
                 coords[rsid] = (chrom, pos, ref, alt)
@@ -524,7 +526,7 @@ def _trimmed_view(v: Variant) -> Variant | None:
     call whose REF did not come from the input, a reference-only call and
     a call mixing two frames give None.
     """
-    if v.rsid.startswith("rs") or not v.ref_from_input or v.ref is None or len(v.ref) == 1:
+    if _is_rsid(v.rsid) or not v.ref_from_input or v.ref is None or len(v.ref) == 1:
         return None
     frames: set[tuple[int, str]] = set()
     trimmed: dict[str, str] = {}
@@ -579,7 +581,7 @@ def _populate_ref_from_identity(identity: RsidIdentityAnnotator, variants: list[
         v
         for v in variants
         if v.ref is None
-        and v.rsid.startswith("rs")
+        and _is_rsid(v.rsid)
         and v.chromosome
         and v.position > 0
         and v.build in _IDENTITY_BUILDS
@@ -615,7 +617,7 @@ def _resolve_from_identity(
     pending = [
         v
         for v in variants
-        if not v.rsid.startswith("rs")
+        if not _is_rsid(v.rsid)
         and v.ref is not None
         and (not v.is_no_call or v.is_half_call)
         and v.chromosome
@@ -657,7 +659,7 @@ def _resolve_from_gnomad(
     pending = [
         v
         for v in variants
-        if v.build == BUILD_GRCH38 and not v.rsid.startswith("rs") and v.ref is not None
+        if v.build == BUILD_GRCH38 and not _is_rsid(v.rsid) and v.ref is not None
     ]
     positions = {
         (v.chromosome, v.position)
@@ -734,9 +736,7 @@ def _populate_ref_from_gnomad(gnomad: GnomadAnnotator, variants: list[Variant]) 
     no strand flip).
     """
     need_ref = {
-        v.rsid
-        for v in variants
-        if v.build == BUILD_GRCH38 and v.ref is None and v.rsid.startswith("rs")
+        v.rsid for v in variants if v.build == BUILD_GRCH38 and v.ref is None and _is_rsid(v.rsid)
     }
     if not need_ref:
         return
@@ -793,7 +793,7 @@ def _records_of(v: Variant, written0: str) -> list:
             v.position,
             v.ref,
             _real(v.input_alt),
-            "" if listed else (written0 if written0.startswith("rs") else ""),
+            "" if listed else (written0 if _is_rsid(written0) else ""),
             listed,
         )
     ]
@@ -839,7 +839,7 @@ def name_by_chain(
             # a VCF call that carries no ALT beside a missing allele is named as the same record
             # called 0/0 is: by the rsID its ID column gives (the first, for a list), never by the
             # chain; its genotype stays a half call
-            if not v.rsid.startswith("rs") and v.listed_rsids:
+            if not _is_rsid(v.rsid) and v.listed_rsids:
                 v.rsid = v.listed_rsids[0]
             continue
         written0 = before.get(id(v), "")
@@ -901,7 +901,7 @@ def _apply_alone(v: Variant, alt: str, named: Named, before: str) -> None:
         return
     if not any(a != (v.ref or "").upper() for a in carried):
         return
-    new = named.rsid or ("" if before.startswith("rs") else before)
+    new = named.rsid or ("" if _is_rsid(before) else before)
     if v.rsid != new:
         v.original_rsid = v.original_rsid or v.rsid
         v.rsid = new
@@ -941,7 +941,7 @@ def _with_siblings(v: Variant, recs: list) -> list:
                 recs[0].position,
                 ref,
                 alts,
-                written if written.startswith("rs") else "",
+                written if _is_rsid(written) else "",
                 listed,
             )
         )
@@ -1080,7 +1080,7 @@ def _apply_names(
         # a call carrying no ALT (a no-call, REF only) has nothing to name: it keeps
         # the ID it was read with, as extract reads it (ADR-0054)
         return
-    new = name or ("" if before.startswith("rs") else before)
+    new = name or ("" if _is_rsid(before) else before)
     if v.rsid != new:
         v.original_rsid = v.original_rsid or v.rsid
         v.rsid = new

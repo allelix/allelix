@@ -61,11 +61,11 @@ def test_the_encoding_control():
 def test_a_list_and_its_underscored_literal_stay_apart_on_every_pass(
     tmp_path, monkeypatch, written, t_name
 ):
-    # The list names T by its first placed rsID; the literal is one unplaced
-    # written ID, so T takes the lowest placement. Both once sanitized to the
-    # same ALLELIX_ORIGINAL_ID text. The list's ID column is rewritten to the
-    # call's name, so its provenance is kept; the literal is a valid written
-    # rsID and stays in the ID column, so it needs none.
+    # The list names T by its first placed rsID; the underscored literal is not
+    # a genuine rs<digits> ID, so T takes the lowest placement. Both sanitize to
+    # the same ALLELIX_ORIGINAL_ID text and both rewrite the ID column to the
+    # called ALT's recovered rsID, while percent-encoded ALLELIX_SOURCE_ID keeps
+    # them distinct across re-reads.
     data = _data(
         tmp_path,
         monkeypatch,
@@ -73,17 +73,12 @@ def test_a_list_and_its_underscored_literal_stay_apart_on_every_pass(
     )
     source = vcf(tmp_path / "in.vcf", [(P38, written, "G", "A,T", "0/1")])
     observed = _passes(data, source, tmp_path)
-    rewritten = ";" in written
     for out, _report, rows in observed:
         (row,) = rows
         assert _names(out, row) == {"A": R1, "T": t_name}
-        if rewritten:
-            assert row[2] == R1
-            assert _info(row)[FIELD] == _encoded(written)
-            assert _header(out) == [V1_HEADER], "the first write declares exactly v1"
-        else:
-            assert row[2] == written
-            assert FIELD not in _info(row) and not _header(out)
+        assert row[2] == R1
+        assert _info(row)[FIELD] == _encoded(written)
+        assert _header(out) == [V1_HEADER], "the first write declares exactly v1"
     assert records(observed[1][0]) == records(observed[2][0]), "every data line, not the run date"
 
 
@@ -324,3 +319,30 @@ def test_a_value_is_decoded_exactly_once(tmp_path, monkeypatch):
         assert _raw(row) == token
         assert _names(out, row) == {"A": R1, "T": R2}, "a list would name T by R3"
         assert warning(report, UNREADABLE) == 0
+
+
+def test_uppercase_listed_rsids_on_split_site_preserve_list_without_recovery_overwrite(
+    tmp_path, monkeypatch
+):
+    """Uppercase listed rsIDs on a split-site record match lowercase behavior on --vcf-out."""
+    data = _data(
+        tmp_path,
+        monkeypatch,
+        identity=[(R1, P38, "G", "A"), (R2, P38, "G", "T")],
+    )
+    upper_list = f"{R1.upper()};{R2.upper()}"
+    source = vcf(
+        tmp_path / "in.vcf",
+        [
+            (P38, upper_list, "G", "A", "1/0"),
+            (P38, upper_list, "G", "T", "0/1"),
+        ],
+    )
+    out = tmp_path / "out.vcf"
+    analyze(data, source, tmp_path / "report.json", "--vcf-out", out)
+    rows = [r for r in records(out) if r[1] == str(P38)]
+    assert len(rows) == 2
+    for row in rows:
+        # Both R1 and R2 are in the record's own listed rsIDs, so neither is overwritten.
+        assert row[2] == upper_list
+        assert FIELD not in _info(row)

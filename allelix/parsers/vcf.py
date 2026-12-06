@@ -60,7 +60,9 @@ from allelix.parsers._helpers import (
     MAX_POSITION,
     DamagedFileError,
     is_par_code,
+    is_rsid,
     normalize_chromosome,
+    normalize_rsid,
     numeric_chromosome_code,
     open_genotype_text,
     open_probe_text,
@@ -413,6 +415,18 @@ def record_positions(pos: int, ref: str, alt_field: str | None) -> dict[int, str
     return out
 
 
+def _gt_is_haploid_ref(cols: list[str], sample_idx: int) -> bool:
+    """True when the bound sample's GT is a single haploid reference allele (``0``)."""
+    if len(cols) <= 9 + sample_idx:
+        return False
+    fmt = cols[8]
+    if fmt == "GT" or (fmt.startswith("GT:") and ":GT" not in fmt):
+        gt = cols[9 + sample_idx].split(":", 1)[0]
+    else:
+        gt = _sample_fields(cols, sample_idx).get("GT", "")
+    return gt == "0"
+
+
 def extract_reference_candidates(
     cols: list[str],
     state: LocusState,
@@ -420,16 +434,18 @@ def extract_reference_candidates(
     *,
     rsids: frozenset[str],
     loci: ExtractLoci,
+    sample_idx: int = 0,
 ) -> list[ExtractCandidate]:
     """``extract``'s calls from a record that gave no streamed call (2.5.2).
 
-    A confident reference record (``0/0``, ``0|0``, haploid ``0``, ALT ``.``)
-    is a REF/REF call; a rejected one (FILTER, GQ, DP 0, missing) a no-call.
-    It stands for a requested rsID when its ID is that rsID, and for a
-    placement when it starts at it (an explicit record) or covers it (a
-    gVCF reference block, END inclusive) and carries no other rsID. A block
-    reports the placement's own REF, never its anchor base. ``index`` is the
-    record's number, kept on each call as ``record_index``.
+    A confident diploid reference record (``0/0``, ``0|0``, ALT ``.``) is a
+    REF/REF call; a haploid ``0`` record carries ``haploid=True`` so callers
+    display its single REF allele. A rejected record (FILTER, GQ, DP 0,
+    missing) is a no-call. It stands for a requested rsID when its ID is that
+    rsID, and for a placement when it starts at it (an explicit record) or
+    covers it (a gVCF reference block, END inclusive) and carries no other
+    rsID. A block reports the placement's own REF, never its anchor base.
+    ``index`` is the record's number, kept on each call as ``record_index``.
     """
     if len(cols) < 8:
         return []
@@ -439,15 +455,14 @@ def extract_reference_candidates(
         return []
     record_id = _canonical_rsid(cols[2])
     # the record's own rsIDs: every listed one is its ID too (ADR-0054)
-    own = list(_listed_rsids(cols[2], cols[4])) or (
-        [record_id] if record_id.startswith("rs") else []
-    )
+    own = list(_listed_rsids(cols[2], cols[4])) or ([record_id] if is_rsid(record_id) else [])
     chrom = normalize_chromosome(cols[0])
     par = is_par_code(cols[0])
     as_read = numeric_chromosome_code(cols[0])
     end = _info_end(cols) if _reference_block_alts(cols[4]) else None
     other_rsid = any(x not in rsids for x in own)
     stands_at = record_positions(pos, cols[3], cols[4]) if end is None else {}
+    haploid = state[0] == REFERENCE and _gt_is_haploid_ref(cols, sample_idx)
 
     def call(rsid: str, at: int, base: str) -> Variant:
         a1 = a2 = base if state[0] == REFERENCE else NO_CALL_MARKER
@@ -459,6 +474,7 @@ def extract_reference_candidates(
             allele2=a2,
             ref=base,
             ref_from_input=True,
+            haploid=haploid,
             par=par,
             chromosome_as_read=as_read,
             input_alt=cols[4],
@@ -469,6 +485,9 @@ def extract_reference_candidates(
     out: list[ExtractCandidate] = []
     if end is None:
         out.extend((x, None, call(x, pos, cols[3].upper())) for x in own if x in rsids)
+        for token in _extract_id_tokens(cols[2]):
+            if token in rsids and token not in own:
+                out.append((token, None, call(token, pos, cols[3].upper())))
     if other_rsid:
         return out
     for at, ref in loci.get(chrom, ()):
@@ -485,7 +504,7 @@ def _extract_hit(cols: list[str], rsids: frozenset[str], loci: ExtractLoci) -> b
     """Whether a record can give ``extract`` a call: its ID, or a placement it reaches."""
     if len(cols) < 8:
         return False
-    if _canonical_rsid(cols[2]) in rsids:
+    if any(token in rsids for token in _extract_id_tokens(cols[2])):
         return True
     places = loci.get(normalize_chromosome(cols[0]))
     if not places:
@@ -969,7 +988,7 @@ class VcfParser(GenotypeParser):
                             named = ""
                             if not block and offset == 0 and len(row[3]) == 1:
                                 record_id = _canonical_rsid(row[2])
-                                named = record_id if record_id.startswith("rs") else ""
+                                named = record_id if is_rsid(record_id) else ""
                             source = ReferenceCall(base, "/" not in gt and "|" not in gt, named)
                             stats.reference_calls.setdefault(locus, Counter())[source] += 1
                             number = watcher.record_number(row) if watcher is not None else -1
@@ -1230,11 +1249,16 @@ class VcfParser(GenotypeParser):
                 ):
                     self.extract_candidates.extend(
                         extract_reference_candidates(
-                            cols, state, index, rsids=extract_rsids, loci=extract_loci
+                            cols,
+                            state,
+                            index,
+                            rsids=extract_rsids,
+                            loci=extract_loci,
+                            sample_idx=sample_idx,
                         )
                     )
                 if panel_ids:
-                    observation = self._panel_observation(cols, variant, state)
+                    observation = self._panel_observation(cols, variant, state, sample_idx)
                     if observation is not None:
                         for panel_id in panel_ids:
                             earlier = self.panel_observations.get(panel_id)
@@ -1526,7 +1550,7 @@ class VcfParser(GenotypeParser):
             # A confident reference record away from every target site:
             # nothing to keep or count (ADR-0064).
             return
-        if cols[8] == "GT" or cols[8].startswith("GT:"):
+        if cols[8] == "GT" or (cols[8].startswith("GT:") and ":GT" not in cols[8]):
             gt = cols[9 + sample_idx].split(":", 1)[0]
         else:
             gt = _sample_fields(cols, sample_idx).get("GT", "")
@@ -1571,7 +1595,7 @@ class VcfParser(GenotypeParser):
                 hits.append(at[start] - pos)
                 start += 1
             record_id = _canonical_rsid(cols[2])
-            rsid = record_id if record_id.startswith("rs") else ""
+            rsid = record_id if is_rsid(record_id) else ""
             if not hits and len(ref) == 1 and rsid and _sorted_has(self._reference_rsids, rsid):
                 hits = [0]
         if self.on_reference_record is not None and (
@@ -1611,7 +1635,7 @@ class VcfParser(GenotypeParser):
             if start < len(at) and at[start] < pos + size:
                 return True
             record_id = _canonical_rsid(cols[2]) if size == 1 and cols[2] != "." else ""
-            if record_id.startswith("rs") and _sorted_has(self._reference_rsids, record_id):
+            if is_rsid(record_id) and _sorted_has(self._reference_rsids, record_id):
                 return True
         if self.on_reference_record is None:
             return False
@@ -1646,7 +1670,11 @@ class VcfParser(GenotypeParser):
                 )
 
     def _panel_observation(
-        self, cols: list[str], variant: Variant | None, state: LocusState | None
+        self,
+        cols: list[str],
+        variant: Variant | None,
+        state: LocusState | None,
+        sample_idx: int = 0,
     ) -> PanelObservation | None:
         """Describe this explicit record using the parser's existing quality decision."""
         try:
@@ -1671,12 +1699,13 @@ class VcfParser(GenotypeParser):
             ref = cols[3].upper()
             if not ref or ref == ".":
                 return PanelObservation(NO_CALL, None, "unusable_record")
-            return PanelObservation(REFERENCE, f"{ref}/{ref}", None)
+            gt_label = ref if _gt_is_haploid_ref(cols, sample_idx) else f"{ref}/{ref}"
+            return PanelObservation(REFERENCE, gt_label, None)
         genotype = None
         if variant is not None:
-            from allelix.models import half_call_genotype
+            from allelix.models import display_genotype
 
-            genotype = half_call_genotype(variant) or variant.genotype
+            genotype = display_genotype(variant)
         return PanelObservation(state[0], genotype, state[1] or None)
 
     def get_metadata(self, file_path: Path) -> GenotypeMetadata:
@@ -2135,7 +2164,7 @@ def _carries_an_alt(cols: list[str], sample_idx: int) -> bool:
 def _rs_id(raw: str) -> str:
     """The record's canonical rsID, or ``""`` for a missing, positional or other ID."""
     rsid = _canonical_rsid(raw)
-    return rsid if rsid.startswith("rs") else ""
+    return rsid if is_rsid(rsid) else ""
 
 
 def _listed_rsids(raw: str, alt_field: str) -> tuple[str, ...]:
@@ -2151,7 +2180,7 @@ def _listed_rsids(raw: str, alt_field: str) -> tuple[str, ...]:
     if ";" not in raw:
         return ()
     names = (_canonical_rsid(part) for part in raw.split(";"))
-    listed = tuple(dict.fromkeys(n for n in names if n.startswith("rs")))
+    listed = tuple(dict.fromkeys(n for n in names if is_rsid(n)))
     real = [a for a in alt_field.split(",") if a and not _is_symbolic(a) and a != "*"]
     if not listed or (len(listed) == 1 and len(real) <= 1):
         return ()
@@ -2698,9 +2727,11 @@ def _parse_record(
                 if rsid == "." or not rsid:
                     canon_rsid = ""
                     listed: tuple[str, ...] = ()
+                    vendor_tokens: tuple[str, ...] = ()
                 else:
                     canon_rsid = _canonical_rsid(rsid)
                     listed = _listed_rsids(rsid, alt)
+                    vendor_tokens = _exact_vendor_tokens(rsid)
                 variant = Variant(
                     rsid=canon_rsid,
                     chromosome=norm_chrom,
@@ -2718,6 +2749,7 @@ def _parse_record(
                 )
                 variant.star_half = False
                 variant.listed_rsids = listed
+                variant.source_id_tokens = vendor_tokens
                 return variant, fstate
             if gt_field in _FAST_HOM_REF_GTS:
                 stats.genotype_records += 1
@@ -2922,6 +2954,7 @@ def _parse_record(
     )
     variant.star_half = star_half
     variant.listed_rsids = () if rsid == "." or not rsid else _listed_rsids(rsid, alt)
+    variant.source_id_tokens = () if rsid == "." or not rsid else _exact_vendor_tokens(rsid)
     return variant, state
 
 
@@ -3349,15 +3382,63 @@ class _LocusWatcher:
         return list(covering.values())
 
 
+def _extract_id_tokens(raw: str) -> tuple[str, ...]:
+    """Normalized ID tokens from a VCF ID column for ``extract`` matching.
+
+    Genuine ASCII ``rs<digits>`` tokens are canonicalized to lowercase; other
+    non-empty, non-``.`` tokens (vendor/external IDs such as ``VG01S1234`` or
+    ``RSPO1``) preserve exact case. Deduplicated in file order.
+    """
+    if not raw or raw == ".":
+        return ()
+    if ";" not in raw:
+        part = raw.strip()
+        if not part or part == ".":
+            return ()
+        return (normalize_rsid(part),)
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw_part in raw.split(";"):
+        part = raw_part.strip()
+        if not part or part == ".":
+            continue
+        token = normalize_rsid(part)
+        if token not in seen:
+            seen.add(token)
+            out.append(token)
+    return tuple(out)
+
+
+def _exact_vendor_tokens(raw: str) -> tuple[str, ...]:
+    """Exact non-rsID tokens written in a VCF ID column, for ``extract`` matching only."""
+    if not raw or raw == ".":
+        return ()
+    if ";" not in raw:
+        part = raw.strip()
+        if not part or part == "." or is_rsid(part, case_sensitive=False):
+            return ()
+        return (part,)
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw_part in raw.split(";"):
+        part = raw_part.strip()
+        if not part or part == "." or is_rsid(part, case_sensitive=False):
+            continue
+        if part not in seen:
+            seen.add(part)
+            out.append(part)
+    return tuple(out)
+
+
 def _canonical_rsid(raw: str) -> str:
-    """Pick a usable rsID from the ID column; first ``rs``-prefixed if present.
+    r"""Pick a usable rsID from the ID column; first genuine ``rs<digits>`` if present.
 
     VCF ID column may be ``.`` (no ID), a single ID, or a list separated
-    by ``;`` (multiple cross-references). Returns the first ID starting
-    with ``rs`` (case-insensitive), normalized to lowercase ``rs`` prefix
-    so downstream SQL lookups (which all assume the lowercase convention)
-    match correctly. Non-rs IDs (e.g., COSMIC ``COSV12345``) pass through
-    with original case preserved — their own case conventions apply.
+    by ``;`` (multiple cross-references). Returns the first genuine ASCII
+    ``^rs[0-9]+$`` token (case-insensitive), normalized to lowercase ``rs``
+    prefix so downstream SQL lookups match correctly. Non-rs IDs (e.g.,
+    COSMIC ``COSV12345``, gene-like tokens ``RSPO1``, vendor IDs) pass
+    through with original case preserved — their own case conventions apply.
 
     Positional synthetic IDs (1000 Genomes pipelines emit
     ``"22:10519265:CA:C"``) are not real identifiers — return ``""``
@@ -3370,9 +3451,11 @@ def _canonical_rsid(raw: str) -> str:
     """
     if raw == "." or not raw:
         return ""
-    parts = raw.split(";")
+    parts = [part.strip() for part in raw.split(";") if part.strip() and part.strip() != "."]
+    if not parts:
+        return ""
     for part in parts:
-        if part.lower().startswith("rs"):
+        if is_rsid(part, case_sensitive=False):
             return part.lower()
     first = parts[0]
     # Colons are reserved as field separators in VCF/BCF spec, so they

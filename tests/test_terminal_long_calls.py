@@ -76,7 +76,7 @@ def test_extract_long_reference_keeps_every_answer(monkeypatch, width, length, p
         assert expected in cells[index], output
     assert "Position" in cells[2] and "Het?" in cells[4] and "No-call?" in cells[5], output
     assert "rs900260103" in cells[0] and "yes" in cells[5], output
-    _answer(long_call.genotype, cells[3])
+    _answer(long_call.allele1 if long_call.haploid else long_call.genotype, cells[3])
     assert "…" not in "".join(cells[i] for i in (0, 1, 2, 4, 5)), output
 
 
@@ -109,7 +109,7 @@ def test_extract_cli_preserves_long_reference_answer(tmp_path, monkeypatch, widt
     assert f"{position:,}" in cells[2], stream.getvalue()
     assert "Het?no" in cells[4], stream.getvalue()
     assert "No-call?no" in cells[5], stream.getvalue()
-    _answer(f"{ref}/{ref}", cells[3])
+    _answer(ref if gt == "0" else f"{ref}/{ref}", cells[3])
 
 
 def _annotation(genotype: str, rsid: str = "rs900260101") -> Annotation:
@@ -210,7 +210,7 @@ def test_summary_tables_do_not_depend_on_allele_length(
     compact = "".join(stream.getvalue().split())
     if command == "stats":
         assert "TotalSNPs│1" in compact, stream.getvalue()
-        assert "Homozygous│1(100.00%)" in compact, stream.getvalue()
+        assert "Homozygous(incl.haploid)│1(100.00%)" in compact, stream.getvalue()
     else:
         assert "Concordant│1│100.00%" in compact, stream.getvalue()
         assert "Discordant│0│0.00%" in compact, stream.getvalue()

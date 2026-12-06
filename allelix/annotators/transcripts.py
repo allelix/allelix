@@ -59,11 +59,27 @@ class TranscriptAnnotator(Annotator):
         if build is not None and build not in pins.BUILDS:
             raise ValueError(f"unknown build {build!r}")
         self._builds = (build,) if build is not None else pins.BUILDS
+        self._force_refresh = False
 
     def _paths(self, build: str) -> tuple[Path, Path]:
         return (
             self.data_dir / pins.transcript_filename(build),
             self.data_dir / pins.window_filename(build),
+        )
+
+    def setup_destinations(self) -> tuple[Path, ...]:
+        """Every transcript and window cache file managed for the bound builds."""
+        return tuple(path for build in self._builds for path in self._paths(build))
+
+    def setup_write_destinations(self, *, force: bool = False) -> tuple[Path, ...]:
+        """The transcript and window pairs scheduled for replacement on this run."""
+        if force:
+            return self.setup_destinations()
+        return tuple(
+            path
+            for build in self._builds
+            if not self._build_status(build).ready
+            for path in self._paths(build)
         )
 
     def published(self) -> bool:
@@ -80,15 +96,19 @@ class TranscriptAnnotator(Annotator):
         )
 
     def setup(self) -> None:
-        """Download each build's pinned pair, verify both SHA-256s, then install both.
+        """Download each unready build's pinned pair, verify both SHA-256s, then install both.
 
         Every pin is checked before anything is fetched. A download whose
         digest differs is deleted and raises ``OSError`` before either
-        installed file of its build changes.
+        installed file of its build changes. Builds whose installed pair is
+        already ready for the pinned digests are left untouched unless
+        ``_force_refresh`` is set (``db update --force``).
         """
         if not self.published():
             raise RuntimeError(_NOT_PINNED)
         for build in self._builds:
+            if not self._force_refresh and self._build_status(build).ready:
+                continue
             self._setup_build(build)
 
     def _setup_build(self, build: str) -> None:
@@ -143,29 +163,40 @@ class TranscriptAnnotator(Annotator):
 
     def is_ready(self) -> bool:
         """True when any bound build's pinned pair is installed."""
-        return any(self.cache_status(build).ready for build in self._builds)
+        return any(self._build_status(build).ready for build in self._builds)
 
-    def cache_status(self, build: str | None = None) -> CacheStatus:
-        """The state of ``build``'s pair (the bound build, or GRCh38, by default).
+    def is_update_ready(self) -> bool:
+        """True only when every bound build's pinned pair is installed and current."""
+        return self.cache_status().ready
 
-        Ready only when both files are present with the schema tag, each
-        stamped with the digest the code pins, and the windows file names
-        the pinned transcript cache as the one it was cut for.
-        """
-        build = build or self._builds[0]
+    def _build_status(self, build: str) -> CacheStatus:
         tx_path, win_path = self._paths(build)
         tx_pin, win_pin = pins.TRANSCRIPT_CACHE_SHA256[build], pins.WINDOW_CACHE_SHA256[build]
-        for path, record, tables, pin in (
+        specs = (
             (tx_path, pins.TRANSCRIPT_RECORD_NAME, ("transcripts", "exons"), tx_pin),
             (win_path, pins.WINDOW_RECORD_NAME, ("windows",), win_pin),
-        ):
-            status = cache_state(
+        )
+        statuses = [
+            (
                 path,
                 record,
-                tag=pins.SCHEMA_TAG,
-                tables=tables,
-                expected_source_sha256=pin,
+                pin,
+                cache_state(
+                    path,
+                    record,
+                    tag=pins.SCHEMA_TAG,
+                    tables=tables,
+                    expected_source_sha256=pin,
+                ),
             )
+            for path, record, tables, pin in specs
+        ]
+        # Check both files for WAL before reporting MISSING/OUTDATED on the other,
+        # so an unconvertible WAL window file is never masked by a missing transcript file.
+        for _path, _record, _pin, status in statuses:
+            if status.state in (CacheState.WAL, CacheState.READONLY_WAL):
+                return status
+        for path, record, pin, status in statuses:
             if not status.ready:
                 return status
             if not pin:
@@ -175,6 +206,26 @@ class TranscriptAnnotator(Annotator):
         if _cut_for(win_path, build) != tx_pin:
             return CacheStatus(CacheState.OUTDATED, win_path, "cut for another transcript cache")
         return CacheStatus(CacheState.READY, tx_path)
+
+    def cache_status(self, build: str | None = None) -> CacheStatus:
+        """The state of ``build``'s pair, or across all bound builds when ``build`` is None.
+
+        Ready only when both files of every checked build are present with the
+        schema tag, each stamped with the digest the code pins, and the windows
+        file names the pinned transcript cache as the one it was cut for.
+        """
+        if build is not None:
+            return self._build_status(build)
+        first_unready: CacheStatus | None = None
+        for b in self._builds:
+            status = self._build_status(b)
+            if status.state in (CacheState.WAL, CacheState.READONLY_WAL):
+                return status
+            if not status.ready and first_unready is None:
+                first_unready = status
+        if first_unready is not None:
+            return first_unready
+        return CacheStatus(CacheState.READY, self._paths(self._builds[0])[0])
 
     def open(self, build: str) -> TranscriptCache | None:
         """``build``'s transcripts, or None when its pinned pair is not ready."""

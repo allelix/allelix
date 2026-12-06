@@ -71,10 +71,11 @@ def test_readable_reference_block_bounds_keep_their_value(tmp_path, pos, end, pr
 
 @pytest.mark.parametrize(
     "digits,matched",
-    [(BAD[0], False), (BAD[1], False), ("5", True), ("\u0665", True), ("0" * 30 + "5", True)],
+    [(BAD[0], False), (BAD[1], False), ("5", True), ("\u0665", False), ("0" * 30 + "5", True)],
     ids=[*BAD_IDS, "ascii", "arabic-indic", "long-readable"],
 )
 def test_reference_reader_refuses_only_unreadable_rsid_number(tmp_path, digits, matched):
+    """Only genuine ASCII ``rs[0-9]+`` IDs with readable integers match watched rsID targets."""
     source = write_vcf(tmp_path / "in.vcf", [row(rid="rs" + digits, gt="0/0"), row(pos="200")])
     parser = VcfParser()
     parser.watch_reference_targets({"1": [999]}, [5])
@@ -87,10 +88,11 @@ def test_reference_reader_refuses_only_unreadable_rsid_number(tmp_path, digits, 
 
 @pytest.mark.parametrize(
     "digits,number",
-    [(BAD[0], None), (BAD[1], None), ("5", 5), ("\u0665", 5), ("0" * 30 + "5", 5)],
+    [(BAD[0], None), (BAD[1], None), ("5", 5), ("\u0665", None), ("0" * 30 + "5", 5)],
     ids=[*BAD_IDS, "ascii", "arabic-indic", "long-readable"],
 )
 def test_reference_pipeline_has_no_number_for_an_unreadable_name(digits, number):
+    """Non-ASCII and unreadable rsID suffixes yield no rsID number in the reference pipeline."""
     call = ReferenceTargetCall(("1", 100), "G", False, "rs" + digits, 1, own_site=True)
     variants = _reference_target_variants(
         [call],

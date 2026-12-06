@@ -203,11 +203,12 @@ def _chip_partners(
 
 
 def _is_ambiguous_across(o1: _Observation, o2: _Observation) -> bool:
-    """True if the disagreement could be a strand flip on a palindromic SNP.
+    """True if a complementary disagreement sits on a palindromic A/T or C/G SNP.
 
-    Checks whether all alleles observed across both files form an A/T or
-    C/G pair — in which case a strand flip is indistinguishable from a
-    genuine genotype difference.
+    Only called after verifying that complementing ``o1`` yields ``o2`` (e.g.
+    ``A/A`` vs ``T/T`` or ``C/C`` vs ``G/G``); a homozygote vs heterozygote
+    disagreement such as ``A/A`` vs ``A/T`` cannot be explained by a strand
+    flip and is always discordant.
     """
     all_alleles = {o1.allele1, o1.allele2, o2.allele1, o2.allele2}
     if len(all_alleles) != 2:
@@ -296,12 +297,13 @@ def compare_variants(
         if g1 == g2:
             concordant += 1
             chrom_counts[chrom]["concordant"] += 1
-        elif _is_ambiguous_across(o1, o2):
-            strand_ambiguous += 1
-            chrom_counts[chrom]["strand_ambiguous"] += 1
         elif _flipped_set(o1) == g2:
-            strand_flip_match += 1
-            chrom_counts[chrom]["strand_flip_match"] += 1
+            if _is_ambiguous_across(o1, o2):
+                strand_ambiguous += 1
+                chrom_counts[chrom]["strand_ambiguous"] += 1
+            else:
+                strand_flip_match += 1
+                chrom_counts[chrom]["strand_flip_match"] += 1
         else:
             discordant += 1
             chrom_counts[chrom]["discordant"] += 1

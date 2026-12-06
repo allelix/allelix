@@ -427,10 +427,16 @@ class TestHtmlFiveColumns:
 
 
 class TestHtmlNoHorizontalScroll:
-    def test_no_overflow_x(self, tmp_path: Path):
+    def test_no_page_level_overflow_x(self, tmp_path: Path) -> None:
         out = tmp_path / "report.html"
         render_html(_result([_ann()]), output_path=out)
-        assert "overflow-x" not in out.read_text()
+        css_match = re.search(r"<style>(.*?)</style>", out.read_text(encoding="utf-8"), re.DOTALL)
+        assert css_match is not None
+        css = css_match.group(1)
+        # Only the panel-coverage scroll wrapper uses overflow-x: auto; the page and
+        # interactive variant table never horizontally scroll.
+        without_panel_wrap = re.sub(r"\.panel-coverage-wrap\s*\{[^}]*\}", "", css)
+        assert "overflow-x" not in without_panel_wrap
 
 
 class TestHtmlVariantGrouping:
@@ -1242,3 +1248,394 @@ class TestAllExternalLinksHardened:
         assert (
             self._assert_all_external_anchors_hardened(pharma_out.read_text(encoding="utf-8")) >= 2
         )
+
+
+class TestAlleleFrequencyPrecision:
+    """HTML serialization and detail-panel JS preserve small positive allele frequencies."""
+
+    @pytest.mark.parametrize(
+        ("af", "expected_val"),
+        [
+            (0.253, 0.253),
+            (0.05, 0.05),
+            (0.00012, 0.00012),
+            (1e-6, 1e-6),
+            (5.1e-7, 5.1e-7),
+            (5.0e-7, 5.0e-7),
+            (4.9e-7, 4.9e-7),
+            (3e-7, 3e-7),
+            (1e-7, 1e-7),
+            (1.2345678e-9, 1.23457e-9),
+            (0.0, 0.0),
+        ],
+    )
+    def test_embedded_json_preserves_small_positive_and_zero_af(
+        self, tmp_path: Path, af: float, expected_val: float
+    ) -> None:
+        ann = _ann(rsid="rs900770001", allele_frequency=af)
+        out = tmp_path / "af.html"
+        render_html(_result([ann]), output_path=out)
+        body = out.read_text(encoding="utf-8")
+        match = re.search(
+            r'<script id="variant-data" type="application/json">(.*?)</script>', body, re.DOTALL
+        )
+        assert match is not None
+        entries = json.loads(match.group(1))
+        assert len(entries) == 1
+        got = entries[0]["allele_frequency"]
+        assert got == pytest.approx(expected_val, rel=1e-6)
+        if af > 0:
+            assert got > 0.0
+        else:
+            assert got == 0.0
+
+    def test_missing_af_omitted_and_printable_cell_preserves_ultra_rare_af(
+        self, tmp_path: Path
+    ) -> None:
+        from allelix.reports.html import _gnomad_freq_cell
+
+        none_ann = _ann(rsid="rs900770002", allele_frequency=None)
+        out = tmp_path / "none_af.html"
+        render_html(_result([none_ann]), output_path=out)
+        body = out.read_text(encoding="utf-8")
+        match = re.search(
+            r'<script id="variant-data" type="application/json">(.*?)</script>', body, re.DOTALL
+        )
+        assert match is not None
+        entries = json.loads(match.group(1))
+        assert "allele_frequency" not in entries[0]
+
+        assert _gnomad_freq_cell(_ann(allele_frequency=None)) == "—"
+        assert _gnomad_freq_cell(_ann(allele_frequency=0.0)) == "AF 0"
+        assert _gnomad_freq_cell(_ann(allele_frequency=0.00012)) == "AF 0.00012"
+        assert _gnomad_freq_cell(_ann(allele_frequency=1e-7)) == "AF 1e-07"
+
+    def test_emitted_js_formats_common_rare_ultrarare_and_zero_af(self, tmp_path: Path) -> None:
+        import shutil
+        import subprocess
+
+        cases = [
+            ("rs100001", 0.253, "25.3%"),
+            ("rs100002", 0.05, "5.0%"),
+            ("rs100003", 0.00012, "0.012%"),
+            ("rs100004", 5.1e-7, "5.1e-5%"),
+            ("rs100005", 4.9e-7, "4.9e-5%"),
+            ("rs100006", 1e-7, "1.0e-5%"),
+            ("rs100007", 0.0, "0%"),
+        ]
+        out = tmp_path / "js_af.html"
+        render_html(
+            _result([_ann(rsid=rsid, allele_frequency=af) for rsid, af, _exp in cases]),
+            output_path=out,
+        )
+        body = out.read_text(encoding="utf-8")
+
+        data_match = re.search(
+            r'<script id="variant-data" type="application/json">(.*?)</script>',
+            body,
+            re.DOTALL,
+        )
+        assert data_match is not None
+        entries = json.loads(data_match.group(1))
+        embedded_by_rsid = {entry["rsid"]: entry["allele_frequency"] for entry in entries}
+        embedded_afs = [embedded_by_rsid[rsid] for rsid, _af, _exp in cases]
+        assert embedded_afs == [0.253, 0.05, 0.00012, 5.1e-7, 4.9e-7, 1e-7, 0.0]
+
+        fn_match = re.search(
+            r"(function formatAlleleFrequency\(af\)\s*\{.*?\n  \})",
+            body,
+            re.DOTALL,
+        )
+        assert fn_match is not None, "emitted JS must define formatAlleleFrequency"
+        fn_source = fn_match.group(1)
+        fn_lines = [line.strip() for line in fn_source.splitlines() if line.strip()]
+        assert fn_lines == [
+            "function formatAlleleFrequency(af) {",
+            'if (af <= 0) return "0%";',
+            "var pct = af * 100;",
+            'if (pct >= 1) return pct.toFixed(1) + "%";',
+            'if (pct >= 0.0001) return Number(pct.toPrecision(3)).toString() + "%";',
+            'return pct.toExponential(1) + "%";',
+            "}",
+        ]
+        assert "formatAlleleFrequency(m.allele_frequency)" in body
+        assert "(m.allele_frequency * 100).toFixed(1)" not in body
+
+        node = shutil.which("node")
+        if node is not None:
+            script = (
+                f"{fn_source}\n"
+                f"const inputs = {json.dumps(embedded_afs)};\n"
+                "console.log(JSON.stringify(inputs.map(formatAlleleFrequency)));\n"
+            )
+            proc = subprocess.run(
+                [node, "-e", script],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            assert json.loads(proc.stdout) == [exp for _rsid, _af, exp in cases]
+
+
+class TestTableScopingAndPrintReadability:
+    """Variant-table CSS is scoped to #variant-table; legend/panel/print tables and print CSS."""
+
+    def test_variant_table_css_scoped_strictly_to_variant_table(self, tmp_path: Path) -> None:
+        out = tmp_path / "scoped.html"
+        render_html(_result([_ann()]), output_path=out)
+        body = out.read_text(encoding="utf-8")
+        style_match = re.search(r"<style>(.*?)</style>", body, re.DOTALL)
+        assert style_match is not None
+        css = style_match.group(1)
+
+        # No bare unscoped table/thead/tbody/nth-child rules leak to other tables.
+        assert re.search(r"(?m)^\s*table\s*\{", css) is None
+        assert re.search(r"(?m)^\s*thead\s+th\s*\{", css) is None
+        assert re.search(r"(?m)^\s*tbody\s+td\s*\{", css) is None
+        assert re.search(r"(?m)^\s*tbody\s+tr\b", css) is None
+        assert re.search(r"(?m)^\s*th:nth-child\(", css) is None
+        assert re.search(r"(?m)^\s*th\.sortable\b", css) is None
+
+        # Mobile @media (max-width: 1023px) column widths are scoped to #variant-table too.
+        mobile_match = re.search(r"@media \(max-width: 1023px\)\s*\{(.*?)\n\}", css, re.DOTALL)
+        assert mobile_match is not None
+        mobile_css = mobile_match.group(1)
+        assert "#variant-table th:nth-child(2)" in mobile_css
+        assert "#variant-table td:nth-child(2)" in mobile_css
+        assert re.search(r"(?m)^\s*th:nth-child\(", mobile_css) is None
+
+        # Interactive table keeps its fixed-layout and pointer/selection rules.
+        assert "#variant-table {" in css
+        assert "#variant-table th:nth-child(1) { width: 50px; }" in css
+        assert "#variant-table tbody tr { cursor: pointer;" in css
+
+    def test_all_five_legend_tables_use_legend_table_class(self, tmp_path: Path) -> None:
+        out = tmp_path / "legend.html"
+        render_html(_result([_ann()]), output_path=out)
+        body = out.read_text(encoding="utf-8")
+        assert body.count('<table class="legend-table">') == 5
+        assert 'table style="width:auto;' not in body
+        assert "table.legend-table {" in body
+
+    def test_panel_coverage_scroll_wrapper_and_both_print_summary_tables(
+        self, tmp_path: Path
+    ) -> None:
+        cv = _ann(
+            source="clinvar",
+            rsid="rs80357906",
+            significance="clinvar_pathogenic",
+            category="clinical",
+            magnitude=8.0,
+            gene="BRCA1",
+            review_status="reviewed by expert panel",
+            aggregate_review_status="reviewed by expert panel",
+            references=["clinvar:allele/17661"],
+            locus=("17", 43057051),
+        )
+        pgx = _ann(
+            source="pharmgkb",
+            rsid="rs2108622",
+            significance="pharmgkb_loe_1a",
+            category="pharma",
+            magnitude=7.0,
+            gene="CYP4F2",
+            description="Patients with the TT genotype may require a higher warfarin dose.",
+            locus=("19", 15879621),
+        )
+        res = _result([cv, pgx])
+        res.panel_rsids = frozenset({"rs80357906", "rs2108622"})
+        res.genotyped_panel_rsids = frozenset({"rs80357906", "rs2108622"})
+        res.panel_annotated_rsids = frozenset({"rs80357906", "rs2108622"})
+        res.panel_genotypes = {"rs80357906": "A/G", "rs2108622": "C/T"}
+        res.no_call_panel_rsids = frozenset()
+
+        out = tmp_path / "tables.html"
+        render_html(res, output_path=out)
+        body = out.read_text(encoding="utf-8")
+
+        # Panel coverage table is wrapped in a scrollable container.
+        assert "<div class='panel-coverage-wrap'><table class='panel-coverage'>" in body
+        assert ".panel-coverage-wrap {" in body
+        assert "overflow-x: auto;" in body
+        assert "table.panel-coverage {" in body
+
+        # Both printable summary tables render with proportional layout and data-label attrs.
+        assert body.count('<table class="print-summary-table">') == 2
+        assert '<td data-label="Gene">CYP4F2</td>' in body
+        assert '<td data-label="MANE Transcript &amp; HGVS">' in body
+        assert '<td data-label="ClinVar ID (VariationID) &amp; Stars">' in body
+        assert '<td data-label="Summary">' in body
+        assert ".print-summary-table {" in body
+        assert "table-layout: auto;" in body
+        assert ".print-summary-table td:first-child," in body
+
+        # Column headers wrap (no nowrap on thead th) and narrow screens stack labeled rows.
+        thead_rule = re.search(r"\.print-summary-table thead th\s*\{([^}]*)\}", body, re.DOTALL)
+        assert thead_rule is not None
+        assert "nowrap" not in thead_rule.group(1)
+        stacked_match = re.search(
+            r"@media screen and \(max-width: 640px\)\s*\{(.*?)\n\}\n@media print", body, re.DOTALL
+        )
+        assert stacked_match is not None
+        stacked_css = stacked_match.group(1)
+        assert ".print-summary-table thead { display: none; }" in stacked_css
+        assert "content: attr(data-label);" in stacked_css
+        assert "overflow-wrap: anywhere;" in stacked_css
+
+    def test_consolidated_media_print_hides_disclaimer_and_resets_notice_warn_vars(
+        self, tmp_path: Path
+    ) -> None:
+        out = tmp_path / "print.html"
+        render_html(_result([_ann()]), output_path=out)
+        body = out.read_text(encoding="utf-8")
+        style_match = re.search(r"<style>(.*?)</style>", body, re.DOTALL)
+        assert style_match is not None
+        css = style_match.group(1)
+
+        # Single consolidated @media print block (duplicate block removed).
+        assert css.count("@media print") == 1
+        print_block = css[css.index("@media print") :]
+
+        # Hides redundant yellow disclaimer banner and panel-coverage grid.
+        assert ".notice.disclaimer" in print_block
+        assert ".panel-coverage-wrap" in print_block
+        assert ".panel-coverage" in print_block
+
+        # Keeps filter scope (.panel-info) and hazard warnings (.notice-warn) visible.
+        assert ".panel-info" not in print_block
+        assert ".notice-warn" not in print_block
+
+        # Resets dark-mode --notice-warn-* custom properties to print-readable light values.
+        assert "--notice-warn-bg:" in print_block
+        assert "--notice-warn-border:" in print_block
+        assert "#331a00" not in print_block
+
+    @pytest.mark.parametrize(
+        ("genes", "rsids", "filter_name", "filter_label", "expected_snippets"),
+        [
+            (
+                ["brca2", "BRCA1"],
+                None,
+                None,
+                None,
+                ["Gene filter: 2 genes (BRCA1, BRCA2)"],
+            ),
+            (
+                ["MTHFR"],
+                ["rs1801133", "rs4680"],
+                "my_<custom>&panel.txt",
+                None,
+                [
+                    "Custom filter (my_&lt;custom&gt;&amp;panel.txt): 1 gene (MTHFR), "
+                    "2 rsIDs (rs1801133, rs4680)"
+                ],
+            ),
+            (
+                [],
+                [],
+                "blank.txt",
+                None,
+                ["Custom filter (blank.txt): empty filter (0 genes, 0 rsIDs"],
+            ),
+            (
+                ["MTHFR", "COMT"],
+                None,
+                None,
+                "Methylation pathway",
+                ["Methylation pathway: 2 genes (COMT, MTHFR)"],
+            ),
+        ],
+    )
+    def test_custom_filter_scope_visible_in_banner_and_printable_summary_even_with_zero_findings(
+        self,
+        tmp_path: Path,
+        genes: list[str] | None,
+        rsids: list[str] | None,
+        filter_name: str | None,
+        filter_label: str | None,
+        expected_snippets: list[str],
+    ) -> None:
+        out = tmp_path / "custom_filter.html"
+        render_html(
+            _result([]),
+            output_path=out,
+            genes=genes,
+            rsids=rsids,
+            filter_path=tmp_path / filter_name if filter_name else None,
+            filter_label=filter_label,
+        )
+        body = out.read_text(encoding="utf-8")
+        banner_start = body.index('<div class="notice panel-info">')
+        banner_end = body.index("</div>", banner_start)
+        banner_html = body[banner_start:banner_end]
+
+        summary_start = body.index('id="print-summary"')
+        summary_end = body.index("</details>", summary_start)
+        summary_html = body[summary_start:summary_end]
+
+        for snippet in expected_snippets:
+            assert snippet in banner_html
+            assert snippet in summary_html
+
+    def test_long_unbroken_filter_filename_wraps_in_scope_banner_and_print_meta(
+        self, tmp_path: Path
+    ) -> None:
+        long_name = "a" * 116 + ".txt"
+        assert len(long_name) == 120
+        out = tmp_path / "long_filter.html"
+        render_html(
+            _result([]),
+            output_path=out,
+            genes=["BRCA1"],
+            filter_path=tmp_path / long_name,
+        )
+        body = out.read_text(encoding="utf-8")
+        style_match = re.search(r"<style>(.*?)</style>", body, re.DOTALL)
+        assert style_match is not None
+        css = style_match.group(1)
+
+        panel_info_rule = re.search(r"\.panel-info\s*\{([^}]*)\}", css, re.DOTALL)
+        print_meta_rule = re.search(r"\.print-summary-meta\s*\{([^}]*)\}", css, re.DOTALL)
+        print_body_rule = re.search(r"\.print-summary-body\s*\{([^}]*)\}", css, re.DOTALL)
+        assert panel_info_rule is not None
+        assert print_meta_rule is not None
+        assert print_body_rule is not None
+        assert "overflow-wrap: anywhere;" in panel_info_rule.group(1)
+        assert "overflow-wrap: anywhere;" in print_meta_rule.group(1)
+        assert "overflow-wrap: anywhere;" in print_body_rule.group(1)
+        assert long_name in body
+
+    def test_methylation_command_html_uses_methylation_pathway_scope_not_custom_filter(
+        self, tmp_path: Path, mock_mhg_path: Path, all_annotators_data_dir: Path
+    ) -> None:
+        from click.testing import CliRunner
+
+        from allelix.cli import main
+
+        out = tmp_path / "methylation.html"
+        res = CliRunner().invoke(
+            main,
+            [
+                "methylation",
+                str(mock_mhg_path),
+                "--data-dir",
+                str(all_annotators_data_dir),
+                "--no-update",
+                "--output",
+                str(out),
+            ],
+        )
+        assert res.exit_code == 0, res.output
+        body = out.read_text(encoding="utf-8")
+        banner_start = body.index('<div class="notice panel-info">')
+        banner_end = body.index("</div>", banner_start)
+        banner_html = body[banner_start:banner_end]
+
+        summary_start = body.index('id="print-summary"')
+        summary_end = body.index("</details>", summary_start)
+        summary_html = body[summary_start:summary_end]
+
+        assert "Methylation pathway: 34 genes" in banner_html
+        assert "Methylation pathway: 34 genes" in summary_html
+        assert "Custom filter" not in banner_html
+        assert "Custom filter" not in summary_html

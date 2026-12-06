@@ -15,7 +15,6 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
-import re
 import sys
 import time
 from typing import TYPE_CHECKING, NamedTuple, cast
@@ -696,6 +695,7 @@ def _run_setup(annotator: Annotator, *, force: bool = False) -> bool:
     signal is the checksum that verifies its download, so it never can.
     """
     from allelix.annotators.gwas import GWASCatalogAnnotator
+    from allelix.annotators.transcripts import TranscriptAnnotator
     from allelix.cli._progress import get_active_progress
 
     emitter = get_active_progress()
@@ -706,6 +706,12 @@ def _run_setup(annotator: Annotator, *, force: bool = False) -> bool:
         if force and isinstance(annotator, (GWASCatalogAnnotator, PharmGKBAnnotator)):
             without_signal = True
             annotator.setup(force=True)
+        elif isinstance(annotator, TranscriptAnnotator):
+            annotator._force_refresh = force
+            try:
+                annotator.setup()
+            finally:
+                annotator._force_refresh = False
         else:
             annotator.setup()
     except Exception as exc:
@@ -736,23 +742,49 @@ def _run_setup(annotator: Annotator, *, force: bool = False) -> bool:
 
 
 def _prepare_caches(
-    annotators: list[Annotator], data_dir: Path, *, switched_off: Collection[Annotator] = ()
+    annotators: list[Annotator],
+    data_dir: Path,
+    *,
+    switched_off: Collection[Annotator] = (),
+    convert_all_owned: bool = False,
 ) -> None:
     """The update step's local work: no network, may write (ADR-0048).
 
-    Converts every WAL cache in the data directory to rollback-journal
-    mode, so a later read-only analysis can read it, then lets each
-    outdated cache bring itself up to date from local data (a legacy
-    stamp, a GWAS re-ingest from the cached TSV, a SNPedia parse). The
-    files of a ``switched_off`` source are left untouched (ADR-0067).
+    Converts eligible Allelix WAL caches in the data directory to
+    rollback-journal mode, so a later read-only analysis can read them, then
+    lets each outdated cache bring itself up to date from local data (a legacy
+    stamp, a GWAS re-ingest from the cached TSV, a SNPedia parse). When
+    ``convert_all_owned`` is True (explicit ``db update``), all owned Allelix
+    caches in ``data_dir`` are eligible (ADR-0067); otherwise only active
+    ``annotators``' owned caches are converted, leaving ``switched_off``
+    sources (including legacy ``clinvar.sqlite``) and unrelated SQLite files
+    untouched.
     """
+    from allelix.cli.db import _owned_cache_names
     from allelix.databases.cache_state import CacheState
     from allelix.databases.loader_utils import convert_to_rollback_journal
 
     untouched = {path.name for source in switched_off for path in source.setup_destinations()}
-    for db_path in sorted(data_dir.glob("*.sqlite")):
-        if db_path.name in untouched:
-            continue
+    if any(source.name == "clinvar" for source in switched_off):
+        untouched.add("clinvar.sqlite")
+    owned = set(_owned_cache_names())
+    if convert_all_owned:
+        eligible = set(owned)
+    elif annotators or switched_off:
+        eligible = {
+            path.name
+            for source in annotators
+            for path in source.setup_destinations()
+            if path.suffix == ".sqlite"
+        }
+        if any(source.name == "clinvar" for source in annotators):
+            eligible.add("clinvar.sqlite")
+        eligible &= owned
+        eligible -= untouched
+    else:
+        eligible = set(owned)
+    for name in sorted(eligible):
+        db_path = data_dir / name
         if convert_to_rollback_journal(db_path):
             console.print(
                 f"  [dim]{literal(db_path.name)}: converted to rollback-journal mode[/dim]"
@@ -832,13 +864,10 @@ def _format_from_path(output: Path, override: str | None) -> str:
     )
 
 
-_RSID_PATTERN = re.compile(r"^rs\d+$", re.IGNORECASE)
-
-
 def _parse_filter_file(path: Path) -> tuple[frozenset[str], frozenset[str]]:
     r"""Parse a filter file into ``(gene_names, rsids)``.
 
-    Lines matching ``^rs\d+$`` (case-insensitive) are rsIDs. Everything
+    Lines matching ASCII ``^rs[0-9]+$`` (case-insensitive) are rsIDs. Everything
     else is a gene entry (comma/semicolon lists are split). A ``#`` starts
     a comment, on its own line or after
     an entry (``rs1801133  # MTHFR``), and the rest of the line is ignored;
@@ -852,6 +881,7 @@ def _parse_filter_file(path: Path) -> tuple[frozenset[str], frozenset[str]]:
     of how the user typed the entries in the filter file.
     """
     from allelix.reports._pipeline import gene_tokens
+    from allelix.utils.allele import is_rsid
 
     genes: set[str] = set()
     rsids: set[str] = set()
@@ -860,7 +890,7 @@ def _parse_filter_file(path: Path) -> tuple[frozenset[str], frozenset[str]]:
         line = raw.split("#", 1)[0].strip()
         if not line:
             continue
-        if _RSID_PATTERN.match(line):
+        if is_rsid(line, case_sensitive=False):
             rsids.add(line.lower())
         else:
             genes.update(gene_tokens(line))
@@ -1086,6 +1116,7 @@ def _run_analysis_command(
     keep_filtered: bool = False,
     min_gq: int | None = None,
     filter_path: Path | None = None,
+    filter_label: str | None = None,
     show_unchecked: bool = False,
     panel_info: dict[str, object] | None = None,
     progress_json: bool = False,
@@ -1122,6 +1153,7 @@ def _run_analysis_command(
             keep_filtered=keep_filtered,
             min_gq=min_gq,
             filter_path=filter_path,
+            filter_label=filter_label,
             show_unchecked=show_unchecked,
             panel_info=panel_info,
         )
@@ -1153,6 +1185,7 @@ def _run_analysis_command_inner(
     keep_filtered: bool = False,
     min_gq: int | None = None,
     filter_path: Path | None = None,
+    filter_label: str | None = None,
     show_unchecked: bool = False,
     panel_info: dict[str, object] | None = None,
 ) -> None:
@@ -1247,6 +1280,7 @@ def _run_analysis_command_inner(
             [a for a in registry if a.name not in switched_off],
             resolved,
             switched_off=[a for a in registry if a.name in switched_off],
+            convert_all_owned=False,
         )
         _maybe_refresh_databases(resolved, switched_off=switched_off)
     _, ready, not_ready, registry = _ready_annotators(
@@ -1705,6 +1739,8 @@ def _run_analysis_command_inner(
                 high_value_unchecked_counts=counted,
                 high_value_unchecked_sites=unchecked or None,
                 panel_info=panel_info,
+                filter_path=filter_path,
+                filter_label=filter_label,
             )
         console.print(f"[green]Wrote {rendered:,} annotation(s) to {literal(str(output))}[/green]")
 

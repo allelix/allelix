@@ -38,6 +38,7 @@ from allelix.parsers._helpers import (
     is_haploid_call,
     is_par_code,
     normalize_chromosome,
+    normalize_rsid,
     numeric_chromosome_code,
     open_genotype_text,
     open_probe_text,
@@ -106,7 +107,7 @@ class DeCODEmeParser(GenotypeParser):
                     code = code.translate(_COMPLEMENT)
                 allele1, allele2 = split_genotype(code)
                 yield Variant(
-                    rsid=rsid,
+                    rsid=normalize_rsid(rsid),
                     chromosome=normalize_chromosome(chrom),
                     par=is_par_code(chrom),
                     chromosome_as_read=numeric_chromosome_code(chrom),

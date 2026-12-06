@@ -33,6 +33,7 @@ from allelix.models import DEFAULT_BUILD, Variant
 from allelix.parsers._helpers import (
     DamagedFileError,
     no_call_allele,
+    normalize_rsid,
     open_genotype_text,
     open_probe_text,
     parse_array_position,
@@ -112,7 +113,7 @@ class MyHappyGenesParser(GenotypeParser):
                     continue
 
                 yield Variant(
-                    rsid=rsid,
+                    rsid=normalize_rsid(rsid),
                     chromosome=chrom,
                     position=position,
                     allele1=no_call_allele(allele1),

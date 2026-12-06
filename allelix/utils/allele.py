@@ -456,3 +456,35 @@ def stated_orientation_fits(alleles: Iterable[str], forward: frozenset[str]) -> 
     """
     wanted = set(alleles)
     return bool(wanted) and wanted <= _BASES and wanted <= forward
+
+
+def is_rsid(value: str, *, case_sensitive: bool = True) -> bool:
+    """True only for genuine ASCII numeric ``rs<digits>`` identifiers.
+
+    Never matches non-ASCII Unicode digits (e.g. Arabic-Indic digits) or
+    non-numeric ``rs``-prefixed tokens (e.g. ``RSPO1``, ``rspo1``).
+    """
+    if len(value) <= 2 or not (value[2:].isascii() and value[2:].isdigit()):
+        return False
+    if case_sensitive:
+        return value[0] == "r" and value[1] == "s"
+    return value[0] in ("r", "R") and value[1] in ("s", "S")
+
+
+def normalize_rsid(raw: str) -> str:
+    """Normalize mixed/upper-case ASCII numeric ``rs<digits>`` to lowercase; preserve other IDs.
+
+    Preserves exact spelling of non-rsID vendor/external probes (``RSPO1``,
+    ``rspo1``, ``i713426``, ``VG01S1234``, ``COSV12345``, or non-ASCII digit
+    tokens) and returns already-lowercase ``rs<digits>`` without allocating.
+    """
+    if (
+        len(raw) > 2
+        and (raw[0] == "R" or raw[1] == "S")
+        and raw[0] in ("r", "R")
+        and raw[1] in ("s", "S")
+        and raw[2:].isascii()
+        and raw[2:].isdigit()
+    ):
+        return raw.lower()
+    return raw

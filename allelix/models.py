@@ -151,6 +151,11 @@ class Variant:
     # it on that ALT, or, on a single-ALT record, when that first entry itself
     # has no identity placement (``listed_fallback``); a no-call keeps it.
     listed_rsids: tuple[str, ...] = field(default=(), compare=False, repr=False)
+    # Exact non-rsID tokens written in a VCF ID column (e.g., vendor IDs like
+    # ``VG01S1234`` or ``RSPO1``), preserved at parse time solely for
+    # ``allelix extract`` matching. Never used for rsID placement, allele
+    # naming, or report serialization.
+    source_id_tokens: tuple[str, ...] = field(default=(), compare=False, repr=False)
     # At a site with more than one ALT, each ALT's one name (``alt_naming``),
     # keyed by the ALT as the call carries it; None elsewhere.
     alt_names: dict[str, str] | None = field(default=None, compare=False, repr=False)
@@ -559,6 +564,21 @@ def half_call_genotype(variant: Variant) -> str | None:
     if not variant.is_half_call:
         return None
     return f"{variant.carried_pair[0]}/{MISSING_ALLELE_DISPLAY}"
+
+
+def display_genotype(variant: Variant) -> str:
+    """Human-readable genotype string preserving half calls and haploid calls.
+
+    Shows VCF half calls as ``T/.``, file-declared haploid calls as their
+    single allele (``G``, not ``G/G``), and diploid or no-call genotypes as
+    ``allele1/allele2``.
+    """
+    half = half_call_genotype(variant)
+    if half is not None:
+        return half
+    if variant.haploid and not variant.is_no_call:
+        return variant.allele1
+    return variant.genotype
 
 
 def diploid_label(variant: Variant) -> str:

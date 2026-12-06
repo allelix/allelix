@@ -61,6 +61,7 @@ def _variant_with_sentinel() -> Variant:
         ref="G",
     )
     v.original_rsid = _SENTINEL
+    v.source_id_tokens = ("VENDOR__SOURCE_ID_TOKEN_CANARY__",)
     return v
 
 
@@ -131,6 +132,8 @@ class TestOriginalRsidDoesNotLeak:
             "JSON report leaks the sentinel originally stashed in "
             "Variant.original_rsid; some serializer is including the field."
         )
+        assert "source_id_tokens" not in as_text
+        assert "VENDOR__SOURCE_ID_TOKEN_CANARY__" not in as_text
 
     def test_field_string_never_renders_in_html(self, tmp_path: Path, file_path: Path) -> None:
         """HTML report must not contain the sentinel anywhere in markup."""
@@ -146,6 +149,8 @@ class TestOriginalRsidDoesNotLeak:
             "HTML report leaks the sentinel originally stashed in "
             "Variant.original_rsid; some renderer interpolated the field."
         )
+        assert "source_id_tokens" not in as_text
+        assert "VENDOR__SOURCE_ID_TOKEN_CANARY__" not in as_text
 
     def test_field_string_never_renders_in_diff(self, tmp_path: Path, file_path: Path) -> None:
         """JSON ``--diff`` output must not surface original_rsid changes.

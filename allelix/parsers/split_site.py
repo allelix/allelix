@@ -108,6 +108,7 @@ class SplitSiteWithheld:
     ref: str = ""
     refs: tuple[str, ...] = ()
     alleles: frozenset[tuple[int, str, str]] = frozenset()
+    source_id_tokens: tuple[str, ...] = ()
 
 
 @dataclass(eq=False)
@@ -359,11 +360,24 @@ def decide(
         counted_records=len(records),
     )
     if passing and contradicts(passing):
+        from allelix.parsers._helpers import is_rsid
+        from allelix.parsers.vcf import _exact_vendor_tokens, _extract_id_tokens
+
         site.shape, site.outcome = "contradict", Outcome.WITHHELD
         site.withheld = SplitSiteWithheld(
             chromosome=chromosome,
             position=position,
-            rsids=tuple(dict.fromkeys(r.written_id for r in records if r.written_id)),
+            rsids=tuple(
+                dict.fromkeys(
+                    tok
+                    for r in records
+                    for tok in (
+                        (r.written_id,)
+                        if r.written_id and not r.raw_id
+                        else (t for t in _extract_id_tokens(r.raw_id) if is_rsid(t))
+                    )
+                )
+            ),
             call=" + ".join(f"{r.ref}>{r.alt} {r.gt}" for r in records),
             ref=ref,
             refs=tuple(dict.fromkeys(r.ref.upper() for r in records)),
@@ -373,6 +387,9 @@ def decide(
                 if r.variant is not None
                 for a in (r.variant.allele1, r.variant.allele2)
                 if a not in (NO_CALL_MARKER, r.ref.upper())
+            ),
+            source_id_tokens=tuple(
+                dict.fromkeys(tok for r in records for tok in _exact_vendor_tokens(r.raw_id))
             ),
         )
         ledger.add(site)
@@ -665,6 +682,14 @@ def _exact_pair(
     else:
         pair_phased = False
         pair_ps = None
+    merged_vendor_tokens = tuple(
+        dict.fromkeys(
+            (
+                *v1.source_id_tokens,
+                *(two.variant.source_id_tokens if two.variant is not None else ()),
+            )
+        )
+    )
     call = replace(
         v1,
         rsid=r1 or r2,
@@ -677,6 +702,7 @@ def _exact_pair(
         input_alt=f"{a1},{a2}",
         record_index=min(one.index, two.index),
         allele_records=((a1, first.index), (a2, second.index)),
+        source_id_tokens=merged_vendor_tokens,
     )
     call.split_site = site
     site.calls.append(call)

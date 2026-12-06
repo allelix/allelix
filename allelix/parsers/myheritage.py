@@ -42,6 +42,7 @@ from allelix.parsers._helpers import (
     DamagedFileError,
     is_haploid_call,
     is_padding_only,
+    normalize_rsid,
     open_genotype_text,
     open_probe_text,
     parse_array_position,
@@ -166,7 +167,7 @@ class MyHeritageParser(GenotypeParser):
                 allele1, allele2 = split_genotype(genotype)
 
                 yield Variant(
-                    rsid=rsid,
+                    rsid=normalize_rsid(rsid),
                     chromosome=chrom,
                     position=position,
                     allele1=allele1,

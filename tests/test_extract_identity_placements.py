@@ -220,7 +220,12 @@ def test_placed_record_keeps_its_call(
     found, output = _extract(monkeypatch, path, data, build=build)
     assert TARGET in found, output
     call = found[TARGET]
-    assert call.genotype in output and "not in file" not in output
+    is_haploid_shape = shape in ("haploid-alt", "haploid-ref", "multi-haploid-alt")
+    assert call.haploid is is_haploid_shape
+    shown = call.allele1 if is_haploid_shape else call.genotype
+    assert shown in output and "not in file" not in output
+    if is_haploid_shape:
+        assert f"{call.allele1}/{call.allele1}" not in output
     assert (call.chromosome, call.position) == (chrom, pos)
     if expected is None:
         assert call.is_no_call and not call.is_half_call

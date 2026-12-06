@@ -2,6 +2,67 @@
 
 All notable changes are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.11.1] - 2026-12-06
+
+### Fixed
+- Scoped interactive variant-table CSS rules (including fixed column widths,
+  pointer cursors, hover states, and mobile column-width overrides) strictly to
+  `#variant-table` in HTML reports, added dedicated styling for `.legend-table`
+  (all five magnitude-guide tables), `.print-summary-table` (wrapping headers,
+  proportional desktop/print columns, and stacked labeled-row layout on narrow
+  mobile screens so only `.panel-coverage` scrolls horizontally), and
+  `.panel-coverage` (wrapped in an `overflow-x: auto` container); rendered
+  custom `--filter-file` and built-in `methylation` pathway filter scopes in
+  both the visible scope banner and the printable summary with
+  `overflow-wrap: anywhere` for long filter filenames; and consolidated
+  `@media print` to hide `.notice.disclaimer` and `.panel-coverage` while
+  resetting `--notice-warn-bg` and `--notice-warn-border` for dark-mode print
+  readability.
+- Preserved small positive gnomAD allele frequencies with continuous
+  significant-figure precision in HTML embedded `#variant-data` JSON (avoiding
+  both rounding `< 5e-7` down to `0.0` and precision jumps across `5e-7`), and
+  updated HTML detail-panel frequency formatting so rare and ultra-rare
+  positive frequencies remain visibly positive (e.g. `0.00012` renders as
+  `0.012%`, `4.9e-7` as `4.9e-5%`, and `5.1e-7` as `5.1e-5%` rather than
+  `0.0%`, while `0` renders as `0%`).
+- Repaired MANE transcript cache maintenance across `db update`, `db clean`, and
+  startup WAL conversion: `db update` now checks per-build transcript readiness
+  (inspecting both transcript and window files for WAL before reporting missing
+  or outdated, and honoring the unconvertible WAL guard under `--force` as well
+  as ordinary runs), preflights writability only on builds scheduled for
+  replacement, and repairs a missing or damaged build without re-downloading an
+  already-ready build (unless `--force` is passed); `db clean` now owns all four
+  `transcripts.*.sqlite` / `transcript_windows.*.sqlite` caches and
+  `.transcripts-*` staging directories without claiming root-level transcript
+  `.sqlite.gz` backups; and WAL journal conversion converts all owned Allelix
+  caches during explicit `db update` (skipping inaccessible peer symlinks
+  safely) while restricting automatic report-startup conversion strictly to
+  active enabled caches (leaving disabled sources, legacy `clinvar.sqlite` when
+  ClinVar is off, and unrelated `.sqlite` files untouched).
+- Preserved file-declared haploid calls (VCF `GT=1` / `GT=0` and 1-letter array
+  calls) as single-allele genotypes (e.g. `G` or `A` rather than `G/G` or
+  `A/A`) in `panel_coverage` (HTML/JSON/pipeline) and `extract` (both
+  sequential and tabix-indexed paths), while keeping diploid calls as `A/A` /
+  `G/G` and clarifying in `stats` that the `Homozygous (incl. haploid)` count
+  includes haploid calls per ADR-0050.
+- Normalized genuine case-insensitive `rs<digits>` identifiers across array and
+  two-column rsID-list parser ingress (including auto-detection), analysis
+  pipeline ingress, and `extract --snps` (request arguments and all `;`-separated
+  VCF ID tokens, including secondary uppercase rsIDs on reference calls,
+  deduplicating mixed-case repeats across sequential and tabix-indexed paths) so
+  mixed-case numeric rsIDs match reference annotations cleanly rather than being
+  counted as vendor probes, while preserving exact case-sensitive spelling for
+  non-rsID identifiers (such as vendor probes `i713426`, `VG01S1234`, `RSPO1`,
+  or `rspo1`) across REF, ALT, withheld split-site, and unchecked-reporting
+  paths without feeding non-rsIDs into rsID placement lookups.
+- `compare` now classifies homozygous-vs-heterozygous disagreements on
+  palindromic A/T and C/G SNPs (such as `A/A` vs `A/T` or `C/C` vs `C/G`) as
+  `discordant` instead of `strand_ambiguous`, since a strand flip cannot turn
+  a homozygote into a heterozygote; complementary homozygous disagreements
+  (`A/A` vs `T/T`, `C/C` vs `G/G`) remain `strand_ambiguous`. Comparison
+  counts on files with palindromic hom-vs-het disagreements shift those sites
+  from `strand_ambiguous` to `discordant`.
+
 ## [2.11.0] - 2026-12-06
 
 ### Added
@@ -6277,6 +6338,7 @@ vocabulary drift.
 - GitHub Actions CI matrix on Python 3.11 and 3.12.
 
 
+[2.11.1]: https://github.com/allelix/allelix/compare/v2.11.0...v2.11.1
 [2.11.0]: https://github.com/allelix/allelix/compare/v2.10.0...v2.11.0
 [2.10.0]: https://github.com/allelix/allelix/compare/v2.9.0...v2.10.0
 [2.9.0]: https://github.com/allelix/allelix/compare/v2.8.1...v2.9.0

@@ -22,6 +22,7 @@ import yaml
 
 from allelix.models import NO_CALL_MARKER
 from allelix.parsers._helpers import normalize_chromosome
+from allelix.utils.allele import is_rsid as _is_rsid
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -315,7 +316,7 @@ class UncheckedSite:
     def rollup_group(self) -> str:
         """The count a site not named inline goes into (``_ROLLUP``)."""
         if self.reason == UNCHECKED_DI_CALL:
-            if not self.rsid.startswith("rs"):
+            if not _is_rsid(self.rsid):
                 return "probe_di"
             return "di_plp" if self.own_plp else "di_near"
         if self.reason == UNCHECKED_VENDOR_PROBE:
@@ -337,7 +338,7 @@ class UncheckedSite:
         )
         site = f"{label} ({id_text})" if label else id_text
         not_assessed = "Not assessed: this is neither a finding nor a normal result."
-        if self.reason == UNCHECKED_DI_CALL and not self.rsid.startswith("rs"):
+        if self.reason == UNCHECKED_DI_CALL and not _is_rsid(self.rsid):
             # A vendor probe: only ClinVar's side is said; SNPedia may read the
             # probe's own page.
             if self.detail:  # named by the P/LP row at or near its position
@@ -579,11 +580,12 @@ def unchecked_sites(
     for c in other_calls:
         norm_chrom = normalize_chromosome(c.chromosome) if c.chromosome else ""
         snp = high_value.get(c.site)
-        if snp is None and not c.site.startswith("rs") and norm_chrom and c.position > 0:
+        is_rsid = _is_rsid(c.site)
+        if snp is None and not is_rsid and norm_chrom and c.position > 0:
             snp = hv_by_locus.get((norm_chrom, c.position))
         if (c.site, c.reason) in named_rsid_reason or (c.plp_gene is None and snp is None):
             continue
-        is_positioned_probe = not c.site.startswith("rs") and bool(norm_chrom) and c.position > 0
+        is_positioned_probe = not is_rsid and bool(norm_chrom) and c.position > 0
         key = (
             (c.site, c.reason, norm_chrom, c.position)
             if is_positioned_probe

@@ -40,6 +40,7 @@ from allelix.models import DEFAULT_BUILD, Variant
 from allelix.parsers._helpers import (
     DamagedFileError,
     is_haploid_call,
+    normalize_rsid,
     open_genotype_text,
     open_probe_text,
     parse_array_position,
@@ -155,7 +156,7 @@ class TwentyThreeAndMeParser(GenotypeParser):
                 allele1, allele2 = split_genotype(genotype)
 
                 yield Variant(
-                    rsid=rsid,
+                    rsid=normalize_rsid(rsid),
                     chromosome=chrom,
                     position=position,
                     allele1=allele1,

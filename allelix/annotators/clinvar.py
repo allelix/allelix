@@ -62,6 +62,7 @@ from allelix.utils.allele import (
     resolve_rsid_at_locus,
     trim_allele_pair,
 )
+from allelix.utils.allele import is_rsid as _is_rsid
 from allelix.utils.build_detect import BUILD_GRCH37, BUILD_GRCH38
 
 if TYPE_CHECKING:
@@ -74,6 +75,7 @@ logger = logging.getLogger(__name__)
 CLINVAR_SUPPORTED_BUILDS: tuple[str, ...] = ("GRCh37", "GRCh38")
 
 _BATCH_CHUNK = 500  # SQLite default SQLITE_MAX_VARIABLE_NUMBER is 999
+
 
 # ADR-0071: the sections this version writes to and reads from a ClinVar
 # sidecar. A change to any section's query is a new kind, so an older
@@ -697,12 +699,15 @@ class ClinVarAnnotator(Annotator):
         return self._ready_builds[build]
 
     def cache_status(self) -> CacheStatus:
-        """The first managed build's cache that is not ready, or ready (ADR-0048)."""
+        """State across managed builds: WAL/READONLY_WAL first, else first unready, else ready."""
+        first_unready: CacheStatus | None = None
         for build in self._builds:
             status = self._build_status(build)
-            if not status.ready:
+            if status.state in (CacheState.WAL, CacheState.READONLY_WAL):
                 return status
-        return READY
+            if not status.ready and first_unready is None:
+                first_unready = status
+        return first_unready if first_unready is not None else READY
 
     def _build_status(self, build: str) -> CacheStatus:
         return cache_state(
@@ -1424,7 +1429,7 @@ class ClinVarAnnotator(Annotator):
                 rows = _candidate_rows(variant, rows_at)
                 if not rows:
                     continue
-                if variant.is_di_call or not variant.rsid.startswith("rs"):
+                if variant.is_di_call or not _is_rsid(variant.rsid):
                     matched.append((variant, rows, None))
                     continue
                 record_locus = variant_locus(variant)
@@ -1552,7 +1557,7 @@ class ClinVarAnnotator(Annotator):
         di_calls = [
             v
             for v in variants
-            if v.rsid.startswith("rs") and not {v.allele1, v.allele2}.isdisjoint(DI_ALLELES)
+            if _is_rsid(v.rsid) and not {v.allele1, v.allele2}.isdisjoint(DI_ALLELES)
         ]
         rsids = sorted({v.rsid for v in di_calls})
         plp: set[str] = set()
@@ -1659,7 +1664,7 @@ class ClinVarAnnotator(Annotator):
         loc = variant_locus(variant)
         self._unchecked.setdefault(key, (variant.genotype, gene, detail))
         self._unchecked_loci.setdefault(key, loc)
-        is_positioned_probe = not variant.rsid.startswith("rs") and bool(loc[0]) and loc[1] > 0
+        is_positioned_probe = not _is_rsid(variant.rsid) and bool(loc[0]) and loc[1] > 0
         ekey = (
             (variant.rsid, reason, loc[0], loc[1])
             if is_positioned_probe
@@ -1720,7 +1725,7 @@ class ClinVarAnnotator(Annotator):
 
     def plp_genes(self, rsids: Iterable[str], build: str) -> dict[str, str]:
         """The rsIDs with an aggregate-P/LP row on ``build``, with ClinVar's gene."""
-        wanted = sorted({r for r in rsids if r.startswith("rs")})
+        wanted = sorted({r for r in rsids if _is_rsid(r)})
         conn = self._connection(build) if wanted else None
         if conn is None:
             return {}
@@ -1804,7 +1809,7 @@ class ClinVarAnnotator(Annotator):
         an unheld rsID's call takes the naming row's gene.
         """
         di_calls = [v for v in variants if v.is_di_call and v.chromosome and v.position > 0]
-        held = self._held_rsids(conn, {v.rsid for v in di_calls if v.rsid.startswith("rs")})
+        held = self._held_rsids(conn, {v.rsid for v in di_calls if _is_rsid(v.rsid)})
         for v in di_calls:
             plp, own_gene = held.get(v.rsid, (False, None))
             if plp:
@@ -1921,7 +1926,7 @@ class ClinVarAnnotator(Annotator):
     @staticmethod
     def _loci_of(conn: sqlite3.Connection, wanted: set[str]) -> dict[str, set[tuple[str, int]]]:
         """Where ClinVar places each of the ``wanted`` rsIDs, keyed by rsID."""
-        rsids = sorted(r for r in wanted if r.startswith("rs"))
+        rsids = sorted(r for r in wanted if _is_rsid(r))
         out: dict[str, set[tuple[str, int]]] = {}
         for start in range(0, len(rsids), _BATCH_CHUNK):
             chunk = rsids[start : start + _BATCH_CHUNK]
@@ -2007,16 +2012,16 @@ class ClinVarAnnotator(Annotator):
             return []
         if variant.ref is None and not rsid_loci:
             gene = self._plp_gene_at_locus(variant, rows)
-            if gene is not None and variant.rsid.startswith("i"):
-                # ADR-0051: a vendor probe at a locus with an aggregate-P/LP row,
-                # also named.
-                self._i_probes_at_plp_loci += 1
-                self._note_unchecked(variant, "vendor_probe", gene)
-            elif gene is not None and variant.rsid.startswith("rs"):
+            if gene is not None and _is_rsid(variant.rsid):
                 # an rsID neither ClinVar nor the identity table knows,
                 # at a P/LP position: nothing says the row is its variant.
                 self._unknown_allele_calls_at_plp_loci += 1
                 self._note_unchecked(variant, "unknown_alleles", gene)
+            elif gene is not None and variant.rsid:
+                # ADR-0051: a non-rsID vendor probe at a locus with an
+                # aggregate-P/LP row, also named.
+                self._i_probes_at_plp_loci += 1
+                self._note_unchecked(variant, "vendor_probe", gene)
             return []
         # whether another rsID's row at the locus may match a chip
         # call. The call's own rows always may.
@@ -2148,7 +2153,7 @@ class ClinVarAnnotator(Annotator):
                         else row_rsid
                         if row_rsid and variant.rsid in locus_rsids
                         else variant.rsid
-                        if variant.rsid.startswith("rs")
+                        if _is_rsid(variant.rsid)
                         else row_rsid or variant.rsid
                     ),
                     significance=f"clinvar_{sig_label}",

@@ -10,7 +10,7 @@ from allelix.models import Variant
 
 
 @pytest.mark.parametrize("build,indexed", [("GRCh37", False), ("GRCh38", False), ("GRCh38", True)])
-@pytest.mark.parametrize("gt,expected", [("0/1", "A/G"), ("1/1", "A/A"), ("1", "A/A")])
+@pytest.mark.parametrize("gt,expected", [("0/1", "A/G"), ("1/1", "A/A"), ("1", "A")])
 @pytest.mark.parametrize("half_first", [True, False])
 def test_extract_full_call_beats_half_of_same_alt_at_the_same_placement(
     tmp_path, monkeypatch, build, indexed, gt, expected, half_first

@@ -57,8 +57,10 @@ def test_kept_call_matches_the_evidence_in_its_sibling(
     text = extract(data, tmp_path / "in.vcf", build, [R1])
     assert "not in file" not in text
     expected = (
-        "A/A"
-        if zygosity in ("homozygous", "hemizygous")
+        "A"
+        if zygosity == "hemizygous"
+        else "A/A"
+        if zygosity == "homozygous"
         else "A/-"
         if zygosity == "half_call"
         else "A/G"

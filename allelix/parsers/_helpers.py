@@ -25,6 +25,7 @@ from typing import IO, TYPE_CHECKING, TextIO, cast
 
 from allelix.models import NO_CALL_MARKER
 from allelix.reports import display_filename
+from allelix.utils.allele import is_rsid, normalize_rsid
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -1270,3 +1271,6 @@ def normalize_chromosome(chrom: str) -> str:
         return stripped
     # Unknown contigs (GL00*, chrUn_*, alts) preserve case
     return stripped
+
+
+__all_rsid_helpers__ = (is_rsid, normalize_rsid)

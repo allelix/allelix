@@ -1051,6 +1051,39 @@ class TestDbUpdateDownloadsOnlyWhatIsNeeded:
         assert "Nothing was downloaded" in output
         assert _snapshot(data) == before
 
+    @pytest.mark.parametrize("extra_args", [[], ["--force"]], ids=["ordinary", "force"])
+    def test_missing_clinvar_grch37_does_not_mask_held_wal_grch38_during_db_update(
+        self,
+        tmp_path: Path,
+        build_synthetic_clinvar_cache,
+        setups: list[str],
+        extra_args: list[str],
+    ) -> None:
+        """Missing GRCh37 ClinVar must not mask an unconvertible WAL GRCh38 peer (ADR-0048)."""
+        data = tmp_path / "data"
+        data.mkdir()
+        grch38 = data / clinvar_db_filename("GRCh38")
+        build_synthetic_clinvar_cache(grch38, "GRCh38")
+        with contextlib.closing(sqlite3.connect(grch38)) as conn:
+            assert conn.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+
+        with contextlib.closing(sqlite3.connect(grch38, timeout=0.1)) as holder:
+            holder.execute("BEGIN IMMEDIATE")
+            with ClinVarAnnotator(data) as clinvar:
+                status = clinvar.cache_status()
+                assert status.state is CacheState.WAL
+                assert status.path == grch38
+
+            result = CliRunner().invoke(
+                main,
+                ["db", "update", "--only", "clinvar", *extra_args, "--data-dir", str(data)],
+            )
+            assert result.exit_code == 1, result.output
+            assert setups == []
+            assert "WAL" in result.output
+            assert not (data / clinvar_db_filename("GRCh37")).exists()
+            holder.rollback()
+
 
 class TestUpdateStepOnly:
     def test_snpedia_raw_pages_are_not_parsed_by_is_ready(self, tmp_path: Path) -> None:

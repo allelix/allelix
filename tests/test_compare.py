@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from allelix.compare import compare_variants
 from allelix.models import Variant
 
@@ -84,13 +86,28 @@ class TestStrandAmbiguous:
         assert r.strand_ambiguous == 1
         assert r.discordant == 0
 
-    def test_hom_vs_het_palindromic_ambiguous(self) -> None:
-        """A/A vs T/A — palindromic pair across files, strand ambiguous."""
-        v1 = [_v("rs1", "A", "A")]
-        v2 = [_v("rs1", "T", "A")]
+    @pytest.mark.parametrize(
+        ("g1", "g2"),
+        [
+            (("A", "A"), ("T", "A")),
+            (("T", "T"), ("A", "T")),
+            (("A", "T"), ("A", "A")),
+            (("C", "C"), ("C", "G")),
+            (("G", "G"), ("C", "G")),
+            (("C", "G"), ("G", "G")),
+        ],
+    )
+    def test_hom_vs_het_palindromic_is_discordant(
+        self, g1: tuple[str, str], g2: tuple[str, str]
+    ) -> None:
+        """A strand flip cannot turn a homozygote into a heterozygote."""
+        v1 = [_v("rs1", g1[0], g1[1])]
+        v2 = [_v("rs1", g2[0], g2[1])]
         r = compare_variants(v1, v2)
-        assert r.strand_ambiguous == 1
-        assert r.discordant == 0
+        assert r.discordant == 1
+        assert r.strand_ambiguous == 0
+        assert r.strand_flip_match == 0
+        assert r.concordant == 0
 
 
 class TestNoCalls:

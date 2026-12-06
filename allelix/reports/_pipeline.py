@@ -44,10 +44,10 @@ from allelix.models import (
     NO_CALL_MARKER,
     Variant,
     diploid_label,
-    half_call_genotype,
+    display_genotype,
     report_rank_key,
 )
-from allelix.parsers._helpers import normalize_chromosome
+from allelix.parsers._helpers import is_rsid, normalize_chromosome, normalize_rsid
 from allelix.parsers.base import ArrayInputStats
 from allelix.parsers.split_site import Outcome, rsid_views, source_reads
 from allelix.parsers.vcf import _listed_rsids as vcf_listed_rsids
@@ -717,8 +717,8 @@ class _TargetIndex:
 
 
 def _rsid_number(rsid: str) -> int | None:
-    """An rsID's number, or None (a digit ``int`` refuses gives none, 2.8)."""
-    return readable_int(rsid[2:]) if rsid.startswith("rs") else None
+    """An ASCII rsID's number, or None (non-ASCII or overlong digits give none)."""
+    return readable_int(rsid[2:]) if is_rsid(rsid) else None
 
 
 def _sorted_unique(values: array[int]) -> array[int]:
@@ -1786,7 +1786,7 @@ def _is_common_allele_candidate(a: Annotation) -> bool:
         and a.significance in PATHOGENIC_SIGNIFICANCES
         and a.review_status.strip().lower() in ZERO_STAR_REVIEW_STATUSES
         and a.magnitude > COMMON_ALLELE_MAGNITUDE
-        and a.rsid.startswith("rs")
+        and is_rsid(a.rsid)
         and a.locus is not None
         and a.locus_ref is not None
         and bool(a.alt)
@@ -1986,7 +1986,7 @@ def _identity_conflicts(
         v
         for v in variants
         if (v.naming is None or _reference_half(v))
-        and v.rsid.startswith("rs")
+        and is_rsid(v.rsid)
         and v.chromosome
         and v.position > 0
         and (not v.is_no_call or v.is_half_call)
@@ -2450,7 +2450,7 @@ def _wire_allele_evidence(
         seen: dict[tuple[str, str, int], frozenset[str]] = {}
 
         def provider(v: Variant) -> frozenset[str]:
-            if v.build != BUILD_GRCH38 or not v.rsid.startswith("rs"):
+            if v.build != BUILD_GRCH38 or not is_rsid(v.rsid):
                 return frozenset()
             chrom, pos = variant_locus(v)
             key = (v.rsid, chrom, pos)
@@ -2787,7 +2787,7 @@ def _record_rows(
         if v.split_site is not None:
             for r in v.split_site.records:
                 if ";" in r.raw_id:
-                    lists[r.index] = {i for i in r.raw_id.split(";") if i.startswith("rs")}
+                    lists[r.index] = set(vcf_listed_rsids(r.raw_id, r.alt))
         elif v.record_index is not None and v.listed_rsids:
             lists[v.record_index] = set(v.listed_rsids)
     # A record whose own written rsID the naming chain kept is never rewritten
@@ -3152,7 +3152,7 @@ def run_analysis(
                         if target not in panel_genotypes_map or (
                             target in no_call_panel and not v.is_no_call
                         ):
-                            panel_genotypes_map[target] = half_call_genotype(v) or v.genotype
+                            panel_genotypes_map[target] = display_genotype(v)
                             if v.is_no_call:
                                 no_call_panel.add(target)
                             else:
@@ -3162,7 +3162,7 @@ def run_analysis(
             # reflect the final state annotators see — not the raw input.
             nonlocal no_ref_total, rsidless_total
             no_ref_total += sum(1 for v in batch_buf if v.ref is None)
-            rsidless_total += sum(1 for v in batch_buf if not v.rsid.startswith("rs"))
+            rsidless_total += sum(1 for v in batch_buf if not is_rsid(v.rsid))
             # ADR-0063: a named call at a position the identity table does not
             # give for its rsID on this build reaches no source.
             nonlocal identity_conflict_total, identity_partial_total, identity_name_dropped_total
@@ -3196,13 +3196,13 @@ def run_analysis(
                         continue
                     site = v.split_site
                     if site is None or not site.records:
-                        named = v.rsid.startswith("rs")
+                        named = is_rsid(v.rsid)
                     else:
                         if alt_names_map is None:
                             alt_names_map = _name_site_alts(batch_buf)
                         index = key[3]
                         named = any(
-                            alt_names_map.get((index, a.upper()), "").startswith("rs")
+                            is_rsid(alt_names_map.get((index, a.upper()), ""))
                             for a in alt_field.split(",")
                         )
                     if called and not named and key not in unnamed_seen:
@@ -3275,7 +3275,7 @@ def run_analysis(
                 # names only an ALT whose finding carries it.
                 found: dict[tuple[int, str], str] = {}
                 for a in batch_new:
-                    if a.record_index is not None and a.alt and a.rsid.startswith("rs"):
+                    if a.record_index is not None and a.alt and is_rsid(a.rsid):
                         found.setdefault((a.record_index, a.alt.upper()), a.rsid)
                 for v in with_ref:
                     for key, named in (v.naming or {}).items():
@@ -3318,7 +3318,7 @@ def run_analysis(
                             name = found.get((v.record_index, alt.upper()), "")
                             # one real ALT (beside <NON_REF>, <*> or *) is a single-ALT record
                             real = [x for x in alts if not _symbolic_alt(x)]
-                            if not name and len(real) == 1 and v.rsid.startswith("rs"):
+                            if not name and len(real) == 1 and is_rsid(v.rsid):
                                 name = v.rsid
                             vcf_csq_bindings.setdefault((v.record_index, alt.upper()), name)
                         continue
@@ -3461,6 +3461,9 @@ def run_analysis(
             duplicate_rows_collapsed = 0
             for variant in records:
                 total += 1
+                norm_rsid = normalize_rsid(variant.rsid)
+                if norm_rsid != variant.rsid:
+                    variant.rsid = norm_rsid
                 if is_array and not {variant.allele1, variant.allele2}.isdisjoint(DI_ALLELES):
                     di_calls += 1
                 if decision.skip_mt and variant.chromosome == "MT":
@@ -3479,10 +3482,10 @@ def run_analysis(
                         and len(rsid) > 2
                         and (len(rsid) == 3 or rsid[2] != "0")
                         and rsid[2:].isascii()
-                        and rsid[2:].isdigit()
+                        and (rsid_num := readable_int(rsid[2:])) is not None
                     ):
                         packed = (
-                            (int(rsid[2:]) << 39)
+                            (rsid_num << 39)
                             | (pos << 7)
                             | (a1_code << 4)
                             | (a2_code << 1)
@@ -3514,7 +3517,7 @@ def run_analysis(
                     and not variant.ref_from_input
                     and not variant.is_no_call
                     and variant.rsid
-                    and not variant.rsid.startswith("rs")
+                    and not is_rsid(variant.rsid)
                     and variant.chromosome
                     and (normalize_chromosome(variant.chromosome), variant.position)
                     in hv_vendor_loci

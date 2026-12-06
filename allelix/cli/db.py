@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from typing import TYPE_CHECKING
 
@@ -254,7 +255,9 @@ def _db_update_inner(
     # ADR-0048: convert WAL caches and bring outdated ones up to date from
     # local data before deciding what to download.
     _helpers._prepare_caches(
-        [a for a in annotators if only_source is None or a.name == only_source], resolved
+        [a for a in annotators if only_source is None or a.name == only_source],
+        resolved,
+        convert_all_owned=True,
     )
     for annotator in annotators:
         if isinstance(annotator, ClinVarAnnotator):
@@ -297,9 +300,9 @@ def _db_update_inner(
                         continue
 
             # ADR-0048: a cache still in WAL mode after the update step
-            # could not be converted. It is not downloaded again.
+            # could not be converted. It is not downloaded again (including under --force).
             status = annotator.cache_status()
-            if not force and status.state in (CacheState.WAL, CacheState.READONLY_WAL):
+            if status.state in (CacheState.WAL, CacheState.READONLY_WAL):
                 wal_msg = (
                     f"{annotator.name}: {status.path} is still in WAL "
                     "mode and could not be converted (no write access to its directory, or "
@@ -343,7 +346,8 @@ def _db_update_inner(
                 continue
 
             # getattr: a source without the hook (an older plug-in or test double) is published.
-            if not getattr(annotator, "published", lambda: True)() and not annotator.is_ready():
+            update_ready = getattr(annotator, "is_update_ready", annotator.is_ready)()
+            if not getattr(annotator, "published", lambda: True)() and not update_ready:
                 # No cache is pinned in this build of allelix yet: nothing to fetch.
                 console.print(
                     f"  [dim]{annotator.name}: skipped (no published cache is pinned "
@@ -351,9 +355,9 @@ def _db_update_inner(
                 )
                 continue
 
-            if not annotator.is_ready():
+            if not update_ready:
                 console.print(f"  [bold]{annotator.name}[/bold]: downloading…")
-                _check_setup_destinations(annotator, resolved)
+                _check_setup_destinations(annotator, resolved, force=force)
                 if _helpers._run_setup(annotator, force=force):
                     console.print(
                         f"  [green]✓ {annotator.name} ready[/green] "
@@ -366,7 +370,7 @@ def _db_update_inner(
 
             if force:
                 console.print(f"  [bold]{annotator.name}[/bold]: --force; refreshing…")
-                _check_setup_destinations(annotator, resolved)
+                _check_setup_destinations(annotator, resolved, force=force)
                 if _helpers._run_setup(annotator, force=force):
                     _print_refreshed(annotator)
                 else:
@@ -487,6 +491,13 @@ def _owned_cache_names() -> tuple[str, ...]:
     from allelix.databases.gwas_loader import GWAS_DB_FILENAME
     from allelix.databases.pharmgkb_loader import PHARMGKB_DB_FILENAME
     from allelix.databases.rsid_identity_loader import RSID_IDENTITY_DB_FILENAME
+    from allelix.databases.transcript_loader import (
+        BUILDS as TRANSCRIPT_BUILDS,
+    )
+    from allelix.databases.transcript_loader import (
+        transcript_filename,
+        window_filename,
+    )
 
     prebuilt = (
         GNOMAD_DB_FILENAME,
@@ -494,6 +505,8 @@ def _owned_cache_names() -> tuple[str, ...]:
         CADD_DB_FILENAME,
         SNPEDIA_DB_FILENAME,
         RSID_IDENTITY_DB_FILENAME,
+        *(transcript_filename(build) for build in TRANSCRIPT_BUILDS),
+        *(window_filename(build) for build in TRANSCRIPT_BUILDS),
     )
     return (
         *(clinvar_db_filename(build) for build in CLINVAR_SUPPORTED_BUILDS),
@@ -521,7 +534,11 @@ def _owned_final_names() -> frozenset[str]:
     from allelix.databases.rsid_identity_loader import RSID_IDENTITY_DB_FILENAME
     from allelix.databases.sidecar import SUFFIX as SIDECAR_SUFFIX
 
-    prebuilt = (
+    # Prebuilt caches that earlier releases downloaded directly into data_dir root.
+    # Transcript archives have always been downloaded inside .transcripts-* staging
+    # directories (never at data_dir root), so root-level transcript .sqlite.gz
+    # backups are not owned by db clean (ADR-0056).
+    prebuilt_root_downloads = (
         GNOMAD_DB_FILENAME,
         ALPHAMISSENSE_DB_FILENAME,
         CADD_DB_FILENAME,
@@ -529,7 +546,7 @@ def _owned_final_names() -> frozenset[str]:
         RSID_IDENTITY_DB_FILENAME,
     )
     downloads = (
-        *(f"{name}.gz" for name in prebuilt),
+        *(f"{name}.gz" for name in prebuilt_root_downloads),
         "gwas_catalog_associations.zip",
         "clinicalAnnotations.zip",
         "clinvar.vcf.gz",
@@ -542,34 +559,88 @@ def _owned_final_names() -> frozenset[str]:
     )
 
 
+# Per-prefix inventory of download filenames and build-target cache names that
+# allelix writes inside ``.<prefix>-<8 chars>/`` (ADR-0056). Scoping by prefix
+# keeps cross-source backups (e.g. ``.clinvar-20261206/transcripts.GRCh37.sqlite.gz``)
+# out of ``db clean``.
+_STAGING_DOWNLOADS_BY_PREFIX: dict[str, frozenset[str]] = {
+    "alphamissense": frozenset({"alphamissense.sqlite.gz"}),
+    "cadd": frozenset({"cadd.sqlite.gz"}),
+    "clinvar": frozenset({"variant_summary.txt.gz", "submission_summary.txt.gz"}),
+    "gnomad": frozenset({"gnomad.sqlite.gz"}),
+    "gwas": frozenset({"gwas_catalog_associations.zip", "gwas_catalog_associations.tsv"}),
+    "pharmgkb": frozenset({"clinicalAnnotations.zip"}),
+    "rsid_identity": frozenset({"rsid_identity.sqlite.gz"}),
+    "snpedia": frozenset({"snpedia.sqlite.gz"}),
+    "transcripts": frozenset(
+        {
+            "transcripts.GRCh37.sqlite.gz",
+            "transcripts.GRCh38.sqlite.gz",
+            "transcript_windows.GRCh37.sqlite.gz",
+            "transcript_windows.GRCh38.sqlite.gz",
+        }
+    ),
+}
+
+_STAGING_CACHE_TARGETS_BY_PREFIX: dict[str, frozenset[str]] = {
+    "alphamissense": frozenset({"alphamissense.sqlite"}),
+    "cadd": frozenset({"cadd.sqlite"}),
+    "clinvar": frozenset({"clinvar.GRCh37.sqlite", "clinvar.GRCh38.sqlite", "clinvar.sqlite"}),
+    "gnomad": frozenset({"gnomad.sqlite"}),
+    "gwas": frozenset({"gwas.sqlite"}),
+    "pharmgkb": frozenset({"pharmgkb.sqlite"}),
+    "rsid_identity": frozenset({"rsid_identity.sqlite"}),
+    "snpedia": frozenset({"snpedia.sqlite"}),
+    # Transcript installs stage decompressed .sqlite files at data_dir root
+    # (loader_utils.install_prebuilt_gz_cache), never inside .transcripts-*/.
+    "transcripts": frozenset(),
+}
+
+_STAGING_EXTRACTED_PREFIXES: frozenset[str] = frozenset({"gwas", "pharmgkb"})
+
 # Prefixes of the staging directories (``owned_directory``) allelix makes.
-_STAGING_DIRECTORY_PREFIXES: frozenset[str] = frozenset(
-    {
-        "alphamissense",
-        "cadd",
-        "clinvar",
-        "gnomad",
-        "gwas",
-        "pharmgkb",
-        "rsid_identity",
-        "snpedia",
-    }
-)
+_STAGING_DIRECTORY_PREFIXES: frozenset[str] = frozenset(_STAGING_DOWNLOADS_BY_PREFIX)
 
 # Suffixes allelix adds to a name above: SQLite's side files, and the staging
 # names earlier releases shared between writers (``<name>.tmp``, ``.part``,
 # ``.partial``), with their own side files.
 _SIDE_SUFFIXES: tuple[str, ...] = ("-wal", "-shm", "-journal", ".integrity")
 _SHARED_STAGING_SUFFIXES: tuple[str, ...] = (".tmp", ".part", ".partial")
+# Exact filename shape written by ``cache_state.write_integrity_stamp`` via
+# ``owned_staging(<cache>.integrity)`` (always ``.tmp``, never ``.part`` or SQLite sidecars).
+_INTEGRITY_STAGING_RE = re.compile(r"\.(?P<cache>.+)\.integrity\.[0-9a-f]{16}\.tmp")
+
+
+def _no_legacy_shared_names() -> frozenset[str]:
+    """Cache names introduced after randomized staging, never written with legacy root suffixes."""
+    from allelix.databases.sidecar import SUFFIX as SIDECAR_SUFFIX
+    from allelix.databases.transcript_loader import (
+        BUILDS as TRANSCRIPT_BUILDS,
+    )
+    from allelix.databases.transcript_loader import (
+        transcript_filename,
+        window_filename,
+    )
+
+    names = (
+        *(transcript_filename(build) for build in TRANSCRIPT_BUILDS),
+        *(window_filename(build) for build in TRANSCRIPT_BUILDS),
+    )
+    return frozenset((*names, *(f"{name}{SIDECAR_SUFFIX}" for name in names)))
 
 
 def _owned_base(name: str, finals: frozenset[str]) -> str | None:
     """The name in ``finals`` that ``name`` belongs to, if allelix created it."""
     from allelix.databases.staging import staging_file_target
 
+    integrity_match = _INTEGRITY_STAGING_RE.fullmatch(name)
+    if integrity_match is not None:
+        cache = integrity_match["cache"]
+        return cache if cache in _owned_cache_names() else None
     target = staging_file_target(name)
     if target is not None:
         return target if target in finals else None
+    no_legacy_shared = _no_legacy_shared_names()
     for side in ("", *_SIDE_SUFFIXES):
         stem = name.removesuffix(side) if side else name
         if side and stem == name:
@@ -577,54 +648,36 @@ def _owned_base(name: str, finals: frozenset[str]) -> str | None:
         if stem in finals:
             return stem
         for shared in _SHARED_STAGING_SUFFIXES:
-            if stem.endswith(shared) and stem.removesuffix(shared) in finals:
-                return stem.removesuffix(shared)
+            if stem.endswith(shared):
+                base = stem.removesuffix(shared)
+                if base in finals and base not in no_legacy_shared:
+                    return base
     return None
 
 
-# What a staging directory holds while a download runs: the downloads
-# themselves, the GWAS table once moved out of ``extracted/``, their partial
-# (``owned_staging``) files, and a cache's partial file while it builds there
-# (``.<cache>.<16 hex>.partial`` and its side files). A directory holding
-# anything else (a finished cache built or copied there, an extraction, files
-# of the user's own) is not removed, only listed (2.6.1).
-_STAGING_DOWNLOAD_NAMES: frozenset[str] = frozenset(
-    {
-        "variant_summary.txt.gz",
-        "submission_summary.txt.gz",
-        "gnomad.sqlite.gz",
-        "alphamissense.sqlite.gz",
-        "cadd.sqlite.gz",
-        "snpedia.sqlite.gz",
-        "rsid_identity.sqlite.gz",
-        "gwas_catalog_associations.zip",
-        "gwas_catalog_associations.tsv",
-        "clinicalAnnotations.zip",
-    }
-)
+def _is_staging_download(entry: Path, prefix: str) -> bool:
+    """An exact name allelix writes inside a ``.<prefix>-<8 chars>/`` staging directory.
 
-
-def _is_staging_download(entry: Path) -> bool:
-    """An exact name allelix writes in a staging directory.
-
-    A download, a partial file of a download or of a cache, or an empty
-    ``extracted/``. A non-empty ``extracted/`` holds a table whose name comes
-    from EBI's zip, so it cannot be told from a user's file; a directory
-    holding one is kept.
+    A download for ``prefix``, a partial file of one of ``prefix``'s downloads
+    or caches, or an empty ``extracted/`` for zip-extracting sources. A
+    non-empty ``extracted/`` holds a table whose name comes from EBI's zip, so
+    it cannot be told from a user's file; a directory holding one is kept.
     """
     from allelix.databases.staging import staging_file_target
 
     if entry.is_symlink():
         return False
     if entry.is_dir():
-        return entry.name == "extracted" and not any(entry.iterdir())
+        return (
+            prefix in _STAGING_EXTRACTED_PREFIXES
+            and entry.name == "extracted"
+            and not any(entry.iterdir())
+        )
     name = entry.name
     target = staging_file_target(name)
-    return (
-        name in _STAGING_DOWNLOAD_NAMES
-        or target in _STAGING_DOWNLOAD_NAMES
-        or target in _owned_cache_names()
-    )
+    downloads = _STAGING_DOWNLOADS_BY_PREFIX.get(prefix, frozenset())
+    caches = _STAGING_CACHE_TARGETS_BY_PREFIX.get(prefix, frozenset())
+    return name in downloads or target in downloads or target in caches
 
 
 def _has_staging_shape(entry: Path) -> bool:
@@ -644,10 +697,13 @@ def _is_owned_staging_directory(entry: Path) -> bool:
     The shape alone (``.<source>-<8 characters>``) is not enough: a user's
     dated backup such as ``.clinvar-20261101/`` has it too.
     """
-    if not _has_staging_shape(entry):
+    from allelix.databases.staging import staging_directory_prefix
+
+    prefix = staging_directory_prefix(entry.name)
+    if prefix not in _STAGING_DIRECTORY_PREFIXES or not entry.is_dir() or entry.is_symlink():
         return False
     try:
-        return all(_is_staging_download(child) for child in entry.iterdir())
+        return all(_is_staging_download(child, prefix) for child in entry.iterdir())
     except OSError:
         return False
 
@@ -668,14 +724,18 @@ def _is_cadd_name(entry: Path, base: str | None) -> bool:
     }
 
 
-def _check_setup_destinations(annotator: Annotator, resolved: Path) -> None:
+def _check_setup_destinations(
+    annotator: Annotator, resolved: Path, *, force: bool = False
+) -> None:
     """Stop before a download whose results could not be written (2.5.2)."""
     import os
 
     from allelix.reports import UnwritableDestinationError, check_writable
 
+    dests_fn = getattr(annotator, "setup_write_destinations", None)
+    destinations = dests_fn(force=force) if callable(dests_fn) else annotator.setup_destinations()
     try:
-        for path in annotator.setup_destinations():
+        for path in destinations:
             check_writable(path)
         if not os.access(resolved, os.W_OK | os.X_OK):
             msg = f"Cannot write to the data directory {resolved}: it is not writable."

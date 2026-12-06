@@ -34,6 +34,7 @@ from allelix.parsers._helpers import (
     DamagedFileError,
     first_nonblank_line,
     no_call_allele,
+    normalize_rsid,
     open_genotype_text,
     open_probe_text,
     parse_array_position,
@@ -119,7 +120,7 @@ class AncestryDNAParser(GenotypeParser):
                 allele2 = no_call_allele(allele2)
 
                 yield Variant(
-                    rsid=rsid,
+                    rsid=normalize_rsid(rsid),
                     chromosome=chrom,
                     par=chrom_raw == "25",
                     position=position,

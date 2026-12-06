@@ -39,6 +39,10 @@ _CACHES = (
     "gwas.sqlite",
     "pharmgkb.sqlite",
     "rsid_identity.sqlite",
+    "transcripts.GRCh37.sqlite",
+    "transcripts.GRCh38.sqlite",
+    "transcript_windows.GRCh37.sqlite",
+    "transcript_windows.GRCh38.sqlite",
 )
 
 
@@ -177,19 +181,20 @@ def test_staging_entries_are_removed_without_force(tmp_path):
         for cache in _CACHES:
             for suffix in (".tmp", ".part", ".partial"):
                 made.append(stack.enter_context(owned_staging(tmp_path / cache, suffix)))
-        for prefix in (
-            "gnomad",
-            "alphamissense",
-            "cadd",
-            "snpedia",
-            "gwas",
-            "pharmgkb",
-            "rsid_identity",
-            "clinvar",
+        for prefix, download in (
+            ("gnomad", "gnomad.sqlite.gz"),
+            ("alphamissense", "alphamissense.sqlite.gz"),
+            ("cadd", "cadd.sqlite.gz"),
+            ("snpedia", "snpedia.sqlite.gz"),
+            ("gwas", "gwas_catalog_associations.zip"),
+            ("pharmgkb", "clinicalAnnotations.zip"),
+            ("rsid_identity", "rsid_identity.sqlite.gz"),
+            ("clinvar", "variant_summary.txt.gz"),
+            ("transcripts", "transcripts.GRCh38.sqlite.gz"),
         ):
             directory = stack.enter_context(owned_directory(tmp_path, prefix))
-            # What a killed download leaves there (2.6.1: only downloads qualify).
-            (directory / "variant_summary.txt.gz").write_bytes(b"x")
+            # Each prefix owns only its own download filenames (ADR-0056).
+            (directory / download).write_bytes(b"x")
             made.append(directory)
         journal = made[0].with_name(made[0].name + "-journal")
         journal.write_bytes(b"x")
@@ -303,3 +308,134 @@ def test_a_staging_directory_holding_a_cache_partial_or_an_empty_extraction_is_r
     assert "Kept .clinvar-xyz98765: may be an interrupted update's leftovers" in _flat(
         result.output
     )
+
+
+def test_db_clean_dry_run_owns_transcript_caches_and_staging(tmp_path):
+    """All 4 transcript/window caches and .transcripts-* staging dirs are owned by db clean."""
+    tx_files = (
+        "transcripts.GRCh37.sqlite",
+        "transcripts.GRCh38.sqlite",
+        "transcript_windows.GRCh37.sqlite",
+        "transcript_windows.GRCh38.sqlite",
+    )
+    for name in tx_files:
+        (tmp_path / name).write_bytes(b"x")
+    staging = tmp_path / ".transcripts-abc12345"
+    staging.mkdir()
+    (staging / "transcripts.GRCh38.sqlite.gz").write_bytes(b"x")
+
+    dry = _clean(tmp_path, "--dry-run")
+    assert dry.exit_code == 0, dry.output
+    flat = _flat(dry.output)
+    assert "Kept " not in flat
+    for name in (*tx_files, ".transcripts-abc12345"):
+        assert name in flat
+        assert (tmp_path / name).exists()
+
+    removed = _clean(tmp_path, "--yes")
+    assert removed.exit_code == 0, removed.output
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_db_clean_keeps_root_transcript_gz_archives_while_removing_staged_counterparts(tmp_path):
+    """Transcript .sqlite.gz archives live only in .transcripts-*, never at data_dir root."""
+    root_archives = (
+        "transcripts.GRCh37.sqlite.gz",
+        "transcripts.GRCh38.sqlite.gz",
+        "transcript_windows.GRCh37.sqlite.gz",
+        "transcript_windows.GRCh38.sqlite.gz",
+    )
+    for name in root_archives:
+        (tmp_path / name).write_bytes(b"user-backup")
+    staging = tmp_path / ".transcripts-abc12345"
+    staging.mkdir()
+    (staging / "transcripts.GRCh37.sqlite.gz").write_bytes(b"staged")
+    (staging / "transcript_windows.GRCh37.sqlite.gz").write_bytes(b"staged")
+
+    dry = _clean(tmp_path, "--dry-run")
+    assert dry.exit_code == 0, dry.output
+    flat = _flat(dry.output)
+    assert ".transcripts-abc12345" in flat
+    assert "Kept 4 item(s)" in flat
+
+    removed = _clean(tmp_path, "--yes")
+    assert removed.exit_code == 0, removed.output
+    assert not staging.exists()
+    for name in root_archives:
+        assert (tmp_path / name).exists()
+        assert (tmp_path / name).read_bytes() == b"user-backup"
+
+
+def test_db_clean_scopes_staging_names_by_prefix_and_keeps_legacy_transcript_suffixes(tmp_path):
+    """Cross-source files in staging dirs and legacy root transcript suffixes are never owned."""
+    cross_clinvar = tmp_path / ".clinvar-20261206"
+    cross_clinvar.mkdir()
+    (cross_clinvar / "transcripts.GRCh37.sqlite.gz").write_bytes(b"keep-1")
+
+    cross_tx = tmp_path / ".transcripts-20261206"
+    cross_tx.mkdir()
+    (cross_tx / "clinicalAnnotations.zip").write_bytes(b"keep-2")
+
+    legit_tx = tmp_path / ".transcripts-abc12345"
+    legit_tx.mkdir()
+    (legit_tx / "transcripts.GRCh37.sqlite.gz").write_bytes(b"remove-me")
+
+    legacy_tx_part = tmp_path / "transcripts.GRCh37.sqlite.part"
+    legacy_tx_part.write_bytes(b"keep-3")
+    legacy_win_tmp = tmp_path / "transcript_windows.GRCh38.sqlite.tmp"
+    legacy_win_tmp.write_bytes(b"keep-4")
+
+    # Installer stages decompressed .sqlite at data_dir root, never inside .transcripts-*/.
+    staged_tx_tmp_dir = tmp_path / ".transcripts-20261207"
+    staged_tx_tmp_dir.mkdir()
+    (staged_tx_tmp_dir / ".transcripts.GRCh37.sqlite.0123456789abcdef.tmp").write_bytes(b"keep-5")
+
+    # Integrity stamp temp files written via owned_staging at data_dir root ARE owned,
+    # strictly as .<cache>.integrity.<16 hex>.tmp (never download archives or .part-wal).
+    root_integrity_tmp = tmp_path / ".transcripts.GRCh37.sqlite.integrity.0123456789abcdef.tmp"
+    root_integrity_tmp.write_bytes(b"remove-stamp-tmp")
+    bogus_archive_integrity = tmp_path / ".clinicalAnnotations.zip.integrity.0123456789abcdef.tmp"
+    bogus_archive_integrity.write_bytes(b"keep-6")
+    bogus_stamp_wal = tmp_path / ".transcripts.GRCh37.sqlite.integrity.0123456789abcdef.part-wal"
+    bogus_stamp_wal.write_bytes(b"keep-7")
+
+    from allelix.cli.db import _clean_plan
+
+    remove, keep = _clean_plan(tmp_path, keep_cadd=False)
+    assert sorted(p.name for p in remove) == [
+        ".transcripts-abc12345",
+        ".transcripts.GRCh37.sqlite.integrity.0123456789abcdef.tmp",
+    ]
+    assert sorted(p.name for p in keep) == [
+        ".clinicalAnnotations.zip.integrity.0123456789abcdef.tmp",
+        ".clinvar-20261206",
+        ".transcripts-20261206",
+        ".transcripts-20261207",
+        ".transcripts.GRCh37.sqlite.integrity.0123456789abcdef.part-wal",
+        "transcript_windows.GRCh38.sqlite.tmp",
+        "transcripts.GRCh37.sqlite.part",
+    ]
+
+    dry = _clean(tmp_path, "--dry-run")
+    assert dry.exit_code == 0, dry.output
+    flat = _flat(dry.output)
+    assert ".transcripts-abc12345" in flat
+    assert ".transcripts.GRCh37.sqlite.integrity.0123456789abcdef.tmp" in flat
+    assert "Kept 4 item(s)" in flat
+    assert "Kept .clinvar-20261206: may be an interrupted update's leftovers" in flat
+    assert "Kept .transcripts-20261206: may be an interrupted update's leftovers" in flat
+    assert "Kept .transcripts-20261207: may be an interrupted update's leftovers" in flat
+
+    removed = _clean(tmp_path, "--yes")
+    assert removed.exit_code == 0, removed.output
+    assert not legit_tx.exists()
+    assert not root_integrity_tmp.exists()
+    assert (cross_clinvar / "transcripts.GRCh37.sqlite.gz").read_bytes() == b"keep-1"
+    assert (cross_tx / "clinicalAnnotations.zip").read_bytes() == b"keep-2"
+    assert legacy_tx_part.read_bytes() == b"keep-3"
+    assert legacy_win_tmp.read_bytes() == b"keep-4"
+    assert (
+        staged_tx_tmp_dir / ".transcripts.GRCh37.sqlite.0123456789abcdef.tmp"
+    ).read_bytes() == b"keep-5"
+    assert bogus_archive_integrity.read_bytes() == b"keep-6"
+    assert bogus_stamp_wal.read_bytes() == b"keep-7"

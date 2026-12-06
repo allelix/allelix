@@ -354,3 +354,227 @@ def test_later_build_hash_failure_preserves_its_pair_after_first_build_is_instal
         )
     assert any(build == "GRCh37" and kind == wrong_kind for build, kind, _ in requests)
     assert all(not path.exists() for _, _, path in requests)
+
+
+def test_db_update_repairs_missing_grch37_without_redownloading_grch38(tmp_path, monkeypatch):
+    """db update repairs a missing GRCh37 pair without re-downloading an already-ready GRCh38."""
+    from click.testing import CliRunner
+
+    from allelix.cli import db as db_mod
+    from allelix.cli import main
+
+    loader, annotator = _api()
+    data = tmp_path / "data"
+    data.mkdir()
+    payloads = {b: _payloads(tmp_path / "src" / b, b, f"rel-{b}") for b in BUILDS}
+    requests: list[tuple[str, str, Path]] = []
+    _both_transport(monkeypatch, loader, annotator, payloads, requests)
+
+    subject = annotator.TranscriptAnnotator(data)
+    assert set(p.name for p in subject.setup_destinations()) == {
+        "transcripts.GRCh38.sqlite",
+        "transcript_windows.GRCh38.sqlite",
+        "transcripts.GRCh37.sqlite",
+        "transcript_windows.GRCh37.sqlite",
+    }
+    subject.setup()
+    assert subject.cache_status().ready
+
+    # Remove GRCh37 pair; GRCh38 remains healthy so single-build is_ready() stays True,
+    # while cache_status() reports GRCh37 missing.
+    (data / "transcripts.GRCh37.sqlite").unlink()
+    (data / "transcript_windows.GRCh37.sqlite").unlink()
+    assert subject.is_ready()
+    assert subject.cache_status("GRCh38").ready
+    assert not subject.cache_status("GRCh37").ready
+    assert not subject.cache_status().ready
+
+    requests.clear()
+    monkeypatch.setattr(
+        db_mod, "get_annotators", lambda resolved, **_kw: [annotator.TranscriptAnnotator(resolved)]
+    )
+    res = CliRunner().invoke(main, ["db", "update", "--data-dir", str(data)])
+    assert res.exit_code == 0, res.output
+    assert "already current" not in res.output
+    assert {b for b, _k, _p in requests} == {"GRCh37"}
+    assert subject.cache_status().ready
+
+    # Ordinary db update now sees both builds ready and downloads nothing.
+    requests.clear()
+    res2 = CliRunner().invoke(main, ["db", "update", "--data-dir", str(data)])
+    assert res2.exit_code == 0, res2.output
+    assert "already current" in res2.output
+    assert requests == []
+
+    # --force refreshes both builds.
+    requests.clear()
+    res3 = CliRunner().invoke(main, ["db", "update", "--force", "--data-dir", str(data)])
+    assert res3.exit_code == 0, res3.output
+    assert {b for b, _k, _p in requests} == {"GRCh37", "GRCh38"}
+
+
+def test_cache_status_prioritizes_wal_across_builds(tmp_path, monkeypatch):
+    """Unbound cache_status() reports WAL on GRCh37 even when GRCh38 is ready or missing."""
+    import contextlib
+    import sqlite3
+
+    from allelix.databases.cache_state import CacheState
+
+    loader, annotator = _api()
+    data = tmp_path / "data"
+    data.mkdir()
+    payloads = {b: _payloads(tmp_path / "src" / b, b, f"rel-{b}") for b in BUILDS}
+    _both_transport(monkeypatch, loader, annotator, payloads, [])
+
+    subject = annotator.TranscriptAnnotator(data)
+    subject.setup()
+    with contextlib.closing(sqlite3.connect(data / "transcripts.GRCh37.sqlite")) as conn:
+        assert conn.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+
+    assert subject.cache_status().state is CacheState.WAL
+    assert subject.cache_status().path == data / "transcripts.GRCh37.sqlite"
+    (data / "transcripts.GRCh38.sqlite").unlink()
+    assert subject.cache_status().state is CacheState.WAL
+    assert subject.cache_status().path == data / "transcripts.GRCh37.sqlite"
+
+
+@pytest.mark.parametrize(
+    ("healthy_build", "missing_build"), [("GRCh38", "GRCh37"), ("GRCh37", "GRCh38")]
+)
+def test_db_update_write_destinations_target_only_missing_build_unless_forced(
+    tmp_path, monkeypatch, healthy_build, missing_build
+):
+    """Ordinary repair targets only the missing build's pair; --force targets both builds."""
+    from click.testing import CliRunner
+
+    from allelix.cli import db as db_mod
+    from allelix.cli import main
+
+    loader, annotator = _api()
+    data = tmp_path / "data"
+    data.mkdir()
+    payloads = {b: _payloads(tmp_path / "src" / b, b, f"rel-{b}") for b in BUILDS}
+    requests: list[tuple[str, str, Path]] = []
+    _both_transport(monkeypatch, loader, annotator, payloads, requests)
+
+    subject = annotator.TranscriptAnnotator(data)
+    subject.setup()
+    for kind in KINDS:
+        (data / f"{kind}.{missing_build}.sqlite").unlink()
+
+    missing_paths = tuple(data / f"{kind}.{missing_build}.sqlite" for kind in KINDS)
+    assert subject.setup_write_destinations(force=False) == missing_paths
+    assert set(subject.setup_write_destinations(force=True)) == set(subject.setup_destinations())
+
+    monkeypatch.setattr(
+        db_mod, "get_annotators", lambda resolved, **_kw: [annotator.TranscriptAnnotator(resolved)]
+    )
+    requests.clear()
+    res = CliRunner().invoke(main, ["db", "update", "--data-dir", str(data)])
+    assert res.exit_code == 0, res.output
+    assert {b for b, _k, _p in requests} == {missing_build}
+    assert subject.cache_status().ready
+
+
+@pytest.mark.parametrize(
+    ("healthy_build", "missing_build"), [("GRCh38", "GRCh37"), ("GRCh37", "GRCh38")]
+)
+def test_db_update_repairs_missing_build_when_healthy_peer_is_readonly(
+    tmp_path, monkeypatch, require_readonly_filesystem, healthy_build, missing_build
+):
+    """Mode-0444 healthy transcript pair must not block ordinary repair of the missing build."""
+    import os
+
+    from click.testing import CliRunner
+
+    from allelix.cli import db as db_mod
+    from allelix.cli import main
+
+    loader, annotator = _api()
+    data = tmp_path / "data"
+    data.mkdir()
+    payloads = {b: _payloads(tmp_path / "src" / b, b, f"rel-{b}") for b in BUILDS}
+    requests: list[tuple[str, str, Path]] = []
+    _both_transport(monkeypatch, loader, annotator, payloads, requests)
+
+    subject = annotator.TranscriptAnnotator(data)
+    subject.setup()
+    for kind in KINDS:
+        (data / f"{kind}.{missing_build}.sqlite").unlink()
+
+    healthy_paths = [data / f"{kind}.{healthy_build}.sqlite" for kind in KINDS]
+    monkeypatch.setattr(
+        db_mod, "get_annotators", lambda resolved, **_kw: [annotator.TranscriptAnnotator(resolved)]
+    )
+    try:
+        for p in healthy_paths:
+            p.chmod(0o444)
+            assert not os.access(p, os.W_OK)
+
+        # Ordinary db update preflights and fetches only the missing build.
+        requests.clear()
+        res = CliRunner().invoke(main, ["db", "update", "--data-dir", str(data)])
+        assert res.exit_code == 0, res.output
+        assert {b for b, _k, _p in requests} == {missing_build}
+        assert subject.cache_status().ready
+
+        # --force preflights both builds and stops cleanly before downloading on mode-0444 peer.
+        requests.clear()
+        forced = CliRunner().invoke(main, ["db", "update", "--force", "--data-dir", str(data)])
+        assert forced.exit_code != 0
+        assert requests == []
+    finally:
+        for p in healthy_paths:
+            if p.exists():
+                p.chmod(0o644)
+
+
+@pytest.mark.parametrize("extra_args", [[], ["--force"]], ids=["ordinary", "force"])
+def test_missing_transcript_does_not_mask_held_open_wal_window_during_db_update(
+    tmp_path, monkeypatch, extra_args
+):
+    """A missing transcript must not mask a held WAL window file (ordinary or --force)."""
+    import contextlib
+    import sqlite3
+
+    from click.testing import CliRunner
+
+    from allelix.cli import db as db_mod
+    from allelix.cli import main
+    from allelix.databases.cache_state import CacheState
+
+    loader, annotator = _api()
+    data = tmp_path / "data"
+    data.mkdir()
+    payloads = {b: _payloads(tmp_path / "src" / b, b, f"rel-{b}") for b in BUILDS}
+    requests: list[tuple[str, str, Path]] = []
+    _both_transport(monkeypatch, loader, annotator, payloads, requests)
+
+    subject = annotator.TranscriptAnnotator(data)
+    subject.setup()
+    win_path = data / "transcript_windows.GRCh37.sqlite"
+    tx_path = data / "transcripts.GRCh37.sqlite"
+    with contextlib.closing(sqlite3.connect(win_path)) as conn:
+        assert conn.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+    tx_path.unlink()
+
+    # Hold an active write lock on the WAL window DB so conversion cannot switch journal mode.
+    with contextlib.closing(sqlite3.connect(win_path, timeout=0.1)) as holder:
+        holder.execute("BEGIN IMMEDIATE")
+        assert subject.cache_status("GRCh37").state is CacheState.WAL
+        assert subject.cache_status("GRCh37").path == win_path
+        assert subject.cache_status().state is CacheState.WAL
+        assert subject.cache_status().path == win_path
+
+        requests.clear()
+        monkeypatch.setattr(
+            db_mod,
+            "get_annotators",
+            lambda resolved, **_kw: [annotator.TranscriptAnnotator(resolved)],
+        )
+        res = CliRunner().invoke(main, ["db", "update", *extra_args, "--data-dir", str(data)])
+        assert res.exit_code == 1, res.output
+        assert "WAL" in res.output
+        assert requests == []
+        assert not tx_path.exists()
+        holder.rollback()

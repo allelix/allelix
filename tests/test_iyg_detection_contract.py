@@ -86,3 +86,31 @@ def test_unknown_source_column_layouts_remain_rejected(tmp_path, ending, layout)
         rows = ["SNP_ID\tAllele1\tAllele2"] + [f"rs399998000{i}\tA\tG" for i in range(1, 6)]
     with pytest.raises(ParserNotFoundError):
         detect_parser(_file(tmp_path, rows, ending))
+
+
+def test_mixed_case_two_column_rsid_list_is_detected_and_normalized(tmp_path):
+    """Auto-detection recognizes mixed-case numeric rsIDs while keeping 3-row/80% thresholds."""
+    three_mixed = [
+        "RS3999980001\tAG",
+        "Rs3999980002\tCC",
+        "rS3999980003\tT",
+    ]
+    (tmp_path / "ok").mkdir()
+    path = _file(tmp_path / "ok", three_mixed)
+    parser = detect_parser(path)
+    assert parser.name == "rsid-genotype"
+    assert [v.rsid for v in parser.parse(path)] == [
+        "rs3999980001",
+        "rs3999980002",
+        "rs3999980003",
+    ]
+
+    # Non-rsID RS-prefixed vendor tokens do not count toward the 3-row / 80% rsID threshold.
+    (tmp_path / "below_count").mkdir()
+    with pytest.raises(ParserNotFoundError):
+        detect_parser(_file(tmp_path / "below_count", three_mixed[:2]))
+
+    (tmp_path / "below_share").mkdir()
+    below_share = [*three_mixed, "RSPO1\tAG", "rspo1\tCC"]
+    with pytest.raises(ParserNotFoundError):
+        detect_parser(_file(tmp_path / "below_share", below_share))
