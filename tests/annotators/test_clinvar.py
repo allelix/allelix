@@ -306,14 +306,11 @@ class TestInterpreterVersionStamp:
         finally:
             ann.close()
 
-    def test_prepare_cache_self_heals_null_tag_with_baked_current_marker(
+    def test_legacy_baked_iv_marker_is_rejected_without_tag(
         self, tmp_path: Path, build_synthetic_clinvar_cache
     ):
-        """The preserved benefit: a legacy cache that DID stamp its
-        interpreter version into remote_signal as `|iv:CURRENT` still
-        self-heals without a redownload. NULL tag + matching baked
-        marker means we have positive version evidence. The heal runs in
-        the update step, not in is_ready() (ADR-0048)."""
+        """Pre-2.x caches with `|iv:CURRENT` in remote_signal and NULL local_version_tag
+        stay outdated (no silent self-heal promotion in v3)."""
         build = "GRCh37"
         db_path = tmp_path / clinvar_db_filename(build)
         build_synthetic_clinvar_cache(db_path, build)
@@ -328,16 +325,8 @@ class TestInterpreterVersionStamp:
         ann = ClinVarAnnotator(tmp_path, builds=(build,))
         try:
             assert ann.is_ready() is False
-            assert ann.prepare_cache() is True
-            assert ann.is_ready() is True
-            with contextlib.closing(sqlite3.connect(db_path)) as conn:
-                row = conn.execute(
-                    "SELECT local_version_tag, remote_signal "
-                    "FROM database_versions WHERE name = ?",
-                    (clinvar_record_name(build),),
-                ).fetchone()
-            assert row[0] == f"iv:{CLINVAR_INTERPRETER_VERSION}"
-            assert row[1] == "md5:abc"  # |iv: marker scrubbed
+            assert ann.prepare_cache() is False
+            assert ann.is_ready() is False
         finally:
             ann.close()
 

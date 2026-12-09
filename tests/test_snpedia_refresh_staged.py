@@ -284,8 +284,17 @@ def test_reparse_publishes_a_parsed_cache(snpedia_only):
 
     after = SNPediaAnnotator(data)
     assert after.is_ready(), after.cache_status()
+    from allelix.databases.staging import CACHE_LOCK_FILENAME
+
     assert after.record_count() == rows
-    assert sorted(p.name for p in data.iterdir() if p.name.startswith(".")) == []
+    assert (
+        sorted(
+            p.name
+            for p in data.iterdir()
+            if p.name.startswith(".") and p.name != CACHE_LOCK_FILENAME
+        )
+        == []
+    )
 
 
 def test_refresh_leaves_no_raw_pages_published_mid_parse(snpedia_only, monkeypatch):

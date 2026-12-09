@@ -80,9 +80,21 @@ def _input(tmp_path: Path, rows: list[str], *, samples: str = "S", owned: bool =
 
 @pytest.fixture
 def data(tmp_path: Path) -> Path:
+    from allelix.databases.rsid_identity_loader import (
+        RSID_IDENTITY_DB_FILENAME,
+        write_identity_db,
+    )
+
     path = tmp_path / "data"
     path.mkdir()
     _write_clinvar(path)
+    write_identity_db(
+        [("rs900230001", "2", 2000, "T", "C", 2000, "T", "C", 0)],
+        path / RSID_IDENTITY_DB_FILENAME,
+        version="synthetic",
+        source_url="test://synthetic",
+        downloaded_at="2026-01-01T00:00:00Z",
+    )
     return path
 
 
@@ -95,13 +107,17 @@ def _analysis(
     keep_filtered: bool = False,
     build: str = "GRCh37",
 ):
-    return run_analysis(
-        src,
-        VcfParser(sample=sample, min_gq=min_gq, keep_filtered=keep_filtered),
-        [ClinVarAnnotator(data)],
-        build_override=build,
-        collect_vcf_write_inputs=True,
-    )
+    from allelix.annotators.rsid_identity import RsidIdentityAnnotator
+
+    with RsidIdentityAnnotator(data) as identity:
+        return run_analysis(
+            src,
+            VcfParser(sample=sample, min_gq=min_gq, keep_filtered=keep_filtered),
+            [ClinVarAnnotator(data)],
+            build_override=build,
+            identity=identity,
+            collect_vcf_write_inputs=True,
+        )
 
 
 def _write(src: Path, out: Path, result) -> int:

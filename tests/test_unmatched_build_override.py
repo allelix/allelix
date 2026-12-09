@@ -18,8 +18,8 @@ from allelix.databases._versions import CLINVAR_INTERPRETER_VERSION
 from allelix.databases.schema import CLINVAR_SCHEMA
 from allelix.utils.build_detect import KNOWN_SNP_POSITIONS
 
-COMMANDS = ("analyze", "methylation", "pharmacogenomics", "stats", "extract", "plink", "compare")
-REPORT_COMMANDS = COMMANDS[:3]
+COMMANDS = ("analyze", "stats", "extract", "plink", "compare")
+REPORT_COMMANDS = ("analyze",)
 
 
 def _data(path):

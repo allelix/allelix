@@ -683,9 +683,13 @@ def test_build_script_end_to_end(tmp_path: Path) -> None:
         }
         for build in ("GRCh37", "GRCh38"):
             expected = [
-                (chrom, pos37, ref37, alt37) if build == "GRCh37" else (chrom, pos38, ref38, alt38)
-                for _rsid, chrom, pos37, ref37, alt37, pos38, ref38, alt38 in ann.iter_placements(
+                (rsid, chrom, pos37, ref37, alt37)
+                if build == "GRCh37"
+                else (rsid, chrom, pos38, ref38, alt38)
+                for rsid, chrom, pos37, ref37, alt37, pos38, ref38, alt38 in ann.iter_placements(
                     ["rs1", "rs2", "rs3"]
                 )
             ]
-            assert list(ann.iter_build_placements(["rs1", "rs2", "rs3"], build)) == expected
+            assert list(ann.iter_build_placements_with_rsid(["rs1", "rs2", "rs3"], build)) == (
+                expected
+            )

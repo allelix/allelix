@@ -117,28 +117,46 @@ def test_unreadable_diff_baseline_is_refused_before_the_update_step(tmp_path, an
     assert calls == [], f"the update step ran before the baseline was refused: {calls}"
 
 
-@pytest.mark.parametrize("command", ["methylation", "pharmacogenomics"])
-def test_focused_commands_refuse_an_unknown_output_extension_first(
-    tmp_path, analyze_inputs, command
+@pytest.mark.parametrize("extra_args", [["--panel", "methylation"], ["--only", "clinpgx"]])
+def test_scoped_analyze_refuses_an_unknown_output_extension_first(
+    tmp_path, analyze_inputs, extra_args
 ):
     data, genome, calls = analyze_inputs
     result = CliRunner().invoke(
-        main, [command, str(genome), "--data-dir", str(data), "--output", str(tmp_path / "r.txt")]
+        main,
+        [
+            "analyze",
+            str(genome),
+            *extra_args,
+            "--data-dir",
+            str(data),
+            "--output",
+            str(tmp_path / "r.txt"),
+        ],
     )
     assert result.exit_code != 0
     assert "Cannot infer report format" in result.output, result.output
     assert calls == []
 
 
-@pytest.mark.parametrize("command", ["methylation", "pharmacogenomics"])
-def test_focused_commands_refuse_an_unusable_diff_baseline_first(
-    tmp_path, analyze_inputs, command
+@pytest.mark.parametrize("extra_args", [["--panel", "methylation"], ["--only", "clinpgx"]])
+def test_scoped_analyze_refuses_an_unusable_diff_baseline_first(
+    tmp_path, analyze_inputs, extra_args
 ):
     data, genome, calls = analyze_inputs
     baseline = tmp_path / "baseline.json"
     baseline.write_text("not json")
     result = CliRunner().invoke(
-        main, [command, str(genome), "--data-dir", str(data), "--diff", str(baseline)]
+        main,
+        [
+            "analyze",
+            str(genome),
+            *extra_args,
+            "--data-dir",
+            str(data),
+            "--diff",
+            str(baseline),
+        ],
     )
     assert result.exit_code != 0
     assert "Cannot parse" in result.output, result.output

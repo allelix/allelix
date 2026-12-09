@@ -430,16 +430,21 @@ not the Illumina or CSV parser.
 # Plain single-sample synthetic VCF
 allelix analyze tests/fixtures/mock_vcf.vcf --output /tmp/allelix-review/mock_vcf.json
 
-# Synthetic gVCF (reference blocks present, must be skipped at parse time)
+# Synthetic gVCF (ADR-0075 evaluates passing reference blocks at known SNV targets)
 allelix analyze tests/fixtures/mock_gvcf.g.vcf --output /tmp/allelix-review/mock_gvcf.json
 
 # Real-scale gVCF — HG00187 GATK-HC, ~19.3M lines, ~99.8% reference
-# blocks. Exercises the gVCF parser end-to-end at WGS scale, not just
-# the 823-byte synthetic. GRCh37 build (bare contigs). Two runs.
+# blocks. Exercises the gVCF parser and ADR-0075 SNV reference-block
+# assessment end-to-end at WGS scale, not just the 823-byte synthetic.
+# GRCh37 build (bare contigs). Two runs.
 
-# Run 3a: DEFAULTS (no --min-gq flag). Exercises the GQ floor on a
-# low-coverage (~4x) genome: all ~44K non-ref calls fail GQ >= 20,
-# producing 0 annotations and 28 high-value no-calls.
+# Run 3a: DEFAULTS (no --min-gq flag, --min-gq 20). Exercises the GQ floor
+# on a low-coverage (~4x) genome: all ~44K non-ref calls fail GQ >= 20 and
+# low-GQ reference blocks count covered targets in gvcf_block_low_quality_targets,
+# while passing blocks (GQ/GQX >= 20) still assess reference-actionable SNV
+# targets (ClinPGx, SNPedia, GWAS Catalog, and ClinVar reference-carried SNV
+# loci) under ADR-0075 (use --min-gq 10 to lower the block/call floor without
+# disabling quality gating entirely).
 allelix analyze test_data/real/vcf/HG00187_gatkhc.g.vcf.gz \
   --build grch37 \
   --output /tmp/allelix-review/hg00187_gatk_default.json \
@@ -1007,19 +1012,18 @@ allelix analyze test_data/real/23andme/user1190_v5.txt --output /tmp/allelix-rev
 
 Open `/tmp/allelix-review/report.html` in a browser. Verify:
 
-- Table renders without horizontal overflow
-- rsID column is sticky when scrolling
-- Columns are sortable (click headers)
-- Review Status column appears for ClinVar rows
-- Pop. Freq, AM and CADD columns are present and populated on this
+- 5-column primary table (Magnitude, Gene, Genotype, Repute, Summary) renders without horizontal overflow and is sortable by header click
+- Clicking a row opens the sliding detail drawer showing full per-source enrichment (Review Status, Zygosity, Pop. Freq, AlphaMissense, CADD, MANE consequence, and ClinVar detail)
+- Pop. Freq, AM and CADD values in the detail drawer are populated on this
   GRCh37 input wherever the rsID identity table translates the allele to
   GRCh38 (palindromic sites and alleles that became the GRCh38 reference
   stay empty)
 - ClinPGx AM scores show dimmed caveat indicator
 - Row borders are color-coded (red = pathogenic, green = benign)
-- Zygosity column shows Heterozygous / Homozygous / Hemizygous / Half call for each row; JSON `zygosity` holds the codes (`heterozygous`, `homozygous`, `hemizygous`, `half_call`, `no_call`)
-- On a GRCh38 enrichment report, CADD scores are color-coded (red ≥30,
+- Zygosity displays Heterozygous / Homozygous / Hemizygous / Hemizygous (over deletion) / Half call; JSON `zygosity` holds the codes (`heterozygous`, `homozygous`, `hemizygous`, `hemizygous_deletion`, `half_call`, `no_call`)
+- On a GRCh38 enrichment report, CADD scores in the detail drawer are color-coded (red ≥30,
   orange ≥20, gray <20) with tooltips
+- `@media print` summary (`#print-summary`) renders cleanly with repeating branded header and footer
 - "Reading This Report" section is present
 - Regulatory notice is present
 
@@ -1063,7 +1067,7 @@ print(f\"ClinPGx attribution URL: {[x.get('source_url') for x in clinpgx]}\")
 "
 ```
 
-**Expected:** Schema version 16 for 2.8.0, which is also the
+**Expected:** Schema version `19` for `3.0.0`, which matches the
 `SCHEMA_VERSION` constant in `allelix/reports/json_report.py` (ADR-0033
 governs schema bump policy). This is the
 GRCh38 `enrichment_check.json` produced in §7: multiple sources are
@@ -1085,17 +1089,17 @@ allelix extract --snps rs1801133,rs429358,rs7412 test_data/real/23andme/user1190
 **Expected:** Stats shows SNP count, no-call rate, het rate. Extract
 returns the requested SNPs with genotypes.
 
-### 9a. Focused subcommands
+### 9a. Scoped analysis modes (`--panel` and `--only`)
 
 ```bash
-allelix methylation test_data/real/23andme/user1190_v5.txt
+allelix analyze test_data/real/23andme/user1190_v5.txt --panel methylation --only clinvar,clinpgx,snpedia --min-magnitude 3
 ```
 
 **Expected:** Methylation pathway report with annotations from the
 methylation gene panel. Non-zero annotation count.
 
 ```bash
-allelix pharmacogenomics test_data/real/23andme/user1190_v5.txt
+allelix analyze test_data/real/23andme/user1190_v5.txt --only clinpgx --min-magnitude 3
 ```
 
 **Expected:** ClinPGx-focused report. Non-zero annotation count.
@@ -1554,9 +1558,12 @@ allelix analyze test_data/real/vcf/HG002_GRCh37_benchmark.vcf.gz \
 # Two runs. Their outputs carry a _s19 suffix: §5i runs the same file at
 # the default --min-magnitude under the plain names.
 #
-# 3a: DEFAULTS (no --min-gq flag). Exercises the GQ floor on a
-# low-coverage (~4x) genome: all ~44K non-ref calls fail GQ >= 20,
-# producing 0 annotations and 28 high-value no-calls.
+# 3a: DEFAULTS (no --min-gq flag, --min-gq 20). Exercises the GQ floor
+# on a low-coverage (~4x) genome: all ~44K non-ref calls fail GQ >= 20,
+# low-GQ reference blocks count covered targets in gvcf_block_low_quality_targets,
+# and any passing blocks (GQ/GQX >= 20) still assess reference-actionable SNV
+# targets (ClinPGx, SNPedia, GWAS Catalog, and ClinVar reference-carried SNV
+# loci) under ADR-0075 (compare with --min-gq 10 or --min-gq 0).
 allelix analyze test_data/real/vcf/HG00187_gatkhc.g.vcf.gz \
   --build grch37 \
   --min-magnitude 0 \
@@ -1564,9 +1571,9 @@ allelix analyze test_data/real/vcf/HG00187_gatkhc.g.vcf.gz \
   --report-format json
 #
 # 3b: --min-gq 0. Disables the GQ floor and exercises the annotation
-# path on position-based resolution. Expected: exit 0 and non-zero
-# annotations; the ground-truth harness below (`hg00187_gatkhc_gvcf`)
-# checks this run against its floors.
+# path on position-based resolution and ADR-0075 gVCF reference-block
+# expansion. Expected: exit 0 and non-zero annotations; the ground-truth
+# harness below (`hg00187_gatkhc_gvcf`) checks this run against its floors.
 allelix analyze test_data/real/vcf/HG00187_gatkhc.g.vcf.gz \
   --build grch37 \
   --min-magnitude 0 \
@@ -1576,11 +1583,11 @@ allelix analyze test_data/real/vcf/HG00187_gatkhc.g.vcf.gz \
 # This file is GATK-HC raw output (no rsIDs in ID column), so all
 # hits come via position-based ClinVar + rsID-less resolution
 # rather than the rsID fast-path used by Step 2. ~19.3M lines in
-# the input, ~99.8% are reference blocks that the parser must skip,
-# leaving ~44K non-ref variants. Exercises the gVCF parser
-# (reference-block skip, alt,<NON_REF> handling, explicit 0/0
-# records kept only at target and ClinVar reference-carried sites,
-# ADR-0064) at real WGS scale. Annotation totals here are small
+# the input, ~99.8% are reference blocks, leaving ~44K non-ref
+# variants. Exercises the gVCF parser (ADR-0075 SNV reference-block
+# assessment with min(GQ, GQX) / MIN_DP gating, alt,<NON_REF> handling,
+# explicit 0/0 records kept at target and ClinVar reference-carried
+# sites, ADR-0064) at real WGS scale. Annotation totals here are small
 # (tens, not thousands) — see floors below.
 
 # 4. 1000 Genomes chr22 multisample — --sample binding
@@ -1737,7 +1744,7 @@ same harness as §7 checks each report against the file it analysed
 and both HG00187 runs) are translated through the rsID identity table
 by locus and alleles. Denominators: each GRCh38 report and
 `giab_grch37` must have enriched rows; the HG00187 runs are too small to
-require any (the default run has no annotations at all), so they pass
+require any (at default `--min-gq 20` non-ref calls are filtered out, leaving only any passing reference-block targets), so they pass
 `--allow-empty`. `hg002_gvcf` is checked when the optional gVCF was run.
 
 ```bash
@@ -1823,7 +1830,7 @@ Verify:
     record-level `ALLELIX_CLINVAR_REF`, `ALLELIX_ORIGINAL_ID` and
     `ALLELIX_FILTER`, when present, are `Number=1`
   - [ ] Provenance block: `##ALLELIX_Version=<current version>`,
-    `##ALLELIX_VCF_SchemaVersion=0.8.0`,
+    `##ALLELIX_VCF_SchemaVersion=1.0.0`,
     `##ALLELIX_SkippedSources=` (each skipped source and its reason, or `none`),
     `##ALLELIX_InputMethod=<ID=array-imputed|vcf-imputed,Description="...">`
     (only for an imputed input; a measured input has none),
@@ -1982,7 +1989,7 @@ input file and the same database caches.
 Verify:
 
 - [ ] `##ALLELIX_Version` — Allelix version string
-- [ ] `##ALLELIX_VCF_SchemaVersion` — the output-contract version (0.8.0)
+- [ ] `##ALLELIX_VCF_SchemaVersion` — the output-contract version (1.0.0)
 - [ ] `##ALLELIX_InputMethod` — present only for an imputed input (absent for this mock VCF)
 - [ ] `##ALLELIX_SkippedSources` — each skipped source and its reason, or `none`
 - [ ] One `##ALLELIX_Database=<Name=X,Version=Y>` per annotator used
@@ -2114,8 +2121,10 @@ All of the following must be true:
 - [ ] **Wrong-allele safety invariants**: `scripts/check_wrong_allele.py` exits 0 on the §7 GRCh38 and GRCh37 reports: every attached gnomAD AF, AlphaMissense score and CADD score is the database value for the carried allele at its GRCh38 key (GRCh37 keys translated through the identity table by locus and alleles), with 0 non-direct, 0 mismatch and 0 unresolved rows and a non-zero denominator; the real GRCh37 consumer report has non-zero gnomAD / AM / CADD enrichment with their provenance and the rsID identity table listed; ClinVar emits one row per (variant, SCV submission) — the per-SCV pairing structurally retires the Frankenstein-pair hazard of the old VCF loader (v2.2 per-SCV TSV loader)
 - [ ] **ClinVar significance-sentinel ship-gate (§7b)**: post-`db update` sentinel scan returns 0 rows on both clinvar.GRCh37.sqlite and clinvar.GRCh38.sqlite — `LOWER(clinical_significance) IN ('-', '', 'not specified', 'no classification provided', 'other', 'association', 'association not found')` (case-insensitive, matching the loader's `.lower()` check) — and rs137854557 carries a real classification. Set MUST match `_CLINVAR_PLACEHOLDER_CLNSIGS` in `databases/manager.py` — never broaden one without broadening the other (`not provided` is intentionally excluded; it maps to 2.0 in `_CLNSIG_MAGNITUDE`, safe below the floor). v2.2.1 added the three non-classification curatorial terms. Denylist form is reactive; durable allowlist form lives in the CLNSIG drift test (`test_clinvar_clnsig_drift.py`)
 - [ ] **Terminal report**: bare-min columns only (`rsID | Gene? | Source | Significance | Mag | GT | Condition?`); Review Status / Zygosity / Freq / AM / CADD intentionally absent (still present in HTML/JSON)
-- [ ] HTML report renders correctly in a browser; "Annotators:" subtitle uses display names (ClinPGx, not pharmgkb); enrichment columns (Review Status, Zygosity, Freq, AM, CADD) are present, and populated on GRCh37 input wherever the rsID identity table translates the allele
-- [ ] JSON report has schema version 18, with `input.build_source` and `input.build_evidence`; `sources` lists all eight registered sources with a state, and `report_warnings` has no `clinvar_skipped` entry when ClinVar ran (other entries, such as `input_trailing_bytes` or `forced_format`, are checked on their own merits, §5n); the GRCh38 `enrichment_check.json` and the paired GRCh37 consumer report both have non-zero gnomAD + AM + CADD enrichment with provenance (GRCh37 through the rsID identity table); structured GWAS fields are populated (`annotation.trait` non-empty on GWAS rows, `p_value` parses as float when published, `phecode` populated when the upstream trait carried one); `panel_coverage` appears when `--filter-file` is used, as `{requested, counts, variants}` with the four counts (`annotated`, `typed_no_annotation`, `no_call`, `not_on_chip`) summing to `requested`; array reports have `input.array_quality` and, when ClinVar ran, `input.probe_classes` with `i_probes_at_plp_loci`, `di_calls_at_plp_rsids`, `foreign_allele_calls_at_plp_loci` and `unknown_allele_calls_at_plp_loci` (null for VCF input); `license_attributions[].source` shows "ClinPGx" with `source_url` `https://www.clinpgx.org`
+- [ ] HTML report renders correctly in a browser; 5-column primary table (Magnitude, Gene, Genotype, Repute, Summary) opens the sliding detail drawer with Review Status, Zygosity (including `hemizygous_deletion`), Freq, AM, and CADD populated on GRCh37 input wherever the rsID identity table translates the allele; "Annotators:" subtitle uses display names (ClinPGx, not pharmgkb); `@media print` summary renders cleanly without duplicate `.empty` notices
+- [ ] **Multi-page branded print visual sign-off (ADR-0077):** Print/save dense HTML reports to PDF on both **Letter** and **A4** paper in **Chromium, Firefox, and Safari**; verify repeating inline SVG brand header (`<thead>`) and non-diagnostic footer (`<tfoot>`) across pages, no clipped/overlapped rows, `.details-summary` hidden, single `pgx-notice`, and the final safety/unchecked entry intact on the last page
+- [ ] **Homebrew tap live install sign-off (ADR-0077):** After publishing to `allelix/homebrew-tap`, verify `brew install allelix/tap/allelix` and `allelix --version` on a live macOS runner (confirming offline core-dependency sdist installation under `--no-binary :all: --no-build-isolation` with zero `pysam`/`htslib`/`cython` dependencies)
+- [ ] JSON report has schema version 19, with `input.build_source` and `input.build_evidence`; `sources` lists all nine registered sources with a state, and `report_warnings` has no `clinvar_skipped` entry when ClinVar ran (other entries, such as `input_trailing_bytes` or `forced_format`, are checked on their own merits, §5n); the GRCh38 `enrichment_check.json` and the paired GRCh37 consumer report both have non-zero gnomAD + AM + CADD enrichment with provenance (GRCh37 through the rsID identity table); structured GWAS fields are populated (`annotation.trait` non-empty on GWAS rows, `p_value` parses as float when published, `phecode` populated when the upstream trait carried one); `panel_coverage` appears when `--filter-file` is used, as `{requested, counts, variants}` with the four counts (`annotated`, `typed_no_annotation`, `no_call`, `not_on_chip`) summing to `requested`; array reports have `input.array_quality` and, when ClinVar ran, `input.probe_classes` with `i_probes_at_plp_loci`, `di_calls_at_plp_rsids`, `foreign_allele_calls_at_plp_loci` and `unknown_allele_calls_at_plp_loci` (null for VCF input); `license_attributions[].source` shows "ClinPGx" with `source_url` `https://www.clinpgx.org`
 - [ ] **ClinVar forward-strand matching (ADR-0035)**: a call matches only when its REF equals ClinVar's at the same forward position and it carries the ALT; a complemented reading of the same het carrier gets no ClinVar annotation (counted as a REF mismatch on VCF input); on the step 7d fixture, whose site's reference does not carry a ClinVar allele, hom-ref on either strand produces zero annotations (at a reference-carried site such as F5 rs6025 on GRCh37, a `0/0` call is assessed for the allele the reference carries, docs/formats.md); a `variant.ref` that fits neither strand abstains (sanity check at step 7d)
 - [ ] Config system gates SNPedia on `license.commercial`: the commercial-mode report has no SNPedia provenance or rows, §5a's personal-mode report has SNPedia, and `license.commercial` is back to its previous value
 - [ ] GWAS effect-type gate: only positively identified bare odds ratios
@@ -2138,8 +2147,9 @@ All of the following must be true:
       executed` step parses the generated JUnit XML and confirms
       `test_no_new_clnsig_values_in_live_cache` executed and passed,
       never skipped or merely absent; require that step to be green.
-- [ ] `methylation`, `pharmacogenomics`, and `compare` subcommands produce
-      output (`pharmacogenomics --help` says "ClinPGx-style sources"); the
+- [ ] `analyze --panel methylation --only clinvar,clinpgx,snpedia --min-magnitude 3`,
+      `analyze --only clinpgx --min-magnitude 3`, and `compare` commands produce
+      output (`analyze --help` documents `--panel` and `--only`); the
       user1190 cross-format comparison has zero `Discordant` and zero
       `Strand-flip match` rows. Its headline percentage includes no-calls and
       is not the pass criterion.

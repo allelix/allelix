@@ -18,7 +18,7 @@ from allelix.annotators.base import (
     variant_locus,
 )
 from allelix.databases._versions import PHARMGKB_INTERPRETER_VERSION
-from allelix.databases.cache_state import CacheState, CacheStatus, cache_state, connect_readonly
+from allelix.databases.cache_state import CacheStatus, cache_state, connect_readonly
 from allelix.databases.cpic_loader import (
     fetch_cpic_allele_functions,
     fetch_cpic_remote_signal,
@@ -29,6 +29,7 @@ from allelix.databases.manager import (
     get_database_info,
     head_request_headers,
     http_signal,
+    last_probe_failure_reason,
     update_remote_signal,
 )
 from allelix.databases.pharmgkb_loader import (
@@ -40,7 +41,6 @@ from allelix.databases.pharmgkb_loader import (
     _normalize_genotype,
     load_pharmgkb_tsv,
     pharmgkb_content_hash,
-    schema_is_current,
     stored_content_hash,
 )
 from allelix.databases.staging import owned_directory
@@ -295,8 +295,10 @@ class PharmGKBAnnotator(Annotator):
         url = PHARMGKB_CLINICAL_URL
         signal = self.fetch_remote_signal()
         if signal is None and not force:
+            why = getattr(self, "last_freshness_error", None)
+            detail = f" ({why})" if why else ""
             msg = (
-                "cannot verify remote freshness signal. "
+                f"cannot verify remote freshness signal{detail}. "
                 "Refresh aborted to avoid persisting an incomplete cache stamp. "
                 "Retry, or pass --force if you accept that next `db update` "
                 "will re-download to re-establish the signal."
@@ -372,6 +374,43 @@ class PharmGKBAnnotator(Annotator):
         rows = self._connection().execute("SELECT DISTINCT rsid FROM pharmgkb_annotations")
         return (rsid for (rsid,) in rows if rsid)
 
+    def curated_genes(self) -> frozenset[str]:
+        """Upper-cased gene symbols curated in ``pharmgkb_annotations``."""
+        if not self.is_ready():
+            return frozenset()
+        rows = self._connection().execute(
+            "SELECT DISTINCT gene FROM pharmgkb_annotations WHERE gene IS NOT NULL AND gene != ''"
+        )
+        out: set[str] = set()
+        for (gene_text,) in rows:
+            for part in str(gene_text).replace(";", ",").split(","):
+                tok = part.strip().upper()
+                if tok:
+                    out.add(tok)
+        return frozenset(out)
+
+    def reference_block_allele_masks(self) -> Iterable[tuple[str, int]]:
+        """Stream ``(rsid, ref_base_mask)`` for ref-actionable ClinPGx SNV sites (ADR-0075)."""
+        if not self.is_ready():
+            return ()
+        from allelix.annotators.base import REF_PAIR_MASK
+
+        rows = self._connection().execute(
+            "SELECT DISTINCT rsid, genotype FROM pharmgkb_annotations WHERE is_nonfinding = 0"
+        )
+
+        def _iter() -> Iterator[tuple[str, int]]:
+            for rsid, geno in rows:
+                if not rsid or not geno:
+                    continue
+                clean = geno.replace("/", "").replace("|", "").strip().upper()
+                if len(clean) == 1 and clean in REF_PAIR_MASK:
+                    yield (rsid, REF_PAIR_MASK[clean])
+                elif len(clean) == 2 and clean[0] == clean[1] and clean[0] in REF_PAIR_MASK:
+                    yield (rsid, REF_PAIR_MASK[clean[0]])
+
+        return _iter()
+
     def is_ready(self) -> bool:
         """True iff a ClinPGx SQLite cache exists with current schema and interpreter stamp.
 
@@ -393,23 +432,6 @@ class PharmGKBAnnotator(Annotator):
             tables=("pharmgkb_annotations", *sorted(_REQUIRED_PHARMGKB_TABLES)),
             columns={"pharmgkb_annotations": _REQUIRED_PHARMGKB_COLUMNS},
         )
-
-    def prepare_cache(self) -> bool:
-        """Self-heal a pre-mechanism cache whose baked stamp is the current version.
-
-        Pre-mechanism caches (tag missing, version baked into
-        ``remote_signal``) get a one-shot stamp update when the baked
-        version is the current one and the schema is current; any other
-        outdated cache is left for ``db update`` to rebuild.
-        """
-        if self.cache_status().state is not CacheState.OUTDATED:
-            return False
-        info = get_database_info(self._db_path, "pharmgkb")
-        if info is None or info.get("local_version_tag"):
-            return False
-        if not schema_is_current(self._db_path):
-            return False
-        return _stamp_existing_pharmgkb_cache(self._db_path)
 
     def version(self) -> str | None:
         """Cached database version (download date, or version supplied to load)."""
@@ -443,11 +465,14 @@ class PharmGKBAnnotator(Annotator):
         so the cache is still refreshable (and the mismatch when CPIC
         recovers triggers a re-download automatically).
         """
+        self.last_freshness_error: str | None = None
         headers = head_request_headers(PHARMGKB_CLINICAL_URL)
         if headers is None:
+            self.last_freshness_error = last_probe_failure_reason()
             return None
         pgkb_signal = http_signal(headers)
         if pgkb_signal is None:
+            self.last_freshness_error = "answered without a freshness header"
             return None
 
         cpic_signal = fetch_cpic_remote_signal()
@@ -618,150 +643,112 @@ class PharmGKBAnnotator(Annotator):
         relevant = [v for v in variants if not v.is_no_call and v.rsid in known_rsids]
         if not relevant:
             return
-        if self._reference_prefetch is not None:
-            self._reference_prefetch(relevant)
-        # Pre-filter per-variant: only candidates whose genotype is normalizable
-        # and that pass the ClinVar REF homref check.
-        candidates: list[tuple[Variant, str]] = []
-        for variant in relevant:
-            user_geno = _normalize_genotype(variant.allele1 + variant.allele2)
-            if user_geno is None:
-                continue
-            if is_clinvar_homref(variant, self._clinvar_ref_provider):
-                continue
-            candidates.append((variant, user_geno))
-
-        if not candidates:
-            return
-        rsids = sorted({v.rsid for v, _ in candidates})
-        palindromic_set: set[str] = set()
-        if self._palindromic_provider is not None:
-            palindromic_set = self._palindromic_provider(set(rsids))
-        site_genotypes = self._site_genotypes(rsids)
-        readings = self._site_readings([v for v, _ in candidates], site_genotypes)
-
-        conn = self._connection()
-        rows_by_rsid: dict[str, list[tuple]] = {}
-        for start in range(0, len(rsids), _BATCH_CHUNK):
-            chunk = rsids[start : start + _BATCH_CHUNK]
-            placeholders = ",".join("?" * len(chunk))
-            cursor = conn.execute(
-                f"SELECT rsid, genotype, gene, drugs, phenotype, phenotype_category, "
-                f"annotation_text, level_of_evidence, score, pgkb_annotation_id "
-                f"FROM pharmgkb_annotations "
-                f"WHERE rsid IN ({placeholders}) AND is_nonfinding = 0",
-                chunk,
-            )
-            for row in cursor:
-                rows_by_rsid.setdefault(row[0], []).append(row[1:])
-
-        for (variant, _user_geno), reading in zip(candidates, readings, strict=True):
-            rows = rows_by_rsid.get(variant.rsid)
-            if not rows:
-                continue
-            met = _genotypes_met(
-                variant,
-                site_genotypes.get(variant.rsid, []),
-                site_palindromic=variant.rsid in palindromic_set,
-                site_reading=reading,
-            )
-            if met is None:
-                self._ambiguous_strand_calls += 1
-                continue
-            user_diploid = diploid_label(variant)
-            for row in rows:
-                (
-                    geno,
-                    gene,
-                    drugs,
-                    phenotype,
-                    _phenotype_category,
-                    annotation_text,
-                    level_of_evidence,
-                    _score,
-                    pgkb_annotation_id,
-                ) = row
-                # ADR-0035: the genotypes this call meets by its one reading
-                # (``_genotypes_met``; see annotate()).
-                if geno.upper() not in met:
+        ref_owner = getattr(self._reference_prefetch, "__self__", None)
+        batch_scope = getattr(ref_owner, "batch_scope", None)
+        scope_ctx = batch_scope() if callable(batch_scope) else contextlib.nullcontext()
+        out: list[Annotation] = []
+        with scope_ctx:
+            if self._reference_prefetch is not None:
+                self._reference_prefetch(relevant)
+            # Pre-filter per-variant: only candidates whose genotype is normalizable
+            # and that pass the ClinVar REF homref check.
+            candidates: list[tuple[Variant, str]] = []
+            for variant in relevant:
+                user_geno = _normalize_genotype(variant.allele1 + variant.allele2)
+                if user_geno is None:
                     continue
-                sig_label = level_of_evidence.strip().lower() or "unknown"
-                description_parts = [f"ClinPGx: {drugs}"] if drugs else ["ClinPGx"]
-                if phenotype:
-                    description_parts.append(phenotype)
-                if annotation_text:
-                    description_parts.append(annotation_text)
-                description = " — ".join(description_parts)
-                references = (
-                    [f"pharmgkb:annotation/{pgkb_annotation_id}"] if pgkb_annotation_id else []
+                if is_clinvar_homref(variant, self._clinvar_ref_provider):
+                    continue
+                candidates.append((variant, user_geno))
+
+            if not candidates:
+                return
+            rsids = sorted({v.rsid for v, _ in candidates})
+            palindromic_set: set[str] = set()
+            if self._palindromic_provider is not None:
+                palindromic_set = self._palindromic_provider(set(rsids))
+            site_genotypes = self._site_genotypes(rsids)
+            readings = self._site_readings([v for v, _ in candidates], site_genotypes)
+
+            conn = self._connection()
+            rows_by_rsid: dict[str, list[tuple]] = {}
+            for start in range(0, len(rsids), _BATCH_CHUNK):
+                chunk = rsids[start : start + _BATCH_CHUNK]
+                placeholders = ",".join("?" * len(chunk))
+                cursor = conn.execute(
+                    f"SELECT rsid, genotype, gene, drugs, phenotype, phenotype_category, "
+                    f"annotation_text, level_of_evidence, score, pgkb_annotation_id "
+                    f"FROM pharmgkb_annotations "
+                    f"WHERE rsid IN ({placeholders}) AND is_nonfinding = 0",
+                    chunk,
                 )
-                alt, reference_carries_alt = carried_alt(
-                    variant, variant.allele1, variant.allele2, self._normal_allele_provider
+                for row in cursor:
+                    rows_by_rsid.setdefault(row[0], []).append(row[1:])
+
+            for (variant, _user_geno), reading in zip(candidates, readings, strict=True):
+                rows = rows_by_rsid.get(variant.rsid)
+                if not rows:
+                    continue
+                met = _genotypes_met(
+                    variant,
+                    site_genotypes.get(variant.rsid, []),
+                    site_palindromic=variant.rsid in palindromic_set,
+                    site_reading=reading,
                 )
-                yield Annotation(
-                    source=self.name,
-                    rsid=variant.rsid,
-                    significance=f"pharmgkb_loe_{sig_label}",
-                    category="pharma",
-                    magnitude=_magnitude(level_of_evidence),
-                    description=description,
-                    attribution=self.attribution,
-                    genotype_match=user_diploid,
-                    references=references,
-                    condition=phenotype or "",
-                    gene=gene or "",
-                    alt=alt,
-                    locus_ref=variant.ref,
-                    reference_carries_alt=reference_carries_alt,
-                    carried_alleles=(variant.allele1, variant.allele2),
-                    locus=variant_locus(variant),
-                )
-
-
-def _stamp_existing_pharmgkb_cache(db_path: Path) -> bool:
-    """One-shot migration: stamp ``local_version_tag`` on a ClinPGx cache.
-
-    Handles legacy caches with ``|iv:N`` baked into ``remote_signal``
-    by moving the tag and cleaning the signal, but only when ``N`` is the
-    current interpreter version. A cache without the marker, or with
-    another ``N``, has unknown or old data: it is left unstamped and the
-    caller re-ingests or re-downloads it. Returns True if the current
-    interpreter version is now stamped.
-    """
-    import contextlib
-
-    from allelix.databases.manager import _ensure_local_version_tag_column, parse_baked_version
-
-    if not db_path.exists():
-        return False
-    tag = f"iv:{PHARMGKB_INTERPRETER_VERSION}"
-    try:
-        with contextlib.closing(sqlite3.connect(db_path)) as conn:
-            _ensure_local_version_tag_column(conn)
-            row = conn.execute(
-                "SELECT remote_signal, local_version_tag "
-                "FROM database_versions WHERE name='pharmgkb'"
-            ).fetchone()
-            if not row:
-                return False
-            sig, existing_tag = row
-            if existing_tag == tag:
-                return True
-            if existing_tag is not None:
-                return False
-            if parse_baked_version(sig, "iv") != PHARMGKB_INTERPRETER_VERSION:
-                return False
-            clean_signal = (sig or "").split("|iv:")[0]
-            conn.execute(
-                "UPDATE database_versions "
-                "SET remote_signal = ?, local_version_tag = ? "
-                "WHERE name = 'pharmgkb'",
-                (clean_signal, tag),
-            )
-            conn.commit()
-        return True
-    except (sqlite3.OperationalError, sqlite3.DatabaseError):
-        return False
+                if met is None:
+                    self._ambiguous_strand_calls += 1
+                    continue
+                user_diploid = diploid_label(variant)
+                for row in rows:
+                    (
+                        geno,
+                        gene,
+                        drugs,
+                        phenotype,
+                        _phenotype_category,
+                        annotation_text,
+                        level_of_evidence,
+                        _score,
+                        pgkb_annotation_id,
+                    ) = row
+                    # ADR-0035: the genotypes this call meets by its one reading
+                    # (``_genotypes_met``; see annotate()).
+                    if geno.upper() not in met:
+                        continue
+                    sig_label = level_of_evidence.strip().lower() or "unknown"
+                    description_parts = [f"ClinPGx: {drugs}"] if drugs else ["ClinPGx"]
+                    if phenotype:
+                        description_parts.append(phenotype)
+                    if annotation_text:
+                        description_parts.append(annotation_text)
+                    description = " — ".join(description_parts)
+                    references = (
+                        [f"pharmgkb:annotation/{pgkb_annotation_id}"] if pgkb_annotation_id else []
+                    )
+                    alt, reference_carries_alt = carried_alt(
+                        variant, variant.allele1, variant.allele2, self._normal_allele_provider
+                    )
+                    out.append(
+                        Annotation(
+                            source=self.name,
+                            rsid=variant.rsid,
+                            significance=f"pharmgkb_loe_{sig_label}",
+                            category="pharma",
+                            magnitude=_magnitude(level_of_evidence),
+                            description=description,
+                            attribution=self.attribution,
+                            genotype_match=user_diploid,
+                            references=references,
+                            condition=phenotype or "",
+                            gene=gene or "",
+                            alt=alt,
+                            locus_ref=variant.ref,
+                            reference_carries_alt=reference_carries_alt,
+                            carried_alleles=(variant.allele1, variant.allele2),
+                            locus=variant_locus(variant),
+                        )
+                    )
+        yield from out
 
 
 def _genotypes_met(

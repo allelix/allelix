@@ -931,15 +931,29 @@ class TestFastPathSlowPathParity:
         keep_filtered: bool,
         watch_loci: set[tuple[str, int]],
         ref_targets: set[tuple[str, int]],
+        block_targets: set[tuple[str, int]] | None = None,
+        panel_rsids: frozenset[str] = frozenset(),
+        panel_placements: dict[str, frozenset[tuple[str, int, str]]] | None = None,
+        panel_snv_placements: dict[str, frozenset[tuple[str, int, str]]] | None = None,
+        min_gq: int = 20,
     ) -> dict[str, object]:
-        parser = VcfParser(keep_filtered=keep_filtered)
+        parser = VcfParser(keep_filtered=keep_filtered, min_gq=min_gq)
         if watch_loci:
             parser.watch(watch_loci, set())
-        if ref_targets:
+        if ref_targets or block_targets:
             by_chrom: dict[str, list[int]] = {}
             for chrom, pos in sorted(ref_targets):
                 by_chrom.setdefault(chrom, []).append(pos)
-            parser.watch_reference_targets(by_chrom)
+            by_chrom_block: dict[str, list[int]] = {}
+            for chrom, pos in sorted(block_targets or ()):
+                by_chrom_block.setdefault(chrom, []).append(pos)
+            parser.watch_reference_targets(by_chrom, block_loci=by_chrom_block)
+        if panel_rsids:
+            parser.watch_panel(
+                panel_rsids,
+                panel_placements,
+                snv_placements=panel_snv_placements,
+            )
         variants = list(parser.parse(vcf))
         stats = parser.quality_stats
         assert stats is not None
@@ -973,6 +987,11 @@ class TestFastPathSlowPathParity:
             "no_genotype_rows": stats.no_genotype_rows,
             "unusable_genotype_calls": stats.unusable_genotype_calls,
             "is_gvcf": stats.is_gvcf,
+            "gvcf_block_target_calls": stats.gvcf_block_target_calls,
+            "gvcf_block_low_quality_targets": stats.gvcf_block_low_quality_targets,
+            "gvcf_block_hits": {k: list(v) for k, v in parser.gvcf_block_hits.items()},
+            "gvcf_block_hits_wide": list(parser.gvcf_block_hits_wide),
+            "panel_observations": dict(parser.panel_observations),
             "reference_calls": {k: dict(v) for k, v in stats.reference_calls.items()},
             "reference_record_index": dict(stats.reference_record_index),
             "reference_target_calls": list(parser.reference_target_calls),
@@ -1092,6 +1111,117 @@ class TestFastPathSlowPathParity:
             610: ("rs1801133", ("VG01S1234",)),
             611: ("RSPO1", ("RSPO1", "ProbeX")),
         }
+
+    @pytest.mark.parametrize("min_gq", [20, 0], ids=["min_gq20", "min_gq0"])
+    @pytest.mark.parametrize("keep_filtered", [False, True], ids=["drop-filt", "keep-filt"])
+    def test_gvcf_block_fast_path_matches_slow_path_across_callers_and_panels(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        min_gq: int,
+        keep_filtered: bool,
+    ) -> None:
+        """Fast-path and slow-path parity across GATK, DeepVariant, DRAGEN, and panel blocks."""
+        from allelix.parsers import vcf as vcf_mod
+
+        vcf = tmp_path / "gvcf_parity.g.vcf"
+        vcf.write_text(
+            "##fileformat=VCFv4.2\n"
+            '##ALT=<ID=NON_REF,Description="Any non-reference allele">\n'
+            '##INFO=<ID=END,Number=1,Type=Integer,Description="End position">\n'
+            '##INFO=<ID=BLOCKAVG_min30p3a,Number=0,Type=Flag,Description="DRAGEN block">\n'
+            '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n'
+            '##FORMAT=<ID=GQ,Number=1,Type=Integer,Description="GQ">\n'
+            '##FORMAT=<ID=GQX,Number=1,Type=Integer,Description="DRAGEN GQX">\n'
+            '##FORMAT=<ID=MIN_DP,Number=1,Type=Integer,Description="Min DP">\n'
+            '##FORMAT=<ID=DP,Number=1,Type=Integer,Description="DP">\n'
+            "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS\n"
+            # GATK passing block covering anchor pos 100 plus interior pos 105 and pos 110
+            "1\t100\t.\tA\t<NON_REF>\t.\tPASS\tEND=120\tGT:DP:GQ:MIN_DP\t0/0:25:45:18\n"
+            # DeepVariant block (GQ + MIN_DP, no DP): passing vs MIN_DP=0
+            "1\t200\t.\tC\t<*>\t.\tPASS\tEND=250\tGT:GQ:MIN_DP\t0/0:30:12\n"
+            "1\t260\t.\tG\t<*>\t.\tPASS\tEND=290\tGT:GQ:MIN_DP\t0/0:30:0\n"
+            # DRAGEN multi-tag INFO with GQX < min_gq and GQX=.
+            "1\t300\t.\tT\t<NON_REF>\t.\tPASS\tEND=340;BLOCKAVG_min30p3a\tGT:GQ:GQX:DP\t0/0:40:10:20\n"
+            "1\t350\t.\tA\t<NON_REF>\t.\tPASS\tBLOCKAVG_min30p3a;END=390\tGT:GQ:GQX:DP\t0/0:40:.:20\n"
+            # Missing GQ=. and missing DP (fail closed on blocks)
+            "1\t400\t.\tC\t<NON_REF>\t.\tPASS\tEND=430\tGT:GQ:DP\t0/0:.:20\n"
+            "1\t440\t.\tG\t<NON_REF>\t.\tPASS\tEND=470\tGT:GQ\t0/0:40\n"
+            # Filtered block
+            "1\t500\t.\tT\t<NON_REF>\t.\tLowQual\tEND=530\tGT:GQ:DP\t0/0:40:20\n"
+            # 1-bp <NON_REF> without END= and ALT=. with END=
+            "1\t600\t.\tA\t<NON_REF>\t.\tPASS\t.\tGT:GQ:DP\t0/0:40:20\n"
+            "1\t620\t.\tC\t.\t.\tPASS\tEND=640\tGT:GQ:DP\t0/0:40:20\n"
+            # Overlapping variant after block overrides 105
+            "1\t105\t.\tG\tT\t50\tPASS\t.\tGT:GQ:DP\t0/1:40:20\n"
+            # Out-of-order block (triggers unsorted fallback) + haploid block on X
+            "1\t150\t.\tA\t<NON_REF>\t.\tPASS\tEND=160\tGT:GQ:DP\t0/0:40:20\n"
+            "X\t700\t.\tG\t<NON_REF>\t.\tPASS\tEND=750\tGT:GQ:DP\t0:40:20\n",
+            encoding="utf-8",
+        )
+        block_targets = {
+            ("1", 100),
+            ("1", 105),
+            ("1", 110),
+            ("1", 155),
+            ("1", 210),
+            ("1", 270),
+            ("1", 310),
+            ("1", 360),
+            ("1", 410),
+            ("1", 450),
+            ("1", 510),
+            ("1", 600),
+            ("1", 630),
+            ("X", 720),
+        }
+        panel_placements = {
+            "rs1": frozenset({("1", 110, "G")}),
+            "rs2": frozenset({("1", 105, "G")}),  # overridden by 0/1 variant
+            "rs3": frozenset({("1", 270, "A")}),  # MIN_DP=0 -> low_gq_block
+            "rs4": frozenset({("1", 510, "C")}),  # filtered block
+            "rs5": frozenset({("1", 220, "AT")}),  # non-SNV indel -> reference_block_or_symbolic
+            "rs6": frozenset({("X", 720, "C")}),  # haploid block -> C
+        }
+        panel_snv = {k: v for k, v in panel_placements.items() if k != "rs5"}
+        panel_rsids = frozenset(panel_placements)
+
+        fast = self._run_parse(
+            vcf,
+            keep_filtered=keep_filtered,
+            watch_loci={("1", 110), ("1", 310), ("1", 410)},
+            ref_targets=block_targets,
+            block_targets=block_targets,
+            panel_rsids=panel_rsids,
+            panel_placements=panel_placements,
+            panel_snv_placements=panel_snv,
+            min_gq=min_gq,
+        )
+        monkeypatch.setattr(vcf_mod, "_format_layout", lambda _fmt: None)
+        monkeypatch.setattr(vcf_mod, "_FAST_REF_BLOCK_ALTS", frozenset())
+        slow = self._run_parse(
+            vcf,
+            keep_filtered=keep_filtered,
+            watch_loci={("1", 110), ("1", 310), ("1", 410)},
+            ref_targets=block_targets,
+            block_targets=block_targets,
+            panel_rsids=panel_rsids,
+            panel_placements=panel_placements,
+            panel_snv_placements=panel_snv,
+            min_gq=min_gq,
+        )
+        assert fast == slow
+        obs = fast["panel_observations"]
+        assert isinstance(obs, dict)
+        assert obs["rs1"].state == "reference" and obs["rs1"].genotype == "G/G"
+        assert obs["rs2"].state == "called" and obs["rs2"].genotype == "G/T"
+        assert obs["rs3"].state == "no_call" and obs["rs3"].reason == "low_gq_block"
+        assert obs["rs5"].state == "no_call" and obs["rs5"].reason == "reference_block_or_symbolic"
+        assert obs["rs6"].state == "reference" and obs["rs6"].genotype == "C"
+        if keep_filtered:
+            assert obs["rs4"].state == "reference" and obs["rs4"].genotype == "C/C"
+        else:
+            assert obs["rs4"].state == "no_call" and obs["rs4"].reason == "filtered"
 
     def test_parse_record_hom_ref_returns_state_even_when_want_state_false(self) -> None:
         """_parse_record on 0/0 SNV returns (REFERENCE, '') or LOW_GQ even if want_state=False."""

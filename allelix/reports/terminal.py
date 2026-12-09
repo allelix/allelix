@@ -21,6 +21,7 @@ Source column already conveys.
 from __future__ import annotations
 
 import textwrap
+from collections import Counter
 from typing import TYPE_CHECKING
 
 from rich.table import Table
@@ -37,7 +38,7 @@ from allelix.reports._pipeline import (
 )
 from allelix.reports.association_text import effect_note
 from allelix.reports.clinvar_text import terminal_note
-from allelix.utils.markup import literal
+from allelix.utils.markup import literal, warning_mark
 from allelix.utils.plausibility import IMPLAUSIBLE, SUSPICIOUS
 
 if TYPE_CHECKING:
@@ -100,10 +101,12 @@ def render_terminal(
             "[bold yellow]Multiple Heterozygous Findings in the Same Gene "
             "(Informational Reference Summary):[/bold yellow]"
         )
+        from allelix.reports.same_gene_hets import _variant_display_label
+
         for group in same_gene_hets:
+            rsid_counts = Counter(v.rsid for v in group.variants if v.rsid)
             labels = ", ".join(
-                f"{v.rsid or f'{v.chromosome}:{v.position}'} ({v.genotype})"
-                for v in group.variants
+                f"{_variant_display_label(v, rsid_counts)} ({v.genotype})" for v in group.variants
             )
             console.print(
                 f"  [bold]{literal(group.gene)}[/bold] ({len(group.variants)} heterozygous "
@@ -111,6 +114,11 @@ def render_terminal(
             )
             console.print(f"    [dim]{literal(group.message)}[/dim]")
     _print_panel_coverage_warning(result, console, filtered)
+    if any(a.source == "pharmgkb" for a in filtered):
+        from allelix.reports import SINGLE_SNP_PGX_NOTICE
+
+        for line in SINGLE_SNP_PGX_NOTICE.splitlines():
+            console.print(f"[dim]{literal(line)}[/dim]")
     _print_regulatory_notice(console)
     return len(filtered)
 
@@ -151,12 +159,13 @@ def _print_panel_coverage_warning(
             for state in PANEL_STATES
         )
     )
+    mark = warning_mark(console)
     for state in (PANEL_NO_CALL, PANEL_NOT_ON_CHIP):
         rsids = [v["rsid"] for v in coverage["variants"] if v["state"] == state]
         if rsids:
             sample = ", ".join(rsids[:3]) + (", …" if len(rsids) > 3 else "")
             console.print(
-                f"[yellow]⚠[/yellow] {len(rsids)} {panel_state_label(state, vcf=vcf)}: "
+                f"[yellow]{mark}[/yellow] {len(rsids)} {panel_state_label(state, vcf=vcf)}: "
                 + literal(sample)
             )
     if vcf:
@@ -233,7 +242,8 @@ def render_terminal_diff(
                     _compact_significance(a.significance, a.source)
                     + literal(terminal_note(a) + effect_note(a)),
                     f"{a.magnitude:.1f}",
-                    literal(a.genotype_match),
+                    literal(a.genotype_match)
+                    + (" [yellow](imputed rare)[/yellow]" if a.imputed_rare_call else ""),
                 ]
             )
             if has_condition:
@@ -367,12 +377,12 @@ def _compact_source(attribution: str) -> str:
     return literal(attribution)
 
 
-# ADR-0041: marker appended to a flagged genotype. Only a warning is marked;
-# a call that was not assessed is not (ADR-0050, amendment 2.6.2).
-_PLAUSIBILITY_MARKERS: dict[str, str] = {
-    IMPLAUSIBLE: " [yellow]⚠[/yellow]",
-    SUSPICIOUS: " [yellow]?[/yellow]",
-}
+def _plausibility_markers(console: Console) -> dict[str, str]:
+    """ADR-0041 markers for flagged genotypes, distinct even on cp1252/ASCII consoles."""
+    return {
+        IMPLAUSIBLE: f" [yellow]{warning_mark(console)}[/yellow]",
+        SUSPICIOUS: " [yellow]?[/yellow]",
+    }
 
 
 def _print_table(filtered: list[Annotation], console: Console) -> None:
@@ -403,6 +413,7 @@ def _print_table(filtered: list[Annotation], console: Console) -> None:
         if a.rsid and site is not None:
             sites.setdefault(a.rsid, set()).add(site)
 
+    markers = _plausibility_markers(console)
     for a in filtered:
         site = annotation_site(a)
         if a.rsid and site is not None and len(sites[a.rsid]) > 1:
@@ -422,7 +433,9 @@ def _print_table(filtered: list[Annotation], console: Console) -> None:
                 _compact_significance(a.significance, a.source)
                 + literal(terminal_note(a) + effect_note(a)),
                 f"{a.magnitude:.1f}",
-                literal(a.genotype_match) + _PLAUSIBILITY_MARKERS.get(a.plausibility, ""),
+                literal(a.genotype_match)
+                + markers.get(a.plausibility, "")
+                + (" [yellow](imputed rare)[/yellow]" if a.imputed_rare_call else ""),
             ]
         )
         if has_condition:
@@ -430,10 +443,11 @@ def _print_table(filtered: list[Annotation], console: Console) -> None:
         table.add_row(*row)
     console.print(table)
     if {a.plausibility for a in filtered} & {IMPLAUSIBLE, SUSPICIOUS}:
+        mark = warning_mark(console)
         console.print(
-            "[yellow]⚠[/yellow] [dim]or[/dim] [yellow]?[/yellow] [dim]means the call looks "
+            f"[yellow]{mark}[/yellow] [dim]or[/dim] [yellow]?[/yellow] [dim]means the call looks "
             "doubtful because the variant's gnomAD frequency is at or under Allelix's "
-            "limit (under it for two copies). With the default limits: ⚠, two copies of an "
+            f"limit (under it for two copies). With the default limits: {mark}, two copies of an "
             "allele below 0.01% in gnomAD; ?, one copy of an allele that gnomAD lists with no "
             "carriers. A call this rare can be a genotyping or sequencing error; confirm it "
             "before relying on it. Allelix can only check variants with population counts in "

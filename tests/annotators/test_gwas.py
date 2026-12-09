@@ -30,7 +30,6 @@ from allelix.databases.gwas_loader import (
     iter_gwas_records,
     load_gwas_tsv,
     retained_source_stamp,
-    schema_is_current,
 )
 from allelix.models import Annotation, Variant
 from allelix.reports._pipeline import AnalysisResult
@@ -76,7 +75,8 @@ class TestLoaderIngestion:
         assert (gwas_data_dir / GWAS_DB_FILENAME).exists()
 
     def test_schema_is_current(self, gwas_data_dir: Path) -> None:
-        assert schema_is_current(gwas_data_dir / GWAS_DB_FILENAME)
+        with GWASCatalogAnnotator(gwas_data_dir) as annotator:
+            assert annotator.cache_status().ready is True
 
     def test_record_count(self, gwas_data_dir: Path) -> None:
         annotator = GWASCatalogAnnotator(gwas_data_dir)
@@ -276,18 +276,24 @@ class TestAutoReingest:
         tsv_dest = tmp_path / "gwas_catalog_associations.tsv"
         load_gwas_tsv(mock_gwas_tsv, db_path, source_url="test://mock")
         shutil.copy2(mock_gwas_tsv, tsv_dest)
-        assert schema_is_current(db_path)
+        with GWASCatalogAnnotator(tmp_path) as check:
+            assert check.cache_status().ready is True
         with contextlib.closing(sqlite3.connect(db_path)) as conn:
+            conn.execute("DROP TABLE gwas_direction_votes")
+            conn.execute("ALTER TABLE gwas_associations DROP COLUMN odds_raising_count")
+            conn.execute("ALTER TABLE gwas_associations DROP COLUMN or_or_beta_text")
             conn.execute(
-                "UPDATE database_versions SET local_version_tag = 'cv:0' WHERE name = 'gwas'"
+                "UPDATE database_versions SET local_version_tag = 'cv:7' WHERE name = 'gwas'"
             )
             conn.commit()
-        assert not schema_is_current(db_path)
-        annotator = GWASCatalogAnnotator(tmp_path)
-        assert annotator.is_ready() is False
-        assert annotator.prepare_cache() is True
-        assert annotator.is_ready() is True
-        assert schema_is_current(db_path)
+        from allelix.databases.cache_state import CacheState
+
+        with GWASCatalogAnnotator(tmp_path) as annotator:
+            assert annotator.cache_status().state is CacheState.OUTDATED
+            assert annotator.is_ready() is False
+            assert annotator.prepare_cache() is True
+            assert annotator.is_ready() is True
+            assert annotator.cache_status().ready is True
 
     def test_is_ready_returns_false_when_tsv_missing(
         self, tmp_path: Path, mock_gwas_tsv: Path
@@ -361,13 +367,12 @@ class TestAutoReingest:
         assert retained_source_stamp(db_path) == ("etag:old", gwas_source_hash(tsv_dest))
 
 
-class TestLegacyMigration:
-    """One-shot migration from |cv: in remote_signal to local_version_tag."""
+class TestLegacyCacheRejection:
+    """Pre-2.x |cv: markers in remote_signal without local_version_tag are outdated."""
 
-    def test_legacy_cv_in_remote_signal_migrates(
+    def test_legacy_cv_in_remote_signal_is_outdated_without_tag(
         self, tmp_path: Path, mock_gwas_tsv: Path
     ) -> None:
-        """Pre-v1.5.0 cache with |cv:N in remote_signal self-heals in the update step."""
         from allelix.databases.gwas_loader import _CATEGORIZER_VERSION
 
         db_path = tmp_path / GWAS_DB_FILENAME
@@ -382,54 +387,14 @@ class TestLegacyMigration:
             conn.commit()
         annotator = GWASCatalogAnnotator(tmp_path)
         assert annotator.is_ready() is False
-        assert annotator.prepare_cache() is True
-        assert annotator.is_ready() is True
-        from allelix.databases.manager import get_database_info
-
-        info = get_database_info(db_path, "gwas")
-        assert info is not None
-        assert info["remote_signal"] == "etag:abc"
-        assert info["local_version_tag"] == f"cv:{_CATEGORIZER_VERSION}"
+        assert annotator.prepare_cache() is False
+        assert annotator.is_ready() is False
 
     def test_cached_remote_signal_returns_clean(self, tmp_path: Path, mock_gwas_tsv: Path) -> None:
-        """After migration, cached_remote_signal returns clean signal."""
         db_path = tmp_path / GWAS_DB_FILENAME
         load_gwas_tsv(mock_gwas_tsv, db_path, source_url="test://mock", remote_signal="etag:xyz")
         annotator = GWASCatalogAnnotator(tmp_path)
         assert annotator.cached_remote_signal() == "etag:xyz"
-
-    def test_stamp_missing_file_returns_false(self, tmp_path: Path) -> None:
-        from allelix.annotators.gwas import _stamp_existing_gwas_cache
-
-        assert _stamp_existing_gwas_cache(tmp_path / "nonexistent.sqlite") is False
-
-    def test_stamp_no_row_returns_false(self, tmp_path: Path) -> None:
-        from allelix.annotators.gwas import _stamp_existing_gwas_cache
-        from allelix.databases.schema import GWAS_SCHEMA
-
-        db = tmp_path / "empty.sqlite"
-        with contextlib.closing(sqlite3.connect(db)) as conn:
-            conn.executescript(GWAS_SCHEMA)
-        assert _stamp_existing_gwas_cache(db) is False
-
-    def test_stamp_already_current_returns_true(self, tmp_path: Path, mock_gwas_tsv: Path) -> None:
-        from allelix.annotators.gwas import _stamp_existing_gwas_cache
-
-        db_path = tmp_path / GWAS_DB_FILENAME
-        load_gwas_tsv(mock_gwas_tsv, db_path, source_url="test://mock")
-        assert _stamp_existing_gwas_cache(db_path) is True
-
-    def test_stamp_stale_tag_returns_false(self, tmp_path: Path, mock_gwas_tsv: Path) -> None:
-        from allelix.annotators.gwas import _stamp_existing_gwas_cache
-
-        db_path = tmp_path / GWAS_DB_FILENAME
-        load_gwas_tsv(mock_gwas_tsv, db_path, source_url="test://mock")
-        with contextlib.closing(sqlite3.connect(db_path)) as conn:
-            conn.execute(
-                "UPDATE database_versions SET local_version_tag = 'cv:0' WHERE name = 'gwas'"
-            )
-            conn.commit()
-        assert _stamp_existing_gwas_cache(db_path) is False
 
     def test_bad_db_is_corrupt(self, tmp_path: Path) -> None:
         from allelix.databases.cache_state import CacheState
@@ -1584,7 +1549,7 @@ class TestPaddedVcfGwas:
         assert len(found) == 1
         assert found[0].alt == "A"
         assert found[0].carried_alleles == ("A",)
-        assert found[0].zygosity_code == "half_call"
+        assert found[0].zygosity_code == "hemizygous_deletion"
 
     def test_array_call_with_multibase_ref_not_misread_as_padded(self, tmp_path: Path) -> None:
         """Array calls (ref_from_input=False) never project single-base alleles against REF."""

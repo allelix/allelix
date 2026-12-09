@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Allelix
-"""extract shows a real ALT beside a spanning deletion's ``*`` as ``A/-``.
+"""extract shows a real ALT beside a spanning deletion's ``*`` as ``A/del``.
 
-formats.md: a record of a real ALT and ``*`` called ``1/2`` (either ALT
-order, phased or not) is read as its split form, and extract shows
-``A/-``: the known allele first, whichever GT slot holds it.
+formats.md & ADR-0076: a record of a real ALT and ``*`` called ``1/2`` (either ALT
+order, phased or not) is shown by extract as ``A/del``: the known allele first,
+whichever GT slot holds it.
 
 All rows, coordinates, identifiers and calls in this module are synthetic.
 """
@@ -69,8 +69,9 @@ def _extract(path, data):
 @pytest.mark.parametrize("gt", ["1/2", "2/1", "1|2", "2|1"])
 def test_the_real_alt_is_shown_first_in_every_order(tmp_path, indexed, record_id, alts, gt):
     row = _extract(_vcf(tmp_path, record_id, alts, gt, indexed=indexed), _data(tmp_path))
-    assert " A/- " in row, row
+    assert " A/del " in row, row
     assert "-/A" not in row, row
+    assert "del/A" not in row, row
 
 
 @pytest.mark.parametrize("indexed", [False, True], ids=["sequential", "index-present"])

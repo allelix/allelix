@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Allelix
-"""Shared analysis pipeline used by `analyze`, `methylation`, and `pharmacogenomics`.
+"""Shared analysis pipeline used by `analyze`.
 
 The CLI builds an `AnalysisResult` once and hands it to a renderer
 (terminal, JSON, HTML). Renderers never query the database or re-iterate
@@ -15,6 +15,7 @@ to the decided build before annotators see it, or stops.
 from __future__ import annotations
 
 import contextlib
+import copy
 import logging
 import math
 import re
@@ -23,6 +24,7 @@ from array import array
 from bisect import bisect_left
 from dataclasses import dataclass, field, replace
 from itertools import chain
+from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict, cast
 
 from allelix.annotators._placement import PlacementStats, place_stream
@@ -40,6 +42,7 @@ from allelix.models import (
     DEFAULT_BUILD,
     DI_ALLELES,
     HALF_CALL_CODE,
+    HEMIZYGOUS_DELETION,
     HOMOZYGOUS,
     NO_CALL_MARKER,
     Variant,
@@ -51,7 +54,7 @@ from allelix.parsers._helpers import is_rsid, normalize_chromosome, normalize_rs
 from allelix.parsers.base import ArrayInputStats
 from allelix.parsers.split_site import Outcome, rsid_views, source_reads
 from allelix.parsers.vcf import _listed_rsids as vcf_listed_rsids
-from allelix.reports import display_filename
+from allelix.reports import display_filename, is_imputed
 from allelix.reports._sources import ReportWarning
 from allelix.reports.association_text import STRAND_CHECKED_SOURCES
 from allelix.reports.clinvar_text import (
@@ -98,8 +101,7 @@ from allelix.utils.plausibility import (
 from allelix.utils.plausibility import HALF_CALL as REASON_HALF_CALL
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator, Sequence
-    from pathlib import Path
+    from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 
     from allelix.annotators.alphamissense import AlphaMissenseAnnotator
     from allelix.annotators.base import Annotator
@@ -268,7 +270,7 @@ def panel_reason_label(reason: str | None) -> str:
         "no_call": "Caller no-call",
         "filtered": "Caller FILTER or sample FT rejected",
         "low_gq_call": "Low genotype quality or zero depth",
-        "low_gq_block": "Low genotype quality or zero depth",
+        "low_gq_block": "Low or missing genotype quality or zero depth",
         "spanning_deletion": "Spanning deletion not assessed",
         "symbolic_allele": "Symbolic allele not assessed",
         "excluded_mt": "MT excluded by existing build eligibility",
@@ -378,6 +380,9 @@ class AnalysisResult:
     # colliding with emitted annotations, used to clear contradicted phase.
     hom_ref_alleles: frozenset[tuple[str, int, str, str]] = frozenset()
     # ADR-0051: what the parse of an array file saw, and the array calls
+    # Calls on unplaced or unknown contigs (0, GL..., KI..., chrUn_...); rsID-bearing
+    # calls still reach rsID-keyed annotators without a canonical locus (JSON v19).
+    unplaced_contig_calls: int = 0
     # ClinVar can never match at an aggregate-P/LP site
     # (``i_probes_at_plp_loci``, ``di_calls_at_plp_rsids``). None for VCF
     # input; ``probe_classes`` is also None when ClinVar did not run.
@@ -410,10 +415,6 @@ class AnalysisResult:
     # not assessed because its strand was not settled, by reason. GWAS
     # counts association rows, SNPedia counts sites.
     strand_abstentions: dict[str, dict[str, int]] = field(default_factory=dict)
-    # GWAS Catalog source rows of the cached release left out because most
-    # odds-raising rows for the same variant and trait named another allele
-    # (``direction_conflict``); 0 when GWAS did not run.
-    gwas_direction_conflict: int = 0
     # Every registered source with its part in the run (used,
     # ready_not_used, or skipped with a reason), and report-level
     # warnings. Set by the CLI after the run; the renderers only read
@@ -572,13 +573,18 @@ def _gwas_mtag_base(trait: str) -> str | None:
     return text[:start].rstrip()
 
 
-def _gwas_twin_key(a: Annotation, trait: str) -> tuple[str, str, str]:
-    """An MTAG row and its plain twin share rsID, trait and risk allele.
+def _gwas_twin_key(a: Annotation, trait: str) -> tuple[str, str, str | frozenset[str]]:
+    """An MTAG row and its plain twin share rsID, trait, and allele identity.
 
-    The study and the paper are not part of it: the catalog gives an MTAG
-    analysis its own accession, and often its own publication.
+    On resolved biallelic sites (``gwas_biallelic_alleles`` populated by
+    ``GWASCatalogAnnotator``), opposite-allele rows for the same trait on a
+    heterozygote share the unordered allele pair so MTAG twins roll up cleanly
+    (ADR-0074). Multi-allelic sites and standalone annotations key on ``a.alt``.
     """
-    return (a.rsid, " ".join(trait.lower().split()), a.alt)
+    allele_key: str | frozenset[str] = (
+        a.gwas_biallelic_alleles if a.gwas_biallelic_alleles else a.alt
+    )
+    return (a.rsid, " ".join(trait.lower().split()), allele_key)
 
 
 def _gwas_phecode_parent(phecode: str) -> str | None:
@@ -617,14 +623,17 @@ def rollup_gwas_duplicates(annotations: list[Annotation]) -> list[Annotation]:
         if a.is_must_include or base is None or _gwas_twin_key(a, base) not in plain_keys:
             after_mtag.append(a)
 
-    by_parent: dict[tuple[str, str], list[Annotation]] = {}
+    by_parent: dict[tuple[str, str, str | frozenset[str]], list[Annotation]] = {}
     no_phecode: list[Annotation] = []
     for a in after_mtag:
         parent = _gwas_phecode_parent(a.phecode)
         if parent is None or a.is_must_include:
             no_phecode.append(a)
         else:
-            by_parent.setdefault((a.rsid, parent), []).append(a)
+            allele_key: str | frozenset[str] = (
+                a.gwas_biallelic_alleles if a.gwas_biallelic_alleles else a.alt
+            )
+            by_parent.setdefault((a.rsid, parent, allele_key), []).append(a)
     for group in by_parent.values():
         winner = min(group, key=_gwas_significance_rank)
         no_phecode.append(winner)
@@ -714,11 +723,18 @@ class _TargetIndex:
     sites: dict[str, array[int]] = field(default_factory=dict)
     rsids: array[int] = field(default_factory=lambda: array("q"))
     shifted: dict[Locus, set[int]] = field(default_factory=dict)
+    block_sites: dict[str, array[int]] = field(default_factory=dict)
+    block_rsids: array[int] = field(default_factory=lambda: array("q"))
 
 
 def _rsid_number(rsid: str) -> int | None:
     """An ASCII rsID's number, or None (non-ASCII or overlong digits give none)."""
-    return readable_int(rsid[2:]) if is_rsid(rsid) else None
+    if len(rsid) <= 2 or rsid[0] != "r" or rsid[1] != "s":
+        return None
+    digits = rsid[2:]
+    if not (digits.isascii() and digits.isdigit()):
+        return None
+    return int(digits) if len(digits) <= 18 else readable_int(digits)
 
 
 def _sorted_unique(values: array[int]) -> array[int]:
@@ -753,76 +769,187 @@ def _target_pairs(
 
 
 def _reference_targets(
-    sources: list[Annotator], identity: RsidIdentityAnnotator | None, build: str
+    sources: list[Annotator],
+    identity: RsidIdentityAnnotator | None,
+    build: str,
+    *,
+    rc_sites: Mapping[Locus, tuple[str, str, bool]] | None = None,
+    skip_mt: bool = False,
 ) -> _TargetIndex | None:
-    """The sources' rsIDs, and the sites of their placements on ``build`` (ADR-0064).
+    """The sources' rsIDs, and the sites of their placements on ``build`` (ADR-0064, ADR-0075).
 
     Each identity row's REF/ALT pairs are trimmed (no left-alignment) and
-    watched at their position: a single-base change at its base, any other
-    variant (an insertion, a deletion, an MNV) at its first base. The rsIDs
-    and rows are streamed into sorted integer arrays, so nothing is held per
-    rsID or row. No sites without the identity table or on a build it does
-    not cover; the rsIDs are still given, for records that name them. None
-    when no source names an rsID.
+    watched at their position for explicit ``0/0`` calls. Ref-actionable SNV
+    sites (matching REF or its complement) plus ClinVar reference-carried SNV
+    loci are additionally indexed in compact ``block_sites`` integer arrays for
+    gVCF reference-block coverage. None when neither sources nor ``rc_sites``
+    name any targets.
     """
+    from allelix.annotators.base import REF_BASE_BIT
+
     numbers: array[int] = array("q")
     for source in sources:
         for rsid in source.reference_call_rsids():
             number = _rsid_number(rsid)
             if number is not None:
                 numbers.append(number)
-    if not numbers:
+    rc_snv_sites: list[Locus] = []
+    if rc_sites:
+        for (chrom, pos), (allele, _rsid, normal_allele) in rc_sites.items():
+            norm = normalize_chromosome(chrom)
+            if (
+                not normal_allele
+                and len(allele) == 1
+                and allele in _BASES
+                and not (skip_mt and norm == "MT")
+            ):
+                rc_snv_sites.append((norm, pos))
+    if not numbers and not rc_snv_sites:
         return None
-    index = _TargetIndex(rsids=_sorted_unique(numbers))
+    rsids_arr = _sorted_unique(numbers) if numbers else array("q")
     del numbers
-    if identity is None or build not in _IDENTITY_BUILDS or not identity.is_ready():
-        return index
-    sites: dict[str, array[int]] = {}
-    names: dict[str, str] = {}
-    rsid_stream = (f"rs{number}" for number in index.rsids)
-    if hasattr(identity, "iter_build_placements"):
-        placement_stream = identity.iter_build_placements(rsid_stream, build)
-    else:
-        placement_stream = (
-            (chrom, pos37, ref37, alt37) if build == BUILD_GRCH37 else (chrom, pos38, ref38, alt38)
-            for _rsid, chrom, pos37, ref37, alt37, pos38, ref38, alt38 in identity.iter_placements(
-                rsid_stream
+    # Store 4-bit REF base masks in a compact 1-byte-per-rsID array (~0.5 MB
+    # for ~500k rsIDs) instead of a Python dict[int, int] (~22 MB peak RSS).
+    n_rsids = len(rsids_arr)
+    block_masks = bytearray(n_rsids)
+    has_block_masks = False
+    if n_rsids:
+        last_m_rsid = ""
+        last_m_idx = -1
+        for source in sources:
+            for rsid, mask in source.reference_block_allele_masks():
+                if not mask:
+                    continue
+                if rsid == last_m_rsid:
+                    idx = last_m_idx
+                else:
+                    last_m_rsid = rsid
+                    number = _rsid_number(rsid)
+                    if number is None:
+                        last_m_idx = idx = -1
+                        continue
+                    at_m = bisect_left(rsids_arr, number)
+                    idx = at_m if (at_m < n_rsids and rsids_arr[at_m] == number) else -1
+                    last_m_idx = idx
+                if idx >= 0:
+                    block_masks[idx] |= mask
+                    has_block_masks = True
+    index = _TargetIndex(rsids=rsids_arr, block_rsids=array("q"))
+    block_sites: dict[str, array[int]] = {}
+    for norm, pos in rc_snv_sites:
+        at_b = block_sites.get(norm)
+        if at_b is None:
+            at_b = block_sites[norm] = array("q")
+        at_b.append(pos)
+    non_snv = bytearray(n_rsids)
+    # Compact parallel arrays avoid millions of transient Python tuples during build.
+    cand_pos: dict[str, array[int]] = {}
+    cand_ridx: dict[str, array[int]] = {}
+    if n_rsids and identity is not None and build in _IDENTITY_BUILDS and identity.is_ready():
+        sites: dict[str, array[int]] = {}
+        names: dict[str, str] = {}
+        rsid_stream = (f"rs{number}" for number in index.rsids)
+        if hasattr(identity, "iter_build_placements_with_rsid"):
+            placement_stream = identity.iter_build_placements_with_rsid(rsid_stream, build)
+        else:
+            placement_stream = (
+                (
+                    row_rsid,
+                    chrom,
+                    *((pos37, ref37, alt37) if build == BUILD_GRCH37 else (pos38, ref38, alt38)),
+                )
+                for row_rsid, chrom, pos37, ref37, alt37, pos38, ref38, alt38 in (
+                    identity.iter_placements(rsid_stream)
+                )
             )
-        )
-    bases = _BASES
-    for chrom, pos, ref, alt in placement_stream:
-        if (
-            pos
-            and ref
-            and alt
-            and len(ref) == 1
-            and len(alt) == 1
-            and ref in bases
-            and alt in bases
-            and alt != ref
-        ):
+        bases = _BASES
+        base_bit = REF_BASE_BIT
+        last_p_rsid = ""
+        last_p_idx = -1
+        for row_rsid, chrom, pos, ref, alt in placement_stream:
+            if has_block_masks:
+                if row_rsid == last_p_rsid:
+                    ridx = last_p_idx
+                else:
+                    last_p_rsid = row_rsid
+                    rnum = _rsid_number(row_rsid)
+                    if rnum is not None:
+                        at_idx = bisect_left(rsids_arr, rnum)
+                        ridx = at_idx if (at_idx < n_rsids and rsids_arr[at_idx] == rnum) else -1
+                    else:
+                        ridx = -1
+                    last_p_idx = ridx
+            else:
+                ridx = -1
+            if (
+                pos
+                and ref
+                and alt
+                and len(ref) == 1
+                and len(alt) == 1
+                and ref in bases
+                and alt in bases
+            ):
+                if alt == ref:
+                    # Build-swapped single-base self-pair: keep rsID eligible as SNV.
+                    continue
+                name = names.get(chrom)
+                if name is None:
+                    name = names[chrom] = normalize_chromosome(chrom)
+                at = sites.get(name)
+                if at is None:
+                    at = sites[name] = array("q")
+                at.append(pos)
+                if (
+                    ridx >= 0
+                    and not non_snv[ridx]
+                    and not (skip_mt and name == "MT")
+                    and (block_masks[ridx] & base_bit[ref])
+                ):
+                    cp = cand_pos.get(name)
+                    if cp is None:
+                        cp = cand_pos[name] = array("q")
+                        cand_ridx[name] = array("I")
+                    cp.append(pos)
+                    cand_ridx[name].append(ridx)
+                continue
+            if pos and ridx >= 0:
+                # Non-SNV (indel/MNV) placement on this build disqualifies this rsID
+                # from gVCF reference-block inference (ADR-0075).
+                non_snv[ridx] = 1
+                block_masks[ridx] = 0
+            by_site = _target_pairs(pos, ref, alt)
+            if not by_site:
+                continue
             name = names.get(chrom)
             if name is None:
                 name = names[chrom] = normalize_chromosome(chrom)
             at = sites.get(name)
             if at is None:
                 at = sites[name] = array("q")
-            at.append(pos)
-            continue
-        by_site = _target_pairs(pos, ref, alt)
-        if not by_site:
-            continue
-        name = names.get(chrom)
-        if name is None:
-            name = names[chrom] = normalize_chromosome(chrom)
-        at = sites.get(name)
-        if at is None:
-            at = sites[name] = array("q")
-        for site in by_site:
-            at.append(site)
-            if site != pos:
-                index.shifted.setdefault((name, site), set()).add(pos)
-    index.sites = {chrom: _sorted_unique(at) for chrom, at in sites.items()}
+            for site in by_site:
+                at.append(site)
+                if site != pos:
+                    index.shifted.setdefault((name, site), set()).add(pos)
+        index.sites = {chrom: _sorted_unique(at) for chrom, at in sites.items()}
+    block_rsids_arr = array("q")
+    if has_block_masks:
+        for idx, mask in enumerate(block_masks):
+            if mask and not non_snv[idx]:
+                block_rsids_arr.append(rsids_arr[idx])
+    index.block_rsids = block_rsids_arr
+    for name, cp in cand_pos.items():
+        cr = cand_ridx[name]
+        at_b = block_sites.get(name)
+        for pos, ridx in zip(cp, cr, strict=True):
+            if non_snv[ridx]:
+                continue
+            if at_b is None:
+                at_b = block_sites[name] = array("q")
+            at_b.append(pos)
+    del block_masks, non_snv, cand_pos, cand_ridx
+    if block_sites:
+        index.block_sites = {chrom: _sorted_unique(at) for chrom, at in block_sites.items()}
     return index
 
 
@@ -902,6 +1029,94 @@ def _describes(call: ReferenceTargetCall, target: _Target) -> tuple[int, str, st
     return None
 
 
+_BLOCK_RESOLVE_BATCH = 4096
+
+
+def _snv_placements_from_rows(
+    rows: Mapping[str, Iterable[tuple[str, int, str, str, int, str, str]]],
+    wanted: frozenset[str],
+    build: str,
+) -> Placements:
+    """Placements for rsIDs whose every non-zero row on ``build`` is a single-base SNV."""
+    if not wanted or build not in _IDENTITY_BUILDS:
+        return {}
+    grch37 = build == BUILD_GRCH37
+    out: Placements = {}
+    for rsid in wanted:
+        rsid_rows = rows.get(rsid)
+        if not rsid_rows:
+            continue
+        snv_places: set[tuple[str, int, str]] = set()
+        has_non_snv = False
+        for chrom, pos37, ref37, alt37, pos38, ref38, alt38 in rsid_rows:
+            pos, ref, alt = (pos37, ref37, alt37) if grch37 else (pos38, ref38, alt38)
+            if not pos:
+                continue
+            ref_u = ref.upper()
+            alts = [a.upper() for a in alt.split(",") if a]
+            if len(ref_u) != 1 or ref_u not in _BASES:
+                has_non_snv = True
+                break
+            # Ignore single-base identity self-pairs (ref == alt) emitted for
+            # build-swapped SNVs while disqualifying the rsID on any indel/MNV ALT.
+            non_self = [a for a in alts if a != ref_u]
+            if any(len(a) != 1 or a not in _BASES for a in non_self):
+                has_non_snv = True
+                break
+            if non_self:
+                snv_places.add((chrom, pos, ref_u))
+        if snv_places and not has_non_snv:
+            out[rsid] = frozenset(snv_places)
+    return out
+
+
+def _iter_gvcf_block_hits(
+    parser: VcfParser,
+) -> Iterator[tuple[str, int, str | None, bool]]:
+    """Stream unpacked ``(chrom, pos, anchor_base, haploid)`` hits from ``parser``."""
+    from allelix.parsers.vcf import _CODE_ANCHOR
+
+    for chrom, packed_arr in parser.gvcf_block_hits.items():
+        for packed in packed_arr:
+            pos = packed >> 4
+            acode = (packed >> 1) & 7
+            anchor = _CODE_ANCHOR[acode] if acode < len(_CODE_ANCHOR) else None
+            yield (chrom, pos, anchor, bool(packed & 1))
+    yield from parser.gvcf_block_hits_wide
+
+
+def _foreign_explicit_loci(
+    identity: RsidIdentityAnnotator | None, rsids: set[str], build: str
+) -> dict[str, set[Locus]]:
+    """Each rsID's single-base ``(chrom, pos)`` loci on ``build`` from ``identity``."""
+    if not rsids or identity is None or build not in _IDENTITY_BUILDS or not identity.is_ready():
+        return {}
+    out: dict[str, set[Locus]] = {}
+    for rsid, rows in identity.placements(rsids).items():
+        places = _base_placements(rows, build)
+        if places:
+            out[rsid] = places
+    return out
+
+
+def _is_foreign_reference_record(
+    call: ReferenceTargetCall, foreign_loci: Mapping[str, set[Locus]]
+) -> bool:
+    """True when ``call.rsid`` is placed on the build outside ``call``'s represented positions."""
+    from allelix.parsers.vcf import record_positions
+
+    id_loci = foreign_loci.get(call.rsid)
+    if not id_loci:
+        return False
+    chrom = call.locus[0]
+    rec_pos, rec_ref, rec_alts = call.record
+    if rec_pos > 0 and rec_ref:
+        valid_positions = {rec_pos} | set(record_positions(rec_pos, rec_ref, ",".join(rec_alts)))
+    else:
+        valid_positions = {call.locus[1]}
+    return not any(pchrom == chrom and ppos in valid_positions for pchrom, ppos in id_loci)
+
+
 def _reference_target_variants(
     calls: list[ReferenceTargetCall],
     targets: dict[Locus, list[_Target]],
@@ -912,24 +1127,30 @@ def _reference_target_variants(
     blocked: set[Locus],
     skip_mt: bool,
     not_base: set[str],
+    foreign_loci: Mapping[str, set[Locus]] | None = None,
+    conflict_loci_out: set[Locus] | None = None,
 ) -> list[Variant]:
-    """REF/REF calls for the sources' rsIDs where a confident reference record sits (ADR-0064).
+    """REF/REF calls for source rsIDs where a confident reference record sits (ADR-0064, ADR-0075).
 
-    A single-base record naming an rsID the table does not place there
-    stands for it at its own position, as a chip call does, unless the
-    table places it as any other variant than a single-base change; the
-    identity check then decides (ADR-0063). Otherwise a record stands for each rsID
-    placed at the position (only its own, when it names one) that it is
-    evidence for (``_describes``). A single-base change is called with
-    that base at its position; any other variant as its full trimmed REF
-    at its trimmed position, homozygous. Each rsID and position is called once, from
-    the first record; one ClinVar's reference-carried path already called
-    (``skip``) is not called again. No call is made where another record
-    changes the position, or, for any other variant, any position of its
-    trimmed REF (``blocked``).
+    Both single-base and padded explicit ``0/0`` records carrying a written
+    rsID placed elsewhere on ``build`` emit a conflict-bound call so ADR-0063
+    rejects them as ``identity_locus_conflict`` and records their locus in
+    ``conflict_loci_out`` so neither site placement nor unnamed siblings
+    rescue them.
     """
     out: list[Variant] = []
     seen = set(skip)
+    foreign_map = foreign_loci or {}
+    foreign_conflict_loci: set[Locus] = set()
+    foreign_emitted: set[tuple[str, int]] = set()
+    for c in calls:
+        chrom, _pos = c.locus
+        if skip_mt and chrom == "MT":
+            continue
+        if c.rsid and c.locus not in blocked and _is_foreign_reference_record(c, foreign_map):
+            foreign_conflict_loci.add(c.locus)
+    if conflict_loci_out is not None:
+        conflict_loci_out.update(foreign_conflict_loci)
     for c in calls:
         chrom, pos = c.locus
         if skip_mt and chrom == "MT":
@@ -937,6 +1158,27 @@ def _reference_target_variants(
         placed = targets.get(c.locus, ())
         here = [t for t in placed if not c.rsid or t[0] == c.rsid]
         found: list[tuple[str, tuple[int, str, str] | None]] = []
+        if c.rsid and not here and _is_foreign_reference_record(c, foreign_map):
+            if c.locus in blocked or (c.rsid, c.record_index) in foreign_emitted:
+                continue
+            foreign_emitted.add((c.rsid, c.record_index))
+            variant = Variant(
+                c.rsid,
+                chrom,
+                pos,
+                c.base,
+                c.base,
+                build=build,
+                ref=c.base,
+                ref_from_input=True,
+                haploid=c.haploid,
+            )
+            variant.record_index = c.record_index
+            out.append(variant)
+            continue
+        if not c.rsid and c.locus in foreign_conflict_loci:
+            # Never rescue a foreign-named explicit 0/0 record via an unnamed sibling.
+            continue
         if c.rsid and c.own_site and not here:
             # Not placed here: the record's name decides and identity checks
             # it, unless the rsID is another kind of variant (``not_base``).
@@ -982,19 +1224,27 @@ def reference_carried_calls(
     build: str,
     identity: RsidIdentityAnnotator | None = None,
     clinvar_loci: Callable[[set[str]], dict[str, set[Locus]]] | None = None,
+    *,
+    block_loci_out: set[Locus] | None = None,
+    foreign_loci_blocked: set[Locus] | None = None,
+    conflict_loci_out: set[Locus] | None = None,
+    foreign_conflict_variants_out: list[Variant] | None = None,
+    split_keys_out: set[tuple[Locus, str, tuple[int, ...]]] | None = None,
 ) -> list[Variant]:
     """Hom-ref calls at ClinVar's reference-carried sites, as that homozygous genotype.
 
     At a site where ``build``'s reference carries a ClinVar row's allele (T
     at F5 rs6025 on GRCh37; the normal G at CASP12 rs497116), a ``0/0`` call
     or a reference block that passes the GQ gate is homozygous for it, which
-    no record states. Each becomes a REF/REF call for the annotators, under
-    the site's rsID, except an explicit record naming an rsID ClinVar
-    (``clinvar_loci``) places only at other positions: its call keeps that
-    rsID, so ClinVar's placement guard and the identity check judge it as
-    they judge the record's other calls (ADR-0051). Sets the two counts on
-    ``stats``: the calls made (ClinVar may still withhold one), and on a
-    plain VCF the variant sites (not normal-allele ones) no record covers:
+    no record states. Block-derived calls require effective-build SNV identity
+    evidence and anchor cross-checking (ADR-0075); explicit ``0/0`` calls keep
+    their independent validation path. Each becomes a REF/REF call for the
+    annotators, under the site's rsID, except an explicit record naming an rsID
+    ClinVar (``clinvar_loci``) or identity places only at other positions: its
+    call keeps that rsID, so ClinVar's placement guard and the identity check
+    judge it as they judge the record's other calls (ADR-0051). Sets the two
+    counts on ``stats``: the calls made (ClinVar may still withhold one), and
+    on a plain VCF the variant sites (not normal-allele ones) no record covers:
     a homozygous carrier cannot be told from no coverage there.
     """
     from allelix.parsers.vcf import REFERENCE
@@ -1004,9 +1254,20 @@ def reference_carried_calls(
     calls: list[Variant] = []
     unseen = 0
     unseen_rsids: list[str] = []
+    id_ready = identity is not None and build in _IDENTITY_BUILDS and identity.is_ready()
     identity_rows = (
-        identity.alleles_at_loci(build, set(sites))
-        if identity is not None and identity.is_ready()
+        identity.alleles_at_loci(build, set(sites)) if id_ready and identity is not None else {}
+    )
+    block_rc_rsids = {
+        sites[locus][1]
+        for locus in sites
+        if any(s.from_block for s in stats.reference_calls.get(locus, ()))
+    }
+    block_rc_snv_places = (
+        _snv_placements_from_rows(
+            identity.placements(block_rc_rsids), frozenset(block_rc_rsids), build
+        )
+        if id_ready and block_rc_rsids and identity is not None
         else {}
     )
     named = {
@@ -1016,36 +1277,126 @@ def reference_carried_calls(
         if source.rsid and source.rsid != sites[locus][1]
     }
     named_loci = clinvar_loci(named) if clinvar_loci is not None and named else {}
+    id_named_loci = _foreign_explicit_loci(identity, named, build) if named else {}
+
+    def _is_foreign_id(source: ReferenceCall, chrom_: str, pos_: int) -> bool:
+        if source.from_block or not source.rsid:
+            return False
+        id_loci = id_named_loci.get(source.rsid)
+        if not id_loci:
+            return False
+        valid_positions = source.represented_positions or (pos_,)
+        return not any((chrom_, p) in id_loci for p in valid_positions)
+
     for (chrom, pos), (allele, rsid, normal_allele) in sorted(sites.items()):
         state = stats.locus_states.get((chrom, pos))
-        if state is not None and state[0] == REFERENCE:
+        non_block_state = stats.non_block_states.get((chrom, pos))
+        all_sources = stats.reference_calls.get((chrom, pos))
+        if (non_block_state is None or non_block_state[0] == REFERENCE) and all_sources:
             matching = []
             matching_count = 0
+            rows_here = identity_rows.get((chrom, pos), [])
             known_refs = {
                 ref.upper()
-                for ref, _alt, _placed_rsid in identity_rows.get((chrom, pos), [])
+                for ref, _alt, _placed_rsid in rows_here
                 if len(ref) == 1 and ref.upper() in "ACGT"
             }
+            target_snv_refs: set[str] = set()
+            target_has_non_snv = False
+            for ref, alt, placed_rsid in rows_here:
+                if placed_rsid != rsid:
+                    continue
+                ref_u = ref.upper()
+                alt_u = alt.upper()
+                if len(ref_u) == 1 and len(alt_u) == 1 and ref_u in _BASES and alt_u in _BASES:
+                    if alt_u != ref_u:
+                        target_snv_refs.add(ref_u)
+                else:
+                    target_has_non_snv = True
             conflict = len(known_refs | {allele}) > 1
-            for source, count in stats.reference_calls.get((chrom, pos), {}).items():
-                if conflict:
+            mismatched_foreign: list[ReferenceCall] = []
+            for source, count in all_sources.items():
+                if source.from_block:
+                    if not id_ready:
+                        # ADR-0075: abstain on gVCF blocks without effective-build identity.
+                        continue
+                    if conflict:
+                        stats.reference_source_conflicts += count
+                        continue
+                    if (
+                        len(target_snv_refs) != 1
+                        or target_has_non_snv
+                        or (chrom, pos, allele) not in block_rc_snv_places.get(rsid, ())
+                    ):
+                        # ADR-0075: require unambiguous SNV-only identity for the target rsID.
+                        continue
+                    if source.ref is not None and source.ref != allele:
+                        stats.clinvar_ref_mismatches += count
+                        continue
+                    matching.append(source)
+                    matching_count += count
+                elif conflict:
                     stats.reference_source_conflicts += count
                 elif source.ref is not None and source.ref != allele:
                     stats.clinvar_ref_mismatches += count
+                    if _is_foreign_id(source, chrom, pos):
+                        mismatched_foreign.append(source)
                 else:
                     matching.append(source)
                     matching_count += count
+            has_foreign_identity = (
+                foreign_loci_blocked is not None and (chrom, pos) in foreign_loci_blocked
+            ) or any(_is_foreign_id(source, chrom, pos) for source in all_sources)
+            if has_foreign_identity and conflict_loci_out is not None:
+                conflict_loci_out.add((chrom, pos))
+            if foreign_conflict_variants_out is not None and mismatched_foreign:
+                seen_mismatch_rsids = {s.rsid for s in matching if s.rsid}
+                for msource in mismatched_foreign:
+                    if msource.rsid in seen_mismatch_rsids:
+                        continue
+                    seen_mismatch_rsids.add(msource.rsid)
+                    mbase = msource.ref or allele
+                    mcall = Variant(
+                        msource.rsid,
+                        chrom,
+                        pos,
+                        mbase,
+                        mbase,
+                        build=build,
+                        ref=mbase,
+                        ref_from_input=True,
+                        haploid=msource.haploid,
+                    )
+                    mcall.record_index = stats.reference_record_index.get(((chrom, pos), msource))
+                    foreign_conflict_variants_out.append(mcall)
+            if not matching:
+                continue
             if len({source.haploid for source in matching}) > 1:
                 stats.reference_ploidy_conflicts += matching_count
                 continue
             # One call per rsID the records stand for: the site's, or a named
-            # rsID ClinVar places only elsewhere, kept for its guard.
+            # rsID ClinVar or the identity table places only elsewhere, kept for its guard.
             by_rsid: dict[str, list[ReferenceCall]] = {}
             for source in matching:
                 loci = named_loci.get(source.rsid)
-                owner = source.rsid if loci and (chrom, pos) not in loci else rsid
+                valid_positions = source.represented_positions or (pos,)
+                clinvar_foreign = bool(
+                    loci and not any((chrom, p) in loci for p in valid_positions)
+                )
+                if _is_foreign_id(source, chrom, pos) or clinvar_foreign:
+                    owner = source.rsid
+                elif has_foreign_identity and not source.rsid:
+                    # Unnamed sibling or block cannot rescue a foreign-named explicit 0/0 record.
+                    continue
+                else:
+                    owner = rsid
                 by_rsid.setdefault(owner, []).append(source)
             for owner, sources in by_rsid.items():
+                if split_keys_out is not None and owner != rsid:
+                    for src in sources:
+                        split_keys_out.add(
+                            ((chrom, pos), owner, src.represented_positions or (pos,))
+                        )
                 call = Variant(
                     owner,
                     chrom,
@@ -1064,6 +1415,12 @@ def reference_carried_calls(
                     if key in stats.reference_record_index
                 ]
                 call.record_index = min(numbers) if numbers else None
+                if (
+                    block_loci_out is not None
+                    and call.record_index is None
+                    and any(source.from_block for source in sources)
+                ):
+                    block_loci_out.add((chrom, pos))
                 calls.append(call)
         elif state is None and not stats.is_gvcf and not normal_allele:
             unseen += 1
@@ -1118,12 +1475,17 @@ def high_value_states(
                 if site_state is not None:
                     state = strongest_state(state, site_state)
                     continue
-                state = strongest_state(state, stats.start_states.get(locus, {}).get(ref))
-                state = strongest_state(state, stats.block_states.get(locus))
+                start_state = stats.start_states.get(locus, {}).get(ref)
+                place_state = (
+                    start_state if start_state is not None else stats.block_states.get(locus)
+                )
+                state = strongest_state(state, place_state)
             if state is None and stats.is_gvcf:
                 state = (NO_CALL, REASON_NO_COVERAGE)
         else:
-            state = stats.rsid_states.get(rsid)
+            state = stats.non_block_rsid_states.get(rsid)
+            if state is None:
+                state = stats.rsid_states.get(rsid)
         if state is not None:
             states[rsid] = state
     return states
@@ -1164,7 +1526,7 @@ def _enrichment_allele(a: Annotation) -> str | None:
         return None
     allele = a.alt
     if not allele:
-        carried = {x for x in a.carried_alleles if x != a.locus_ref}
+        carried = {x for x in a.carried_alleles if x and x not in (a.locus_ref, NO_CALL_MARKER)}
         if len(carried) != 1:
             return None
         allele = carried.pop()
@@ -1174,6 +1536,64 @@ def _enrichment_allele(a: Annotation) -> str | None:
 
 
 _AUTOSOMES = frozenset(str(n) for n in range(1, 23))
+
+
+def _is_unplaced_contig(v: Variant) -> bool:
+    """True when ``v`` sits on a non-canonical/unplaced contig (ADR-0077)."""
+    return bool(v.chromosome) and normalize_chromosome(v.chromosome) not in _CANONICAL_CHROMOSOMES
+
+
+def _match_unplaced_origin(a: Annotation, candidates: list[Variant]) -> Variant | None:
+    """Disambiguate among multiple unplaced origins sharing ``a.rsid``."""
+    if a.record_key is not None and a.record_key[:2] == ("", 0):
+        rk_ref, rk_alt = a.record_key[2].upper(), a.record_key[3].upper()
+        matched = [
+            v
+            for v in candidates
+            if (v.ref or "").upper() == rk_ref
+            and rk_alt in {x.upper() for x in (v.input_alt or "").split(",") if x}
+        ]
+        if len(matched) == 1:
+            return matched[0]
+    if a.carried_alleles:
+        matched = [v for v in candidates if (v.allele1, v.allele2) == a.carried_alleles]
+        if len(matched) == 1:
+            return matched[0]
+    return None
+
+
+def _restore_unplaced_coordinates(
+    annotations: list[Annotation], unplaced_origins: list[Variant]
+) -> None:
+    """Restore original unplaced-contig coordinates onto annotations from zeroed views.
+
+    Runs immediately after ``_annotate_batch`` (before ``_mark_haploid`` and
+    ``--vcf-out`` indexing) so padded calls preserve both their record key and
+    their trimmed offset (e.g. ``GL000220.1:70 CA>CG`` -> locus ``GL000220.1:71``).
+    """
+    by_rsid: dict[str, list[Variant]] = {}
+    for v in unplaced_origins:
+        if v.rsid:
+            by_rsid.setdefault(v.rsid, []).append(v)
+    for a in annotations:
+        candidates = by_rsid.get(a.rsid)
+        if not candidates:
+            continue
+        origin = candidates[0] if len(candidates) == 1 else _match_unplaced_origin(a, candidates)
+        if origin is None or origin.position <= 0:
+            continue
+        if a.record_key is not None and a.record_key[:2] == ("", 0):
+            a.record_key = (
+                origin.chromosome,
+                origin.position,
+                a.record_key[2],
+                a.record_key[3],
+            )
+        if a.locus is None or a.locus[0] == "":
+            offset = a.locus[1] if (a.locus is not None and a.locus[1] >= 0) else 0
+            a.locus = (origin.chromosome, origin.position + offset)
+            if a.locus_ref is None and origin.ref is not None:
+                a.locus_ref = origin.ref
 
 
 def _mark_haploid(annotations: list[Annotation], variants: list[Variant]) -> None:
@@ -1216,7 +1636,28 @@ def _mark_haploid(annotations: list[Annotation], variants: list[Variant]) -> Non
         written = a.record_key[3] if a.record_key is not None else a.alt
         a.record_index = _allele_record(origin, written)
         a.call_index = origin.record_index
-        if origin.phased and not origin.haploid and origin.is_heterozygous and written:
+        a.star_half = origin.star_half
+        matched_allele_rec = not origin.allele_records or bool(
+            written and any(carried == written for carried, _rec in origin.allele_records)
+        )
+        if origin.split_site is not None and matched_allele_rec and a.record_index is not None:
+            matched_rec = next(
+                (r for r in origin.split_site.records if r.index == a.record_index),
+                None,
+            )
+            a.info_typed = (
+                matched_rec.variant.info_typed
+                if matched_rec is not None and matched_rec.variant is not None
+                else origin.info_typed
+            )
+        else:
+            a.info_typed = origin.info_typed
+        if (
+            origin.phased
+            and not origin.haploid
+            and (origin.is_heterozygous or origin.star_half)
+            and written
+        ):
             a.phased = True
             a.phase_set = origin.phase_set
             a1_match = origin.allele1 == written
@@ -1764,7 +2205,11 @@ def _flag_plausibility(
         elif allele is None or a.locus is None or id(a) not in keyed_ids:
             a.plausibility, a.plausibility_reason = NOT_ASSESSED, NO_ALLELE
         else:
-            copies = 1 if a.haploid else a.carried_alleles.count(allele)
+            copies = (
+                1
+                if (a.haploid or a.zygosity_code == HEMIZYGOUS_DELETION)
+                else a.carried_alleles.count(allele)
+            )
             freq = rarity_afs.get(id(a)) if rarity_afs is not None else a.allele_frequency
             a.plausibility, a.plausibility_reason = classify(freq, copies, a.locus[0], thresholds)
 
@@ -1879,6 +2324,226 @@ def _score_down_common_zero_star(
             a.common_allele_capped = True
 
 
+_SINGLE_SUBMITTER_STATUS = "criteria provided, single submitter"
+_IMPUTED_RARE_AF_CUTOFF = 0.01
+_CANONICAL_CHROMOSOMES = frozenset({*(str(n) for n in range(1, 23)), "X", "Y", "MT"})
+# Closed coding and canonical-splice SO terms from allelix/consequence/terms.py (ADR-0076).
+_CODING_AND_CANONICAL_SPLICE_TERMS: frozenset[str] = frozenset(
+    {
+        "splice_acceptor_variant",
+        "splice_donor_variant",
+        "stop_gained",
+        "frameshift_variant",
+        "stop_lost",
+        "start_lost",
+        "inframe_insertion",
+        "inframe_deletion",
+        "missense_variant",
+        "protein_altering_variant",
+        "incomplete_terminal_codon_variant",
+        "start_retained_variant",
+        "stop_retained_variant",
+        "synonymous_variant",
+        "coding_sequence_variant",
+    }
+)
+CLINPGX_SPANNING_DELETION_UNASSESSED = "clinpgx_spanning_deletion_unassessed"
+
+
+def _flag_single_submitter_common_allele(
+    annotations: list[Annotation],
+    build: str,
+    clinvar: ClinVarAnnotator | None,
+    identity: RsidIdentityAnnotator | None,
+    gnomad: GnomadAnnotator | None,
+) -> None:
+    """Flag 1-star single-submitter ClinVar P/LP rows with gnomAD FAF95 >= 5% (ADR-0076).
+
+    Never alters magnitude. Uses ``a.gnomad_faf95`` populated by enrichment,
+    falling back to ``_clinvar_allele_keys`` only when ``a.gnomad_faf95 is None``.
+    """
+    eligible: list[Annotation] = []
+    need_fallback: list[Annotation] = []
+    for a in annotations:
+        if (
+            a.source != "clinvar"
+            or a.significance not in PATHOGENIC_SIGNIFICANCES
+            or a.aggregate_capped
+            or a.common_allele_capped
+            or a.outside_aggregate
+        ):
+            continue
+        norm_status = a.aggregate_review_status.strip().lower().replace("_", " ")
+        if norm_status != _SINGLE_SUBMITTER_STATUS:
+            continue
+        eligible.append(a)
+        if a.gnomad_faf95 is None:
+            need_fallback.append(a)
+    fallback_freqs: dict[int, float] = {}
+    if (
+        need_fallback
+        and clinvar is not None
+        and identity is not None
+        and gnomad is not None
+        and identity.is_ready()
+        and gnomad.is_ready()
+    ):
+        # Filter to rows that carry the fields _clinvar_allele_keys requires.
+        keyable = [
+            a
+            for a in need_fallback
+            if is_rsid(a.rsid)
+            and a.locus is not None
+            and a.locus_ref is not None
+            and bool(a.alt)
+            and a.alt != a.locus_ref
+        ]
+        if keyable:
+            keys = _clinvar_allele_keys(keyable, build, clinvar, identity)
+            if keys:
+                by_key = gnomad.bulk_lookup_faf95_by_position(set(keys.values()))
+                for aid, key in keys.items():
+                    if key in by_key:
+                        fallback_freqs[aid] = by_key[key]
+    for a in eligible:
+        faf95 = a.gnomad_faf95 if a.gnomad_faf95 is not None else fallback_freqs.get(id(a))
+        if faf95 is not None and faf95 >= COMMON_ALLELE_AF:
+            if a.gnomad_faf95 is None:
+                a.gnomad_faf95 = faf95
+            a.single_submitter_common_allele = True
+
+
+def _has_mane_coding_or_canonical_splice(consequence: dict | None) -> bool:
+    """True when any MANE Select or MANE Plus Clinical entry carries a coding/splice SO term."""
+    if consequence is None:
+        return False
+    entries = [consequence, *consequence.get("other_entries", ())]
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("mane") not in {"select", "plus_clinical"}:
+            continue
+        terms = entry.get("terms", ())
+        if any(term in _CODING_AND_CANONICAL_SPLICE_TERMS for term in terms):
+            return True
+    return False
+
+
+def _flag_imputed_rare_calls(
+    annotations: list[Annotation],
+    keyed: list[tuple[Annotation, EnrichmentKey]],
+    *,
+    input_method: str,
+    gnomad_ran: bool,
+    rarity_afs: dict[int, float | None],
+    gwas_genome_afs: dict[int, float | None] | None = None,
+) -> None:
+    """Stamp ``imputed_rare_call`` on rare non-directly-typed imputed findings (ADR-0076)."""
+    if not is_imputed(input_method):
+        return
+    key_by_id = {id(a): key for a, key in keyed}
+    for a in annotations:
+        if a.info_typed:
+            continue
+        # Abstain on homozygous-reference 0/0 calls (unless the reference itself carries ALT).
+        if (
+            not a.reference_carries_alt
+            and a.locus_ref is not None
+            and a.carried_alleles
+            and all(base == a.locus_ref for base in a.carried_alleles)
+        ):
+            continue
+        ex_af = rarity_afs.get(id(a))
+        gw_af = (
+            gwas_genome_afs.get(id(a)) if (gnomad_ran and gwas_genome_afs is not None) else None
+        )
+        if (ex_af is not None and ex_af < _IMPUTED_RARE_AF_CUTOFF) or (
+            gw_af is not None and gw_af < _IMPUTED_RARE_AF_CUTOFF
+        ):
+            a.imputed_rare_call = True
+            continue
+        if ex_af is not None or gw_af is not None:
+            continue
+        key = key_by_id.get(id(a))
+        if (
+            gnomad_ran
+            and key is not None
+            and key[0] != "MT"
+            and _has_mane_coding_or_canonical_splice(a.consequence)
+        ):
+            a.imputed_rare_call = True
+
+
+def _clinpgx_spanning_deletion_warning(
+    star_half_variants: list[Variant],
+    annotations: list[Annotation],
+    pharmgkb: Annotator | None,
+    transcripts: TranscriptAnnotator | None,
+    build: str,
+) -> ReportWarning | None:
+    """Warn when abstained G/del spanning deletions overlap a ClinPGx rsID or gene (ADR-0076)."""
+    if not star_half_variants or pharmgkb is None or not pharmgkb.is_ready():
+        return None
+    known_rsids_fn = getattr(pharmgkb, "_known_source_rsids", None)
+    known_rsids: frozenset[str] | set[str] = (
+        known_rsids_fn() if callable(known_rsids_fn) else frozenset()
+    )
+    curated_genes_fn = getattr(pharmgkb, "curated_genes", None)
+    curated_genes: frozenset[str] = (
+        curated_genes_fn() if callable(curated_genes_fn) else frozenset()
+    )
+    genes_by_record: dict[int, set[str]] = {}
+    genes_by_locus: dict[Locus, set[str]] = {}
+    for a in annotations:
+        if not a.gene:
+            continue
+        toks = {g.upper() for g in gene_tokens(a.gene)}
+        if not toks:
+            continue
+        if a.record_index is not None:
+            genes_by_record.setdefault(a.record_index, set()).update(toks)
+        if a.locus is not None:
+            genes_by_locus.setdefault(a.locus, set()).update(toks)
+    tx_cache = (
+        transcripts.open(build) if transcripts is not None and build in _IDENTITY_BUILDS else None
+    )
+    matched = 0
+    seen_sites: set[tuple[str, int, str]] = set()
+    for v in star_half_variants:
+        site_key = (v.chromosome, v.position, v.carried_pair[0])
+        if site_key in seen_sites:
+            continue
+        hit = bool(v.rsid and v.rsid in known_rsids)
+        if not hit and curated_genes:
+            rec_genes = (
+                genes_by_record.get(v.record_index, set()) if v.record_index is not None else set()
+            )
+            loc_genes = genes_by_locus.get((v.chromosome, v.position), set())
+            if (rec_genes | loc_genes) & curated_genes:
+                hit = True
+        if not hit and curated_genes and tx_cache is not None and v.position > 0:
+            end_pos = v.position + max(len(v.ref or ""), 1) - 1
+            if any(
+                t.tx_start <= end_pos
+                and v.position <= t.tx_end
+                and t.symbol.upper() in curated_genes
+                for t in tx_cache.near(v.chromosome, v.position, end_pos)
+            ):
+                hit = True
+        if hit:
+            seen_sites.add(site_key)
+            matched += 1
+    if not matched:
+        return None
+    return ReportWarning(
+        CLINPGX_SPANNING_DELETION_UNASSESSED,
+        f"{matched} hemizygous spanning-deletion call(s) (ALT/del) sit at a ClinPGx rsID or "
+        "pharmacogene and were not assessed by ClinPGx: single-SNP lookup cannot interpret a "
+        "variant carried opposite a deletion.",
+        matched,
+    )
+
+
 IDENTITY_LOCUS_CONFLICT = "identity_locus_conflict"
 
 
@@ -1978,6 +2643,7 @@ def _identity_conflicts(
         id(v)
         for v in variants
         if v.naming is not None
+        and not _is_unplaced_contig(v)
         and not _reference_half(v)
         and v.naming_conflict
         and (not v.is_no_call or v.is_half_call)
@@ -1986,6 +2652,7 @@ def _identity_conflicts(
         v
         for v in variants
         if (v.naming is None or _reference_half(v))
+        and not _is_unplaced_contig(v)
         and is_rsid(v.rsid)
         and v.chromosome
         and v.position > 0
@@ -2252,7 +2919,12 @@ def _enrichment_keys(
     keyed: list[tuple[Annotation, EnrichmentKey]] = []
     for a in annotations:
         allele = _enrichment_allele(a)
-        if allele is None or a.locus is None or a.locus_ref is None:
+        if (
+            allele is None
+            or a.locus is None
+            or a.locus_ref is None
+            or normalize_chromosome(a.locus[0]) not in _CANONICAL_CHROMOSOMES
+        ):
             continue
         keyed.append((a, (a.locus[0], a.locus[1], a.locus_ref, allele)))
     if build == BUILD_GRCH38:
@@ -2354,6 +3026,61 @@ def _record_csq(
         drop_ucsc_mito=ucsc_mito[0],
         rcrs_mito_names=ucsc_mito[1],
     )
+
+
+def _vcf_csq_will_query_enrichment(file_path: Path, csq: RecordCsq) -> bool:
+    """Return True iff ``render_vcf``'s ``RecordCsq`` will query enrichment caches.
+
+    Streams ALT-bearing data rows after ``#CHROM`` through
+    ``csq._entries(..., count_stats=False)`` in bounded batches and stops on
+    the first GRCh38-resolvable CSQ key, matching ``Enricher.lookup`` without
+    mutating ``csq.stats`` or querying gnomAD/AlphaMissense/CADD.
+    """
+    enricher = csq.enricher
+    if enricher is None:
+        return False
+    if enricher.build == BUILD_GRCH38:
+        identity = None
+    elif (
+        enricher.build == BUILD_GRCH37
+        and enricher.identity is not None
+        and enricher.identity.is_ready()
+    ):
+        identity = enricher.identity
+    else:
+        return False
+
+    from allelix.parsers.vcf import _open_vcf, is_data_line
+    from allelix.reports.vcf import _csq_record
+
+    batch_keys: set[tuple[str, int, str, str]] = set()
+    seen_chrom = False
+    record_index = 0
+    with _open_vcf(file_path) as fh:
+        for raw_line in fh:
+            if not seen_chrom:
+                if raw_line.startswith("#CHROM"):
+                    seen_chrom = True
+                continue
+            if not is_data_line(raw_line.rstrip("\n").rstrip("\r")):
+                continue
+            rec = _csq_record(raw_line, record_index, {})
+            record_index += 1
+            if rec is None:
+                continue
+            entries = csq._entries(rec, count_stats=False)
+            if not any(entries):
+                continue
+            if identity is None:
+                return True
+            for alt, alt_entries in zip(rec.alts, entries, strict=False):
+                if alt_entries:
+                    batch_keys.add((rec.chrom, rec.pos, rec.ref.upper(), alt.upper()))
+            if len(batch_keys) >= 500:
+                if identity.translate_to_grch38(batch_keys):
+                    return True
+                batch_keys.clear()
+    return bool(batch_keys and identity is not None and identity.translate_to_grch38(batch_keys))
 
 
 def _enrich(
@@ -2464,9 +3191,20 @@ def _wire_allele_evidence(
                 )
             return seen[key]
 
+    reset_gnomad = getattr(gnomad, "reset_queried", None)
+    if callable(reset_gnomad):
+        reset_gnomad()
     for annotator in annotators:
         if isinstance(annotator, ClinVarAnnotator):
             annotator.set_allele_evidence_provider(provider)
+        rare_provider = getattr(annotator, "rare_allele_provider", None)
+        reset_usage = getattr(rare_provider, "reset_usage", None)
+        if callable(reset_usage):
+            reset_usage()
+        gaf_cache = getattr(annotator, "genome_af_cache", None)
+        reset_gaf = getattr(gaf_cache, "reset_queried", None)
+        if callable(reset_gaf):
+            reset_gaf()
     return queried
 
 
@@ -2935,6 +3673,7 @@ def run_analysis(
     cadd: CaddAnnotator | None = None,
     identity: RsidIdentityAnnotator | None = None,
     transcripts: TranscriptAnnotator | None = None,
+    clinvar_resolver: ClinVarAnnotator | None = None,
     plausibility: PlausibilityThresholds = DEFAULT_THRESHOLDS,
     high_value_rsids: set[str] | None = None,
     panel_rsids: frozenset[str] | None = None,
@@ -2987,7 +3726,11 @@ def run_analysis(
     from allelix.parsers.vcf import VcfParser
 
     with _owned_annotators(
-        chain(annotators, (gnomad, alphamissense, cadd, identity, transcripts), resource_owners)
+        chain(
+            annotators,
+            (gnomad, alphamissense, cadd, identity, transcripts, clinvar_resolver),
+            resource_owners,
+        )
     ) as owners:
         bound = [owners[id(a)] for a in annotators]
         _read_vendor_probe_pages(bound, parser)
@@ -3066,7 +3809,15 @@ def run_analysis(
         vcf_csq_bindings: dict[tuple[int, str], str] = {}
         vcf_csq_rejected: dict[tuple[int, str], str] = {}
 
-        clinvar_resolver = next((a for a in bound if a.name == "clinvar"), None)
+        clinvar_active = next((a for a in bound if a.name == "clinvar"), None)
+        clinvar_dep = (
+            clinvar_active
+            if clinvar_active is not None
+            else (owners[id(clinvar_resolver)] if clinvar_resolver is not None else None)
+        )
+        pharmgkb_annotator = next((a for a in bound if a.name == "pharmgkb"), None)
+        star_half_variants: list[Variant] = []
+        unplaced_contig_calls = 0
 
         # The shared attribution of VCF records to panel and high-value rsIDs
         # (``allelix.attribution``): each rsID's placements on the effective
@@ -3127,13 +3878,40 @@ def run_analysis(
             # REF population and rsID-less resolution are one shared
             # step (ClinVar, identity table, gnomAD), the same for every
             # command that needs rsIDs. See allelix.annotators._resolution.
-            resolve_batch(
-                batch_buf,
-                clinvar=cast("ClinVarAnnotator | None", clinvar_resolver),
-                gnomad=gnomad,
-                identity=identity,
-                resolved_coords=resolved_coords,
-            )
+            resolve_targets = [v for v in batch_buf if not _is_unplaced_contig(v)]
+            unplaced_listed = [
+                v
+                for v in batch_buf
+                if _is_unplaced_contig(v)
+                and (
+                    v.listed_rsids
+                    or (
+                        v.split_site is not None
+                        and any(";" in r.raw_id for r in v.split_site.records)
+                    )
+                )
+            ]
+            if resolve_targets:
+                resolve_batch(
+                    resolve_targets,
+                    clinvar=cast("ClinVarAnnotator | None", clinvar_dep),
+                    gnomad=gnomad,
+                    identity=identity,
+                    resolved_coords=resolved_coords,
+                )
+            if unplaced_listed:
+                from allelix.annotators._resolution import _resolve_positions
+
+                # Enforce shared listed-ID allele binding on unplaced contigs so
+                # multi-ALT ``rs1;rs2`` records never guess by list order, while
+                # keeping single-rsID unplaced calls exempt from canonical rejection.
+                _resolve_positions(
+                    unplaced_listed,
+                    clinvar=None,
+                    gnomad=None,
+                    identity=identity,
+                    resolved_coords=None,
+                )
             # High-value rsID match runs AFTER resolution so a variant
             # entering as ID=. that resolves to a high-value rsID is still
             # caught.
@@ -3218,6 +3996,10 @@ def run_analysis(
             to_annotate = (
                 [v for v in batch_buf if id(v) not in conflicts] if conflicts else batch_buf
             )
+            if pharmgkb_annotator is not None:
+                for v in to_annotate:
+                    if v.star_half and v.is_half_call:
+                        star_half_variants.append(v)
             # A full split-site call whose ALTs two rsIDs name is also read
             # under each rsID by the sources that read by rsID; the
             # views are never counted as calls.
@@ -3227,9 +4009,24 @@ def run_analysis(
             batch_new: list[Annotation] = []
             for run, lost in _conflict_runs(_record_runs(to_annotate)):
                 run_new: list[Annotation] = []
-                trimmed = _trimmed_views(run)
-                for annotator in bound:
-                    run_new.extend(_annotate_batch(annotator, run, trimmed))
+                unplaced_origins: list[Variant] = []
+                if any(_is_unplaced_contig(v) for v in run):
+                    annot_run: list[Variant] = []
+                    for v in run:
+                        if _is_unplaced_contig(v):
+                            if v.rsid not in ("", "."):
+                                unplaced_origins.append(v)
+                                annot_run.append(replace(v, chromosome="", position=0))
+                        else:
+                            annot_run.append(v)
+                else:
+                    annot_run = run
+                if annot_run:
+                    trimmed = _trimmed_views(annot_run)
+                    for annotator in bound:
+                        run_new.extend(_annotate_batch(annotator, annot_run, trimmed))
+                if unplaced_origins:
+                    _restore_unplaced_coordinates(run_new, unplaced_origins)
                 run_new = _drop_conflict_alts(run_new, lost)
                 _mark_haploid(run_new, run)
                 batch_new.extend(run_new)
@@ -3364,8 +4161,8 @@ def run_analysis(
         # person homozygous for the variant allele the reference carries:
         # watch them too, and assess a hom-ref call there.
         rc_sites = (
-            cast("ClinVarAnnotator", clinvar_resolver).reference_carried_sites(effective_build)
-            if clinvar_resolver is not None and parser.name == "vcf"
+            cast("ClinVarAnnotator", clinvar_dep).reference_carried_sites(effective_build)
+            if clinvar_dep is not None and parser.name == "vcf"
             else {}
         )
         hv_placements = None
@@ -3385,6 +4182,7 @@ def run_analysis(
             )
             if isinstance(parser, VcfParser):
                 wanted_rsids = set(panel_rsids or ()) | hv_set
+                panel_snv_placements: Placements | None = None
                 if (
                     wanted_rsids
                     and identity is not None
@@ -3393,19 +4191,29 @@ def run_analysis(
                 ):
                     # Every placement of each rsID on the build (two loci, or
                     # several alleles at one locus, are all kept).
-                    attr_placements.update(
-                        build_placements(identity.placements(wanted_rsids), effective_build)
-                    )
+                    raw_attr_rows = identity.placements(wanted_rsids)
+                    attr_placements.update(build_placements(raw_attr_rows, effective_build))
                     attr_index.update(placement_index(attr_placements))
-                ref_index = _reference_targets(ref_sources, identity, effective_build)
+                    if panel_rsids:
+                        panel_snv_placements = _snv_placements_from_rows(
+                            raw_attr_rows, panel_rsids, effective_build
+                        )
+                ref_index = _reference_targets(
+                    ref_sources,
+                    identity,
+                    effective_build,
+                    rc_sites=rc_sites,
+                    skip_mt=decision.skip_mt,
+                )
                 cleanup.callback(parser.watch_reference_targets, {})
                 parser.watch_reference_targets(
                     ref_index.sites if ref_index is not None else {},
                     ref_index.rsids if ref_index is not None else array("q"),
                     ploidy_loci=frozenset(rc_sites),
+                    block_loci=ref_index.block_sites if ref_index is not None else None,
                 )
                 cleanup.callback(parser.watch_hom_ref_loci, {})
-                plp_loci_fn = getattr(clinvar_resolver, "plp_phase_candidate_loci", None)
+                plp_loci_fn = getattr(clinvar_active, "plp_phase_candidate_loci", None)
                 if callable(plp_loci_fn):
                     parser.watch_hom_ref_loci(plp_loci_fn(effective_build))
                 # Explicit reference records at target sites count for ploidy
@@ -3427,6 +4235,7 @@ def run_analysis(
                         if rsid in (panel_rsids or ())
                     },
                     skip_mt=decision.skip_mt,
+                    snv_placements=panel_snv_placements,
                 )
             records: Iterable[Variant] = parser.parse(file_path)
             if placement is not None:
@@ -3523,11 +4332,47 @@ def run_analysis(
                     in hv_vendor_loci
                 ):
                     hv_vendor_probes.append(variant)
+                if (
+                    variant.chromosome
+                    and normalize_chromosome(variant.chromosome) not in _CANONICAL_CHROMOSOMES
+                ):
+                    unplaced_contig_calls += 1
                 _accept(_taken(variant, effective_build, late_seeds, track_seeds=track_seeds))
             seen_packed.clear()
             seen_fallback.clear()
         rc_keys: set[tuple[str, Locus]] = set()
-        rc_split: set[tuple[Locus, str]] = set()
+        rc_split: set[tuple[Locus, str, tuple[int, ...]]] = set()
+        rc_block_loci_raw: set[Locus] = set()
+        rc_block_call_ids: dict[int, Locus] = {}
+        rc_foreign_loci: set[Locus] = set()
+        rc_foreign_conflict_variants: list[Variant] = []
+        pre_target_calls: list[ReferenceTargetCall] = []
+        pre_ref_targets: dict[Locus, list[_Target]] = {}
+        pre_foreign_loci_map: dict[str, set[Locus]] = {}
+        pre_foreign_conflict_loci: set[Locus] = set()
+        if ref_index is not None:
+            vcf_parser_pre = cast("VcfParser", parser)
+            pre_target_calls = vcf_parser_pre.reference_target_calls
+            pre_ref_targets = _targets_at(
+                ref_index, identity, effective_build, {c.locus for c in pre_target_calls}
+            )
+            pre_written_not_here = {
+                c.rsid
+                for c in pre_target_calls
+                if c.rsid and not any(t[0] == c.rsid for t in pre_ref_targets.get(c.locus, ()))
+            }
+            pre_foreign_loci_map = _foreign_explicit_loci(
+                identity, pre_written_not_here, effective_build
+            )
+            for c_pre in pre_target_calls:
+                if decision.skip_mt and c_pre.locus[0] == "MT":
+                    continue
+                if (
+                    c_pre.rsid
+                    and c_pre.locus not in vcf_parser_pre.reference_target_blocked
+                    and _is_foreign_reference_record(c_pre, pre_foreign_loci_map)
+                ):
+                    pre_foreign_conflict_loci.add(c_pre.locus)
         for call in reference_carried_calls(
             getattr(parser, "quality_stats", None),
             rc_sites,
@@ -3535,32 +4380,52 @@ def run_analysis(
             identity,
             clinvar_loci=(
                 (
-                    lambda rsids: cast("ClinVarAnnotator", clinvar_resolver).loci_of_rsids(
+                    lambda rsids: cast("ClinVarAnnotator", clinvar_dep).loci_of_rsids(
                         rsids, build=effective_build
                     )
                 )
-                if rc_sites
+                if rc_sites and clinvar_dep is not None
                 else None
             ),
+            block_loci_out=rc_block_loci_raw,
+            foreign_loci_blocked=pre_foreign_conflict_loci,
+            conflict_loci_out=rc_foreign_loci,
+            foreign_conflict_variants_out=rc_foreign_conflict_variants,
+            split_keys_out=rc_split,
         ):
             if decision.skip_mt and call.chromosome == "MT":
                 mt_skipped += 1
                 cast("VcfParser", parser).quality_stats.reference_carried_calls -= 1
+                rc_block_loci_raw.discard(variant_locus(call))
                 continue
             rebuilt_calls.add(id(call))
             if call.record_index is not None:
                 rebuilt_records.add(call.record_index)
+            elif variant_locus(call) in rc_block_loci_raw:
+                rc_block_call_ids[id(call)] = variant_locus(call)
             rc_keys.add((call.rsid, variant_locus(call)))
-            if call.rsid != rc_sites[variant_locus(call)][1]:
-                # A record's own rsID, kept for ClinVar's guard (ADR-0051).
-                rc_split.add((variant_locus(call), call.rsid))
             _accept(call)
         _flush()
-        if ref_index is not None:
-            target_calls = cast("VcfParser", parser).reference_target_calls
-            ref_targets = _targets_at(
-                ref_index, identity, effective_build, {c.locus for c in target_calls}
+        rc_block_loci: set[Locus] = {
+            loc for cid, loc in rc_block_call_ids.items() if cid not in conflict_ids
+        }
+        rc_foreign_conflict_records: set[tuple[str, int | None]] = set()
+        if rc_foreign_conflict_variants:
+            rc_fc_conflicts = _identity_conflicts(
+                rc_foreign_conflict_variants, identity, effective_build
             )
+            identity_conflict_total += len(rc_fc_conflicts)
+            unchecked_variants.extend(
+                v for v in rc_foreign_conflict_variants if id(v) in rc_fc_conflicts
+            )
+            conflict_ids.update(rc_fc_conflicts)
+            for v_fc in rc_foreign_conflict_variants:
+                if id(v_fc) in rc_fc_conflicts:
+                    rc_foreign_conflict_records.add((v_fc.rsid, v_fc.record_index))
+        if ref_index is not None:
+            vcf_parser = cast("VcfParser", parser)
+            target_calls = pre_target_calls
+            ref_targets = pre_ref_targets
             named_elsewhere = {
                 c.rsid
                 for c in target_calls
@@ -3568,20 +4433,33 @@ def run_analysis(
                 and c.own_site
                 and not any(t[0] == c.rsid for t in ref_targets.get(c.locus, ()))
             }
+            foreign_loci_map = pre_foreign_loci_map
+            foreign_conflict_loci: set[Locus] = set(rc_foreign_loci)
             ref_calls = _reference_target_variants(
                 target_calls,
                 ref_targets,
                 ref_index.rsids,
                 effective_build,
                 skip=rc_keys,
-                blocked=cast("VcfParser", parser).reference_target_blocked,
+                blocked=vcf_parser.reference_target_blocked,
                 skip_mt=decision.skip_mt,
                 not_base=_not_base_rsids(identity, named_elsewhere, effective_build),
+                foreign_loci=foreign_loci_map,
+                conflict_loci_out=foreign_conflict_loci,
             )
+            if rc_foreign_conflict_records:
+                ref_calls = [
+                    v
+                    for v in ref_calls
+                    if (v.rsid, v.record_index) not in rc_foreign_conflict_records
+                ]
+            emitted_ref_keys: set[tuple[str, Locus]] = set(rc_keys)
+            for v in ref_calls:
+                emitted_ref_keys.add((v.rsid, variant_locus(v)))
             for start in range(0, len(ref_calls), _BATCH_SIZE):
                 chunk = ref_calls[start : start + _BATCH_SIZE]
                 # The identity check (ADR-0063) runs as for every call: a named
-                # single-base record placed elsewhere is a counted conflict.
+                # explicit 0/0 record placed elsewhere is a counted conflict.
                 conflicts = _identity_conflicts(chunk, identity, effective_build)
                 partial = _partial_conflicts([v for v in chunk if id(v) not in conflicts])
                 identity_conflict_total += len(conflicts) + partial
@@ -3601,6 +4479,107 @@ def run_analysis(
                     found = _drop_conflict_alts(found, lost)
                     _mark_haploid(found, run)
                     annotations.extend(found)
+            accepted_block_loci: set[Locus] = set(rc_block_loci)
+            if (
+                (vcf_parser.gvcf_block_hits or vcf_parser.gvcf_block_hits_wide)
+                and identity is not None
+                and effective_build in _IDENTITY_BUILDS
+                and identity.is_ready()
+            ):
+                # ADR-0075: resolve unblocked passing gVCF SNV reference-block hits
+                # in bounded batches at EOF so peak RSS remains flat.
+                block_batch: list[tuple[str, int, str | None, bool]] = []
+
+                def _flush_block_batch() -> None:
+                    if not block_batch:
+                        return
+                    assert identity is not None
+                    assert ref_index is not None
+                    loci_set = {(c_, p_) for c_, p_, _a, _h in block_batch}
+                    id_rows = identity.alleles_at_loci(effective_build, loci_set)
+                    variants_batch: list[Variant] = []
+                    for bchrom, bpos, anchor_base, bhaploid in block_batch:
+                        locus_ = (bchrom, bpos)
+                        if locus_ in foreign_conflict_loci:
+                            continue
+                        if decision.skip_mt and bchrom == "MT":
+                            continue
+                        rows_at = id_rows.get(locus_, ())
+                        snv_refs: set[str] = set()
+                        snv_rsids: list[str] = []
+                        seen_rsids_here: set[str] = set()
+                        non_snv_rsids_here: set[str] = set()
+                        for r_ref, r_alt, r_rsid in rows_at:
+                            ref_u = r_ref.upper()
+                            alt_u = r_alt.upper()
+                            if (
+                                len(ref_u) == 1
+                                and len(alt_u) == 1
+                                and ref_u in _BASES
+                                and alt_u in _BASES
+                            ):
+                                if alt_u != ref_u:
+                                    snv_refs.add(ref_u)
+                                    if r_rsid not in seen_rsids_here and _has_number(
+                                        ref_index.block_rsids, _rsid_number(r_rsid)
+                                    ):
+                                        seen_rsids_here.add(r_rsid)
+                                        snv_rsids.append(r_rsid)
+                            else:
+                                non_snv_rsids_here.add(r_rsid)
+                        if non_snv_rsids_here:
+                            snv_rsids = [r for r in snv_rsids if r not in non_snv_rsids_here]
+                        if len(snv_refs) != 1 or not snv_rsids:
+                            continue
+                        ref_base = next(iter(snv_refs))
+                        if anchor_base is not None and anchor_base != ref_base:
+                            continue
+                        if locus_ not in rc_sites:
+                            ploidy_contradictions.add_reference(bchrom, bpos, bhaploid)
+                        locus_accepted = False
+                        for b_rsid in snv_rsids:
+                            if (b_rsid, locus_) in emitted_ref_keys:
+                                continue
+                            emitted_ref_keys.add((b_rsid, locus_))
+                            locus_accepted = True
+                            bvar = Variant(
+                                b_rsid,
+                                bchrom,
+                                bpos,
+                                ref_base,
+                                ref_base,
+                                build=effective_build,
+                                ref=ref_base,
+                                ref_from_input=anchor_base is not None,
+                                haploid=bhaploid,
+                            )
+                            bvar.record_index = None
+                            variants_batch.append(bvar)
+                        if locus_accepted:
+                            accepted_block_loci.add(locus_)
+                    block_batch.clear()
+                    if not variants_batch:
+                        return
+                    for run, lost in _conflict_runs(_record_runs(variants_batch)):
+                        found_b: list[Annotation] = []
+                        for annotator in ref_sources:
+                            found_b.extend(_annotate_batch(annotator, run, None))
+                        found_b = _drop_conflict_alts(found_b, lost)
+                        _mark_haploid(found_b, run)
+                        annotations.extend(found_b)
+
+                for hit in _iter_gvcf_block_hits(vcf_parser):
+                    block_batch.append(hit)
+                    if len(block_batch) >= _BLOCK_RESOLVE_BATCH:
+                        _flush_block_batch()
+                _flush_block_batch()
+                vcf_parser.gvcf_block_hits.clear()
+                vcf_parser.gvcf_block_hits_wide.clear()
+            vcf_parser.quality_stats.gvcf_block_target_calls = len(accepted_block_loci)
+            emitted_ref_keys.clear()
+            accepted_block_loci.clear()
+        elif isinstance(parser, VcfParser):
+            parser.quality_stats.gvcf_block_target_calls = len(rc_block_loci)
         if isinstance(parser, VcfParser) and panel_rsids:
             # Explicit observations include rows the annotation stream intentionally
             # omits. Replace the complete first-record tuple, never just its state.
@@ -3646,9 +4625,56 @@ def run_analysis(
         _score_down_common_zero_star(
             annotations,
             effective_build,
-            cast("ClinVarAnnotator | None", clinvar_resolver),
+            cast("ClinVarAnnotator | None", clinvar_active),
             identity,
             gnomad,
+        )
+        _flag_single_submitter_common_allele(
+            annotations,
+            effective_build,
+            cast("ClinVarAnnotator | None", clinvar_active),
+            identity,
+            gnomad,
+        )
+        gwas_genome_afs: dict[int, float | None] | None = None
+        if gnomad in enriched_by and is_imputed(metadata.get("method", "")):
+            gwas_ann_src = next(
+                (a for a in annotators if a.name == "gwas"),
+                None,
+            )
+            genome_af_cache = getattr(gwas_ann_src, "genome_af_cache", None)
+            owned_genome_af = None
+            if genome_af_cache is None and gnomad is not None:
+                gnomad_dir = getattr(gnomad, "data_dir", None)
+                if isinstance(gnomad_dir, Path):
+                    from allelix.databases.gwas_genome_af_loader import GwasGenomeAfCache
+
+                    owned_genome_af = GwasGenomeAfCache(gnomad_dir)
+                    genome_af_cache = owned_genome_af
+            try:
+                if genome_af_cache is not None and genome_af_cache.is_ready():
+                    candidate_keys = {key for a, key in enrichment_keys if not a.info_typed}
+                    if candidate_keys:
+                        from allelix.annotators.gnomad import point_outbred_af
+
+                        wg_point = genome_af_cache.bulk_lookup_point_frequencies_by_position(
+                            candidate_keys
+                        )
+                        gwas_genome_afs = {
+                            id(a): point_outbred_af(*wg_point[key])
+                            for a, key in enrichment_keys
+                            if not a.info_typed and key in wg_point
+                        }
+            finally:
+                if owned_genome_af is not None:
+                    owned_genome_af.close()
+        _flag_imputed_rare_calls(
+            annotations,
+            enrichment_keys,
+            input_method=metadata.get("method", ""),
+            gnomad_ran=gnomad in enriched_by,
+            rarity_afs=rarity_afs,
+            gwas_genome_afs=gwas_genome_afs,
         )
         ploidy_contradictions.close()
         parsed_stats = getattr(parser, "quality_stats", None)
@@ -3708,9 +4734,32 @@ def run_analysis(
         if identity is not None and identity.is_ready() and effective_build in _IDENTITY_BUILDS:
             annotators_used.append((identity.name, identity.version()))
         annotators_used.extend((e.name, e.version()) for e in enriched_by)
-        if gnomad is not None and gnomad_queried[0] and gnomad not in enriched_by:
-            # Queried as allele evidence only: used, though it enriched nothing.
-            annotators_used.append((gnomad.name, gnomad.version()))
+        gnomad_used_by_rare = False
+        genome_af_queried = False
+        genome_af_version: str | None = None
+        for a in annotators:
+            rare_provider = getattr(a, "rare_allele_provider", None)
+            gaf_cache = getattr(a, "genome_af_cache", None)
+            if gaf_cache is not None and getattr(gaf_cache, "queried", False):
+                genome_af_queried = True
+                genome_af_version = gaf_cache.version()
+            if rare_provider is not None and getattr(rare_provider, "used_gnomad_data", False):
+                gnomad_used_by_rare = True
+                if getattr(rare_provider, "used_genome_af", False) and gaf_cache is not None:
+                    genome_af_version = gaf_cache.version()
+        if not any(name == "gnomad" for name, _ in annotators_used) and (
+            (gnomad is not None and (gnomad_queried[0] or getattr(gnomad, "queried", False)))
+            or gnomad_used_by_rare
+            or genome_af_queried
+        ):
+            # Queried via allele evidence, resolution, fallback, BA1/FAF95, or genome AF:
+            # record gnomAD so ODbL v1.0 attribution is emitted across JSON, HTML, and VCF.
+            gnomad_ver = (
+                gnomad.version()
+                if gnomad is not None and gnomad.is_ready()
+                else (genome_af_version or "4.1")
+            )
+            annotators_used.append(("gnomad", gnomad_ver))
         if transcripts is not None and consequence_summary is not None:
             # The build's transcript caches were read for the findings' gene effects.
             annotators_used.append((transcripts.name, consequence_summary.transcripts))
@@ -3766,11 +4815,36 @@ def run_analysis(
                     alphamissense=alphamissense,
                     cadd=cadd,
                     identity=identity,
-                    clinvar=cast("ClinVarAnnotator | None", clinvar_resolver),
+                    clinvar=cast("ClinVarAnnotator | None", clinvar_dep),
                 ),
                 csq_names=vcf_csq_bindings,
                 csq_rejected=vcf_csq_rejected,
             )
+            if (
+                vcf_write_inputs.csq is not None
+                and vcf_write_inputs.csq.enricher is not None
+                and is_vcf_parser(parser.name)
+                and file_path.is_file()
+            ):
+                # render_vcf() emits provenance headers before streaming records through
+                # RecordCsq's Enricher. Probe the VCF only when ready CSQ enrichment
+                # caches are not yet in annotators_used, and mark them used iff CSQ
+                # will actually emit an enrichment-resolvable key (avoiding both false
+                # positives on intergenic/untranslated VCFs and false negatives when
+                # total == 0 from 0/0 or LowQual rows).
+                already_used = {name for name, _ in annotators_used}
+                pending_csq_sources = [
+                    csq_src
+                    for csq_src in (gnomad, alphamissense, cadd)
+                    if csq_src is not None
+                    and csq_src.is_ready()
+                    and csq_src.name not in already_used
+                ]
+                if pending_csq_sources and _vcf_csq_will_query_enrichment(
+                    file_path, vcf_write_inputs.csq
+                ):
+                    for csq_src in pending_csq_sources:
+                        annotators_used.append((csq_src.name, csq_src.version()))
 
         if duplicate_rows_collapsed:
             warnings.append(
@@ -3781,7 +4855,7 @@ def run_analysis(
                     duplicate_rows_collapsed,
                 )
             )
-        clinvar_counts = clinvar_resolver.run_counts() if clinvar_resolver is not None else {}
+        clinvar_counts = clinvar_active.run_counts() if clinvar_active is not None else {}
         placed_elsewhere = _placed_elsewhere_warning(
             clinvar_counts.get("placed_elsewhere_calls", 0)
         )
@@ -3796,18 +4870,21 @@ def run_analysis(
         )
         if ambiguous is not None:
             warnings.append(ambiguous)
+        pgx_span_del = _clinpgx_spanning_deletion_warning(
+            star_half_variants,
+            annotations,
+            pharmgkb_annotator,
+            transcripts,
+            effective_build,
+        )
+        if pgx_span_del is not None:
+            warnings.append(pgx_span_del)
         # GWAS association rows and SNPedia sites whose strand was not settled.
         strand_abstentions = {
             a.name: a.run_counts()
             for a in annotators
             if a.name in STRAND_CHECKED_SOURCES and a.serves_build(effective_build)
         }
-        # The cached GWAS release's rows left out for a direction conflict.
-        gwas_direction_conflict = sum(
-            _direction_conflict(a)
-            for a in annotators
-            if a.name == "gwas" and a.serves_build(effective_build)
-        )
         array_quality: ArrayInputStats | None = None
         if is_array:
             # The parser's counts from this, its last, parse (ADR-0051).
@@ -3823,6 +4900,7 @@ def run_analysis(
             input_method=metadata.get("method", ""),
             build=effective_build,
             total_variants=total,
+            unplaced_contig_calls=unplaced_contig_calls,
             skipped_count=skipped_count_provider(),
             annotators_used=annotators_used,
             annotations=annotations,
@@ -3830,13 +4908,11 @@ def run_analysis(
                 decision, late, mt_skipped, getattr(parser, "ucsc_mito_dropped", 0)
             ),
             hv_variants=hv_variants,
-            di_calls_at_plp=cast("ClinVarAnnotator", clinvar_resolver).di_calls_at_plp()
-            if clinvar_resolver is not None
+            di_calls_at_plp=cast("ClinVarAnnotator", clinvar_active).di_calls_at_plp()
+            if clinvar_active is not None
             else {},
             unchecked_calls=_unchecked_calls(
-                cast("ClinVarAnnotator", clinvar_resolver)
-                if clinvar_resolver is not None
-                else None,
+                cast("ClinVarAnnotator", clinvar_dep) if clinvar_dep is not None else None,
                 unchecked_variants,
                 conflict_ids,
                 placement,
@@ -3881,7 +4957,7 @@ def run_analysis(
             ),
             array_quality=array_quality,
             placement=placement,
-            probe_classes=_probe_classes(clinvar_resolver, clinvar_counts, effective_build)
+            probe_classes=_probe_classes(clinvar_active, clinvar_counts, effective_build)
             if is_array
             else None,
             high_value_vcf_states=high_value_states(
@@ -3896,7 +4972,6 @@ def run_analysis(
             clinvar_unrecognised=clinvar_counts.get("unrecognised_rows", 0),
             clinvar_common_allele=common_allele_count(annotations),
             strand_abstentions=strand_abstentions,
-            gwas_direction_conflict=gwas_direction_conflict,
         )
 
 
@@ -3916,13 +4991,6 @@ def _contradicting_hom_ref_alleles(
             if key in ref_set:
                 hits.add(key)
     return frozenset(hits)
-
-
-def _direction_conflict(annotator: Annotator) -> int:
-    """The source's saved ``direction_conflict`` count (GWAS), or 0."""
-    counts_fn = getattr(annotator, "source_skip_counts", None)
-    counts = counts_fn() if callable(counts_fn) else None
-    return int((counts or {}).get("direction_conflict", 0))
 
 
 # The pre-scan parses the file once more; its malformed-line warnings would
@@ -4025,8 +5093,8 @@ def decide_file_build(
         if not place_rows:
             raise NoPositionsError(
                 f"Cannot use {display_filename(file_path)} here: the file has no positions "
-                "(an rsID and genotype list). Only analyze, methylation and pharmacogenomics "
-                "read it, placing its rsIDs on GRCh38 from the rsID identity table."
+                "(an rsID and genotype list). Only analyze reads it, "
+                "placing its rsIDs on GRCh38 from the rsID identity table."
             )
         return decide_placement_build(file_name=display_filename(file_path), override=override)
     kind = KIND_VCF if parser.name == "vcf" else KIND_ARRAY
@@ -4171,14 +5239,11 @@ def with_effective_build(
             continue
         if track and known_snp_seed(variant) is not None:
             seen.append(variant)
-        # A shallow copy with the build set (``copy.copy``'s, without its
-        # reduce protocol): what ``replace(variant, build=...)`` gives (every
-        # field is an init field, and ``__post_init__`` only uppercases what the
-        # parser already uppercased), without re-running it.
-        # The caller's call is a new object; the parser's own is left as it was.
-        kind = type(variant)
-        out = kind.__new__(kind)
-        out.__dict__.update(variant.__dict__)
+        # A shallow copy with the build set (``copy.copy``): matches
+        # ``replace(variant, build=...)`` without re-running ``__post_init__``
+        # (every field is already normalized by the parser) and works cleanly
+        # with ``slots=True`` on ``Variant``.
+        out = copy.copy(variant)
         out.build = decision.build
         yield out
     if track:

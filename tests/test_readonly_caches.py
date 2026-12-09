@@ -183,6 +183,9 @@ def _data_dir(root: Path, build_clinvar, mock_pharmgkb_dir: Path, mock_gwas_tsv:
 
 
 def _snapshot(directory: Path) -> dict[str, tuple[int, int, str]]:
+    from allelix.databases.staging import CACHE_LOCK_FILENAME
+
+    ignored = {CACHE_LOCK_FILENAME}
     return {
         p.name: (
             p.stat().st_size,
@@ -190,6 +193,7 @@ def _snapshot(directory: Path) -> dict[str, tuple[int, int, str]]:
             hashlib.sha256(p.read_bytes()).hexdigest(),
         )
         for p in sorted(directory.iterdir())
+        if p.name not in ignored
     }
 
 
@@ -693,7 +697,12 @@ class TestInstaller:
         path = _alphamissense(tmp_path / "alphamissense.sqlite", wal=True)
         _prepare_caches([], tmp_path)
         assert not is_wal(path)
-        assert sorted(p.name for p in tmp_path.iterdir()) == ["alphamissense.sqlite"]
+        from allelix.databases.staging import CACHE_LOCK_FILENAME
+
+        ignored = {CACHE_LOCK_FILENAME}
+        assert sorted(p.name for p in tmp_path.iterdir() if p.name not in ignored) == [
+            "alphamissense.sqlite"
+        ]
 
     def test_update_step_leaves_a_read_only_directory_alone(self, tmp_path: Path) -> None:
         from allelix.cli._helpers import _prepare_caches
@@ -709,11 +718,17 @@ class TestInstaller:
 
 
 class TestSchemaChecksReadOnly:
-    """The loaders' schema checks open a converted cache read-only and never open a WAL one."""
+    """Cache readiness checks open a converted cache read-only and never open a WAL one."""
 
-    def _check(self, path: Path, schema_is_current, connects: list[str]) -> None:  # type: ignore[no-untyped-def]
+    def test_gwas(self, tmp_path: Path, mock_gwas_tsv: Path, connects: list[str]) -> None:
+        from allelix.annotators.gwas import GWASCatalogAnnotator
+        from allelix.databases.gwas_loader import load_gwas_tsv
+
+        path = tmp_path / "gwas.sqlite"
+        load_gwas_tsv(mock_gwas_tsv, path, source_url="test://")
         connects.clear()
-        assert schema_is_current(path) is True
+        with GWASCatalogAnnotator(tmp_path) as ann:
+            assert ann.cache_status().ready is True
         assert connects
         assert all(c.startswith("file:") and c.endswith("?mode=ro") for c in connects), connects
         with contextlib.closing(sqlite3.connect(path)) as conn:
@@ -721,23 +736,10 @@ class TestSchemaChecksReadOnly:
         assert is_wal(path)
         before = _snapshot(path.parent)
         connects.clear()
-        assert schema_is_current(path) is False
+        with GWASCatalogAnnotator(tmp_path) as ann:
+            assert ann.cache_status().ready is False
         assert connects == []
         assert _snapshot(path.parent) == before
-
-    def test_gwas(self, tmp_path: Path, mock_gwas_tsv: Path, connects: list[str]) -> None:
-        from allelix.databases.gwas_loader import load_gwas_tsv, schema_is_current
-
-        path = tmp_path / "gwas.sqlite"
-        load_gwas_tsv(mock_gwas_tsv, path, source_url="test://")
-        self._check(path, schema_is_current, connects)
-
-    def test_pharmgkb(self, tmp_path: Path, mock_pharmgkb_dir: Path, connects: list[str]) -> None:
-        from allelix.databases.pharmgkb_loader import load_pharmgkb_tsv, schema_is_current
-
-        path = tmp_path / "pharmgkb.sqlite"
-        load_pharmgkb_tsv(mock_pharmgkb_dir, path, source_url="test://")
-        self._check(path, schema_is_current, connects)
 
 
 def test_base_defaults_for_an_annotator_without_a_cache() -> None:

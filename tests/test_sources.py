@@ -99,7 +99,15 @@ class TestSourcesBlock:
         assert code == 0, output
         payload = json.loads(out.read_text())
         assert [s["name"] for s in payload["sources"]] == _REGISTRY
-        assert set(payload["sources"][0]) == {"name", "display_name", "state", "reason", "version"}
+        assert set(payload["sources"][0]) == {
+            "name",
+            "display_name",
+            "state",
+            "reason",
+            "version",
+            "origin",
+        }
+        assert all(s["origin"] == "builtin" for s in payload["sources"])
         sources = _sources(out)
         assert sources["clinvar"] == (USED, None)
         assert sources["alphamissense"] == (SKIPPED, "wal")
@@ -205,7 +213,7 @@ class TestSourcesBlock:
             "##ALLELIX_SkippedSources=alphamissense:wal,cadd:disabled,transcripts:missing"
             in header
         )
-        assert "##ALLELIX_VCF_SchemaVersion=0.8.0" in header
+        assert "##ALLELIX_VCF_SchemaVersion=1.0.0" in header
 
     def test_threshold_note_names_only_sources_that_ran(self, data: Path, tmp_path: Path) -> None:
         html = tmp_path / "r.html"
@@ -272,4 +280,7 @@ class TestBuildSources:
         warning = clinvar_skipped_warning(records)
         assert warning is not None
         assert warning.code == "clinvar_skipped"
-        assert warning.message.endswith("ClinVar: excluded.")
+        assert (
+            warning.message == "Primary ClinVar findings were excluded from this report (--only), "
+            "so this report has no ClinVar findings."
+        )

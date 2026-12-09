@@ -92,9 +92,13 @@ def test_a_padded_base_placement_is_read_at_its_trimmed_site(tmp_path, build):
 
 @pytest.mark.parametrize("build", BUILDS)
 @pytest.mark.parametrize("shape", ["prefix", "suffix", "both"])
-def test_a_padded_reference_only_call_has_no_base_form(tmp_path, build, shape):
+def test_padded_reference_call_with_foreign_rsid_triggers_identity_conflict(
+    tmp_path, build, shape
+):
+    """Padded explicit 0/0 records carrying a foreign written rsID fail ADR-0063 (ADR-0075)."""
     data = tmp_path / "data"
     pos = setup(data, build)
     path = call(tmp_path / "input.vcf", pos + 100, shape=shape, gt="0/0")
     result = analyze(data, path, build, ("pharmgkb",))
-    assert warning_count(result, "identity_locus_conflict") == 0
+    assert warning_count(result, "identity_locus_conflict") == 1
+    assert not result.annotations

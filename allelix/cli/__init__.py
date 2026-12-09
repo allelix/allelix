@@ -68,8 +68,11 @@ def _signals_end_normally() -> Iterator[None]:
             signal.signal(ending, handler)
 
 
-# A character no encoding can lose: the stream's error mode is tried on it.
+# Probes for characters a console stream's error mode may refuse:
+# a non-BMP character (tests legacy encodings like cp1252/ASCII) and a lone
+# surrogate (tests strict UTF-8 streams when printing undecodable POSIX paths).
 _UNENCODABLE_PROBE = "\U0010fffd"
+_SURROGATE_PROBE = "\udce9"
 _ESCAPE_OR_REPLACE = "allelix.surrogateescape-or-replace"
 
 
@@ -116,12 +119,16 @@ def _replace_unencodable_output(stream: object) -> None:
     try:
         _UNENCODABLE_PROBE.encode(encoding, errors)
     except UnicodeEncodeError:
-        pass
+        reconfigure(errors=_ESCAPE_OR_REPLACE if errors == "surrogateescape" else "replace")
+        return
     except LookupError:
         return
-    else:
+    try:
+        _SURROGATE_PROBE.encode(encoding, errors)
+    except UnicodeEncodeError:
+        reconfigure(errors=_ESCAPE_OR_REPLACE)
+    except LookupError:
         return
-    reconfigure(errors=_ESCAPE_OR_REPLACE if errors == "surrogateescape" else "replace")
 
 
 def _option_arities(cmd: click.Command) -> dict[str, int]:
@@ -267,7 +274,6 @@ from allelix.cli import (  # noqa: E402,F401
     analyze,
     config,
     db,
-    focused,
     utility,
 )
 

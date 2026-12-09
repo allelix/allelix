@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "allelix"
-version = "2.11.1"
+version = "3.0.0"
 description = "Open-source genotype analysis toolkit. Format-agnostic ingestion, database-agnostic annotation, offline-first."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -36,6 +36,7 @@ vcf-index = [
     "pysam>=0.22",
 ]
 dev = [
+    "jsonschema>=4.20",
     "mypy>=1.11",
     "pre-commit>=3.7",
     "pytest>=8.0",
@@ -114,6 +115,7 @@ markers = [
     "slow: marks tests that download databases or process large files",
     "integration: marks end-to-end pipeline tests",
     "bundle: needs the real test bundle (test_data/real); deselected unless -m names it",
+    "use_real_gwas_companion_pin: inspect real GWAS_GENOME_AF_* pins instead of blanking them for offline unit tests",
 ]
 filterwarnings = [
     "error::ResourceWarning",

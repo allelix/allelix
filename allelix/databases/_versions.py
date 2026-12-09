@@ -39,11 +39,22 @@ CLINVAR_INTERPRETER_VERSION = 11
 # Also bump for a change to how CPIC allele-function data is loaded: a bump
 # makes existing ClinPGx caches not ready, and `allelix db update` rebuilds
 # them, fetching the CPIC table again, so the change reaches them.
-PHARMGKB_INTERPRETER_VERSION = 1
+# iv:1->iv:2 (ADR-0076): exclude CPIC copy-number duplications and structural
+# variations so CYP2D6 *1x2 does not overwrite *1 wild-type bases.
+PHARMGKB_INTERPRETER_VERSION = 2
+# cv:8 stores per-(rsid, risk_allele, trait) rows with odds_raising_count for
+# runtime direction resolution and post-carrier multi-ALT keying (ADR-0074).
+GWAS_CATEGORIZER_VERSION = 8
+# pv:7 records orientation metadata and sequence genotypes from raw SNPedia
+# wiki pages.
+SNPEDIA_PARSER_VERSION = 7
 # sv:2 adds ``faf95_max`` (gnomAD v4.1 outbred continental 95% lower-bound
 # filtering allele frequency, ``fafmax_faf95_max``) for BA1 common-allele
 # decisions while keeping missing singletons as NULL.
 GNOMAD_SCHEMA_VERSION = 2
+# sv:1 stores gnomAD v4.1 whole-genome AFs and site AN at GWAS/multi-allelic
+# loci for RareThirdAlleles and non-coding imputed-rarity lookups.
+GWAS_GENOME_AF_SCHEMA_VERSION = 1
 ALPHAMISSENSE_SCHEMA_VERSION = 1
 CADD_SCHEMA_VERSION = 1
 RSID_IDENTITY_SCHEMA_VERSION = 1

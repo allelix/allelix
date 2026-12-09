@@ -27,7 +27,7 @@ def test_written_report_is_schema14_and_can_be_read_back(tmp_path: Path) -> None
     output = tmp_path / "report.json"
     render_json(result, output_path=output)
     payload = json.loads(output.read_text())
-    assert payload["schema_version"] == "18"
+    assert payload["schema_version"] == "19"
     assert load_previous_report(output) == payload
 
 
@@ -39,7 +39,7 @@ def test_diff_accepts_each_released_or_current_schema(tmp_path: Path, version: s
     assert load_previous_report(baseline) == payload
 
 
-@pytest.mark.parametrize("version", ["19", "99"])
+@pytest.mark.parametrize("version", ["20", "99"])
 def test_diff_refuses_future_schemas(tmp_path: Path, version: str) -> None:
     baseline = tmp_path / "future.json"
     baseline.write_text(json.dumps({"schema_version": version, "annotations": []}))

@@ -70,7 +70,7 @@ def test_commands_without_placement_stop_on_a_position_free_file(tmp_path, comma
     result = CliRunner().invoke(main, [*argv, "--data-dir", str(tmp_path / "data")])
     assert result.exit_code != 0
     assert "has no positions" in result.output
-    assert "Only analyze, methylation and pharmacogenomics read it" in result.output
+    assert "Only analyze reads it" in result.output
     assert not list(tmp_path.glob("out*"))
 
 

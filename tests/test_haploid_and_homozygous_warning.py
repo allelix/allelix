@@ -408,6 +408,8 @@ def test_wrong_allele_checker_reads_half_and_hemizygous_calls() -> None:
     from check_wrong_allele import _carried
 
     assert _carried({"genotype_match": "T/."}) == ["T"]
+    assert _carried({"genotype_match": "T/del"}) == ["T"]
+    assert _carried({"genotype_match": "A/del"}) == ["A"]
     assert _carried({"genotype_match": "T"}) == ["T"]
     assert _carried({"genotype_match": "AG"}) == ["A", "G"]
     assert _carried({"genotype_match": "AT/A"}) == ["AT", "A"]

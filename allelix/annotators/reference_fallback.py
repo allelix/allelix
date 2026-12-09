@@ -17,8 +17,10 @@ build is therefore written on the input build's strand, through the
 identity table's strand relation for the rsID (``strand_relation``), before
 it is compared with a call. Where that relation cannot be told (a row
 flagged palindromic, or allele sets that fit both readings or neither),
-nothing is carried across: GRCh37 input abstains, and GRCh38 input is
-decided by gnomAD alone, which is GRCh38's own reading.
+nothing is carried across: GRCh37 input abstains, and GRCh38 input asks
+gnomAD (GRCh38's own reading), which is still vetoed whenever co-located
+other-build ClinVar evidence contradicts the nomination under both strand
+orientations.
 
 The normal allele comes from, in order:
 
@@ -43,13 +45,14 @@ pharmacogenomic finding is worse than showing a normal genotype's row.
 
 from __future__ import annotations
 
+import contextlib
 from typing import TYPE_CHECKING, cast
 
 from allelix.annotators.rsid_identity import on_other_strand
 from allelix.utils.build_detect import BUILD_GRCH37, BUILD_GRCH38
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Iterator
 
     from allelix.annotators.clinvar import ClinVarAnnotator
     from allelix.annotators.gnomad import GnomadAnnotator
@@ -79,11 +82,43 @@ class ReferenceCarriedFallback:
         self._gnomad_ready: bool | None = None
         self._normal: dict[tuple[str, str], str | None] = {}
         self._abstained: set[tuple[str, str]] = set()
+        self._clinvar_generation: int | None = None
+        self._batch_depth: int = 0
+
+    @contextlib.contextmanager
+    def batch_scope(self) -> Iterator[None]:
+        """Check ``ClinVarAnnotator.cache_generation()`` once for the enclosing batch."""
+        self._sync_clinvar_generation()
+        self._batch_depth += 1
+        try:
+            yield
+        finally:
+            self._batch_depth -= 1
+
+    def _sync_clinvar_generation(self) -> None:
+        """Invalidate memoized answers whenever ClinVar closes or its backing caches change."""
+        if self._batch_depth > 0:
+            return
+        gen_fn = getattr(self._clinvar, "cache_generation", None)
+        if callable(gen_fn):
+            gen = gen_fn()
+            if self._clinvar_generation != gen:
+                self._clinvar_generation = gen
+                self._reads.clear()
+                self._normal.clear()
+                self._abstained.clear()
+                self._sites = None
+                self._gnomad_ready = None
 
     def reference_at(self, rsid: str, build: str, locus: tuple[str, int]) -> str | None:
         """The allele a homozygous non-finding call carries at ``locus``, or None."""
+        self._sync_clinvar_generation()
         if self._reads_build(build):
-            return self._clinvar.reference_at(rsid, build, locus)
+            answer = self._clinvar.reference_at(rsid, build, locus)
+            vetoed_fn = getattr(self._clinvar, "reference_vetoed_at", None)
+            if answer is None and callable(vetoed_fn) and vetoed_fn(rsid, build, locus):
+                self._abstained.add((rsid, build))
+            return answer
         if not self._placed(rsid, build, locus):
             return None
         return self._normal_for(rsid, build)
@@ -97,8 +132,18 @@ class ReferenceCarriedFallback:
         placement itself gets one: the rsID's other placements, and a call
         with no position, keep deriving their ``alt`` against their REF.
         """
+        self._sync_clinvar_generation()
         if self._reads_build(build):
-            return self._clinvar.normal_allele_for(rsid, build, locus)
+            answer = self._clinvar.normal_allele_for(rsid, build, locus)
+            vetoed_fn = getattr(self._clinvar, "reference_vetoed_at", None)
+            if (
+                answer is None
+                and locus is not None
+                and callable(vetoed_fn)
+                and vetoed_fn(rsid, build, locus)
+            ):
+                self._abstained.add((rsid, build))
+            return answer
         if locus is None or not self._placed(rsid, build, locus):
             return None
         return self._normal_for(rsid, build)
@@ -119,6 +164,7 @@ class ReferenceCarriedFallback:
         Where ClinVar answers, it reads the batch's loci in bulk too.
         """
         variants = list(variants)
+        self._sync_clinvar_generation()
         read = [variant for variant in variants if self._reads_build(variant.build)]
         if read:
             self._clinvar.prefetch_rows_at(read)
@@ -135,6 +181,7 @@ class ReferenceCarriedFallback:
 
     def abstentions(self) -> int:
         """Reference-carried sites whose normal allele could not be told, per build."""
+        self._sync_clinvar_generation()
         return len(self._abstained)
 
     def _reads_build(self, build: str) -> bool:
@@ -165,15 +212,24 @@ class ReferenceCarriedFallback:
         """Decide ``rsids`` (reference-carried sites on ``build``) with one query per source."""
         assert self._sites is not None
         other_build = BUILD_GRCH38 if build == BUILD_GRCH37 else BUILD_GRCH37
-        rows: dict[str, set[tuple[str, str]]] = {}
+        rows: dict[str, set[tuple[str, str, str, int]]] = {}
         if self._reads_build(other_build):
-            rows = self._clinvar.snv_alleles_many(rsids, other_build)
+            other_loci = {
+                rsid: (
+                    self._sites[rsid][0],
+                    self._sites[rsid][3] if build == BUILD_GRCH37 else self._sites[rsid][1],
+                )
+                for rsid in rsids
+            }
+            rows = self._clinvar.snv_alleles_at_loci(other_loci, other_build)
         undecided: list[str] = []
         for rsid in rsids:
             _chrom, _pos37, ref37, _pos38, ref38, same = self._sites[rsid]
+            locus_rows = rows.get(rsid, set())
             if same is None:
                 # No strand relation: no allele can be carried across. gnomAD
-                # is GRCh38's own reading, so GRCh38 input still asks it.
+                # is GRCh38's own reading, so GRCh38 input still asks it while
+                # any orientation-invariant ClinVar veto still applies below.
                 if build == BUILD_GRCH38:
                     undecided.append(rsid)
                 else:
@@ -182,17 +238,50 @@ class ReferenceCarriedFallback:
             here, other = (ref37, ref38) if build == BUILD_GRCH37 else (ref38, ref37)
             # This build's REF as the other build writes it.
             here_there = on_other_strand(here, same)
-            alleles = rows.get(rsid, set())
+            all_alleles = {(ref, alt, normal) for _row_rsid, ref, alt, normal in locus_rows}
+            explicit_normals = {alt for _ref, alt, normal in all_alleles if normal == 1}
             if here_there == other:
-                # One allele on opposite strands: the reference did not
-                # change, and the other build's ClinVar decides nothing here.
-                undecided.append(rsid)
-            # ClinVar's variant allele is this build's REF: the other REF is normal.
-            elif (other, here_there) in alleles:
-                self._record(rsid, build, on_other_strand(other, same))
-            # The other build's reference carries ClinVar's variant (REF == ALT).
-            elif (other, other) in alleles:
-                self._record(rsid, build, here)
+                # One allele on opposite strands: the reference did not change,
+                # so other-build ClinVar does not positively authorize suppression,
+                # while its co-located rows still veto conflicting gnomAD proposals.
+                clinvar_variant_raw = {alt for _ref, alt, normal in all_alleles if normal == 0}
+                if explicit_normals and (
+                    len(explicit_normals) > 1 or (explicit_normals & clinvar_variant_raw)
+                ):
+                    self._record(rsid, build, None)
+                else:
+                    undecided.append(rsid)
+                continue
+            # Positive suppressive support requires an allele-specific row
+            # carrying this rsID (or an empty rsID at the exact mapped locus):
+            # a foreign rsID row at a multi-allelic site can never positively
+            # authorize suppression for ``rsid``.
+            support_alleles = {
+                (ref, alt, normal)
+                for row_rsid, ref, alt, normal in locus_rows
+                if row_rsid in (rsid, "")
+            }
+            has_variant_here = (other, here_there, 0) in support_alleles
+            has_carried_other = (other, other, 0) in support_alleles
+            any_variant_here = (other, here_there, 0) in all_alleles
+            any_carried_other = (other, other, 0) in all_alleles
+            if (has_variant_here and any_carried_other) or (
+                has_carried_other and any_variant_here
+            ):
+                self._record(rsid, build, None)
+            elif has_variant_here:
+                candidate = on_other_strand(other, same)
+                if _clinvar_vetoes_candidate(candidate, locus_rows, same):
+                    self._record(rsid, build, None)
+                else:
+                    self._record(rsid, build, candidate)
+            elif has_carried_other:
+                if _clinvar_vetoes_candidate(here, locus_rows, same):
+                    self._record(rsid, build, None)
+                else:
+                    self._record(rsid, build, here)
+            elif explicit_normals:
+                self._record(rsid, build, None)
             else:
                 undecided.append(rsid)
         frequencies: dict[tuple[str, int, str], dict[str, float | None]] = {}
@@ -207,12 +296,46 @@ class ReferenceCarriedFallback:
                 # gnomAD writes GRCh38's strand; ``same`` is set for GRCh37
                 # input here (checked above).
                 major = on_other_strand(major, cast("bool", same))
+            if major is not None and _clinvar_vetoes_candidate(major, rows.get(rsid, set()), same):
+                major = None
             self._record(rsid, build, major)
 
     def _record(self, rsid: str, build: str, normal: str | None) -> None:
         self._normal[(rsid, build)] = normal
         if normal is None:
             self._abstained.add((rsid, build))
+
+
+def _clinvar_vetoes_candidate(
+    candidate: str,
+    locus_rows: set[tuple[str, str, str, int]],
+    same_strand: bool | None,
+) -> bool:
+    """Return True if co-located other-build ClinVar rows contradict ``candidate`` (input strand).
+
+    When ``same_strand`` is resolved, projects every co-located row at the exact
+    mapped other-build locus into input-build orientation regardless of row REF
+    or rsID: any ``normal_allele == 0`` row naming ``candidate`` as a variant or
+    any ``normal_allele == 1`` row naming a different (or multiple conflicting)
+    normal allele vetoes ``candidate``. When ``same_strand is None`` (unresolved
+    strand), vetoes ``candidate`` whenever it conflicts under BOTH possible
+    strand orientations (direct and complement).
+    """
+    if not locus_rows:
+        return False
+    raw_var_alleles = {alt for _row_rsid, _ref, alt, normal in locus_rows if normal == 0}
+    raw_exp_normals = {alt for _row_rsid, _ref, alt, normal in locus_rows if normal == 1}
+    if not raw_var_alleles and not raw_exp_normals:
+        return False
+    orientations: tuple[bool, ...] = (same_strand,) if same_strand is not None else (True, False)
+    for is_same in orientations:
+        projected = on_other_strand(candidate, is_same)
+        conflicts = projected in raw_var_alleles or (
+            bool(raw_exp_normals) and raw_exp_normals != {projected}
+        )
+        if not conflicts:
+            return False
+    return True
 
 
 # Frequencies closer than this are a tie: gnomAD's AFs are decimals, and the

@@ -99,17 +99,70 @@ def test_mtag_only_trait_is_retained(tmp_path, suffix, build):
     assert rollup_gwas_duplicates(rows) == rows
 
 
-@pytest.mark.parametrize("difference", ["trait", "allele", "internal-mtag"])
+@pytest.mark.parametrize("difference", ["trait", "internal-mtag"])
 @pytest.mark.parametrize("build", ["GRCh37", "GRCh38"])
 def test_other_differences_are_not_mtag_twins(tmp_path, difference, build):
     other = {
         "trait": ("Another synthetic trait (MTAG)", "A", "GCST900252701"),
-        "allele": (TRAIT + " (MTAG)", "C", "GCST900252701"),
         "internal-mtag": (TRAIT + " (MTAG) subtype", "A", "GCST900252701"),
     }[difference]
     rows, _, _ = _annotations(tmp_path, [(TRAIT, "A", "GCST900252701"), other], build)
     for ordered in (rows, rows[::-1]):
         assert len(rollup_gwas_duplicates(ordered)) == 2
+
+
+@pytest.mark.parametrize("build", ["GRCh37", "GRCh38"])
+def test_biallelic_opposite_allele_mtag_twins_roll_up_on_heterozygote(tmp_path, build):
+    """ADR-0074: opposite-allele MTAG twins on a biallelic heterozygote roll up cleanly."""
+    data = tmp_path / "data"
+    data.mkdir()
+    with contextlib.closing(sqlite3.connect(data / "gwas.sqlite")) as conn:
+        conn.executescript(GWAS_SCHEMA)
+        conn.execute(
+            "INSERT INTO gwas_associations (rsid, risk_allele, trait, p_value, or_beta, "
+            "ci_text, gene, study_accession, pubmed_id, trait_category) VALUES "
+            "(?, 'A', ?, 1e-30, 1.5, '[1.2-1.8]', 'MTHFR', 'GCST1', '900252701', 'disease')",
+            (RSID, TRAIT),
+        )
+        conn.execute(
+            "INSERT INTO gwas_associations (rsid, risk_allele, trait, p_value, or_beta, "
+            "ci_text, gene, study_accession, pubmed_id, trait_category) VALUES "
+            "(?, 'C', ?, 1e-25, 0.67, '[0.5-0.8]', 'MTHFR', 'GCST2', '900252702', 'disease')",
+            (RSID, TRAIT + " (MTAG)"),
+        )
+        conn.execute(
+            "INSERT INTO database_versions (name, source_url, version, downloaded_at, "
+            "record_count, local_version_tag) VALUES ('gwas', 'test://synthetic', 'synthetic', "
+            "'2001-01-01', 2, ?)",
+            (f"cv:{_CATEGORIZER_VERSION}",),
+        )
+        conn.commit()
+    write_identity_db(
+        [(RSID, "1", 1000, "A", "C", 2000, "A", "C", 0)],
+        data / RSID_IDENTITY_DB_FILENAME,
+        version="synthetic",
+        source_url="test://identity",
+        downloaded_at="2001-01-01",
+    )
+    variant = Variant(
+        RSID,
+        "1",
+        1000 if build == "GRCh37" else 2000,
+        "A",
+        "C",
+        build=build,
+        ref="A",
+        ref_from_input=True,
+    )
+    with (
+        RsidIdentityAnnotator(data) as identity,
+        GWASCatalogAnnotator(data, forward_site_provider=identity.forward_sites) as annotator,
+    ):
+        rows = list(annotator.batch_annotate([variant]))
+    assert len(rows) == 2
+    plain = next(r for r in rows if r.trait == TRAIT)
+    for ordered in (rows, rows[::-1]):
+        assert rollup_gwas_duplicates(ordered) == [plain]
 
 
 @pytest.mark.parametrize("build", ["GRCh37", "GRCh38"])
@@ -179,6 +232,8 @@ def test_cli_reports_roll_up_actual_mtag_twins(tmp_path, build, report_format, s
                     "schema_version": SCHEMA_VERSION,
                     "generated_at": "2001-01-01",
                     "input": {"file": str(source)},
+                    "filters": {"only": None},
+                    "sources": [{"name": "gwas", "state": "used"}],
                     "annotations": [annotation_to_public_dict(plain)],
                 }
             )

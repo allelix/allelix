@@ -10,12 +10,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from allelix.annotators.gwas import GWASCatalogAnnotator
 from allelix.databases import gwas_loader
 from allelix.databases.gwas_loader import (
     _CATEGORIZER_VERSION,
     classify_gwas_trait,
     load_gwas_tsv,
-    schema_is_current,
 )
 from allelix.databases.schema import GWAS_SCHEMA
 
@@ -30,7 +30,7 @@ class TestBatchedInsert:
         self, tmp_path: Path, mock_gwas_tsv: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setattr(gwas_loader, "INSERT_BATCH_SIZE", 3)
-        executemany_payloads: list[int] = []
+        executemany_by_table: dict[str, list[int]] = {}
         real_connect = sqlite3.connect
 
         class _SpyConn:
@@ -39,7 +39,8 @@ class TestBatchedInsert:
 
             def executemany(self, sql: str, seq: list) -> sqlite3.Cursor:
                 seq_list = list(seq)
-                executemany_payloads.append(len(seq_list))
+                table = "votes" if "gwas_direction_votes" in sql else "associations"
+                executemany_by_table.setdefault(table, []).append(len(seq_list))
                 return self._real.executemany(sql, seq_list)
 
             def __getattr__(self, name: str) -> object:
@@ -53,8 +54,10 @@ class TestBatchedInsert:
         db = tmp_path / "gwas.sqlite"
         count = load_gwas_tsv(mock_gwas_tsv, db, source_url="test://batch")
         assert count == 8
-        # 8 records / batch_size 3 = 2 full batches + 1 remainder.
-        assert executemany_payloads == [3, 3, 2]
+        # 8 association records / batch_size 3 = 2 full batches + 1 remainder;
+        # direction votes likewise flush in chunks of batch_size 3.
+        assert executemany_by_table["associations"] == [3, 3, 2]
+        assert executemany_by_table["votes"] == [3, 3, 1]
 
 
 class TestClassifierDiseaseTrait:
@@ -99,19 +102,21 @@ class TestClassifierDiseaseTrait:
 
 
 class TestSchemaIsCurrentEdge:
-    """schema_is_current defensive branches."""
+    """GWASCatalogAnnotator.cache_status() defensive branches."""
 
     def test_missing_file_returns_false(self, tmp_path: Path) -> None:
-        assert not schema_is_current(tmp_path / "nonexistent.sqlite")
+        with GWASCatalogAnnotator(tmp_path) as ann:
+            assert not ann.cache_status().ready
 
     def test_empty_db_returns_false(self, tmp_path: Path) -> None:
-        db = tmp_path / "empty.sqlite"
+        db = tmp_path / "gwas.sqlite"
         with contextlib.closing(sqlite3.connect(db)) as conn:
             conn.executescript(GWAS_SCHEMA)
-        assert not schema_is_current(db)
+        with GWASCatalogAnnotator(tmp_path) as ann:
+            assert not ann.cache_status().ready
 
     def test_missing_gwas_table_returns_false(self, tmp_path: Path) -> None:
-        db = tmp_path / "no_table.sqlite"
+        db = tmp_path / "gwas.sqlite"
         with contextlib.closing(sqlite3.connect(db)) as conn:
             conn.executescript("""
                 CREATE TABLE database_versions (
@@ -133,14 +138,15 @@ class TestSchemaIsCurrentEdge:
                 (f"cv:{_CATEGORIZER_VERSION}",),
             )
             conn.commit()
-        assert not schema_is_current(db)
+        with GWASCatalogAnnotator(tmp_path) as ann:
+            assert not ann.cache_status().ready
 
 
 class TestCategorizerVersion:
     """_CATEGORIZER_VERSION marker in local_version_tag for cache invalidation."""
 
     def test_schema_is_current_rejects_cache_without_cv_tag(self, tmp_path: Path) -> None:
-        db = tmp_path / "stale.sqlite"
+        db = tmp_path / "gwas.sqlite"
         with contextlib.closing(sqlite3.connect(db)) as conn:
             conn.executescript(GWAS_SCHEMA)
             conn.execute(
@@ -151,25 +157,32 @@ class TestCategorizerVersion:
                 "'2026-05-19T00:00:00Z', 0, 'etag:abc', NULL)",
             )
             conn.commit()
-        assert not schema_is_current(db)
+        with GWASCatalogAnnotator(tmp_path) as ann:
+            assert not ann.cache_status().ready
 
     def test_schema_is_current_accepts_matching_cv_tag(self, tmp_path: Path) -> None:
-        db = tmp_path / "fresh.sqlite"
+        db = tmp_path / "gwas.sqlite"
         with contextlib.closing(sqlite3.connect(db)) as conn:
             conn.executescript(GWAS_SCHEMA)
+            conn.execute(
+                "INSERT INTO gwas_associations "
+                "(rsid, risk_allele, trait, p_value, study_accession) "
+                "VALUES ('rs1', 'A', 'Height', 1e-10, 'GCST1')"
+            )
             conn.execute(
                 "INSERT INTO database_versions "
                 "(name, source_url, version, downloaded_at, record_count, "
                 "remote_signal, local_version_tag) "
                 "VALUES ('gwas', 'http://x', '2026-05-19', "
-                "'2026-05-19T00:00:00Z', 0, 'etag:abc', ?)",
+                "'2026-05-19T00:00:00Z', 1, 'etag:abc', ?)",
                 (f"cv:{_CATEGORIZER_VERSION}",),
             )
             conn.commit()
-        assert schema_is_current(db)
+        with GWASCatalogAnnotator(tmp_path) as ann:
+            assert ann.cache_status().ready
 
     def test_schema_is_current_rejects_old_cv_tag(self, tmp_path: Path) -> None:
-        db = tmp_path / "old.sqlite"
+        db = tmp_path / "gwas.sqlite"
         with contextlib.closing(sqlite3.connect(db)) as conn:
             conn.executescript(GWAS_SCHEMA)
             conn.execute(
@@ -180,7 +193,8 @@ class TestCategorizerVersion:
                 "'2026-05-19T00:00:00Z', 0, 'etag:abc', 'cv:1')",
             )
             conn.commit()
-        assert not schema_is_current(db)
+        with GWASCatalogAnnotator(tmp_path) as ann:
+            assert not ann.cache_status().ready
 
     def test_load_stamps_categorizer_version(self, tmp_path: Path, mock_gwas_tsv: Path) -> None:
         db = tmp_path / "gwas.sqlite"
@@ -295,7 +309,8 @@ class TestPvalueMlog:
         tsv.write_text(header + rows, encoding="utf-8")
         db = tmp_path / "gwas.sqlite"
         assert load_gwas_tsv(tsv, db, source_url="test://mlog") == 1
-        assert schema_is_current(db)
+        with GWASCatalogAnnotator(tmp_path) as ann:
+            assert ann.cache_status().ready
 
         conn = sqlite3.connect(db)
         try:

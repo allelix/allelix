@@ -8,6 +8,7 @@ import shlex
 import sys
 import urllib.error
 import urllib.request
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -15,7 +16,12 @@ from test_publish_release_gates import ROOT
 
 from allelix.databases import manager
 
-SCRIPTS = ("build_gnomad_cache", "build_alphamissense_cache", "scrape_snpedia")
+SCRIPTS = (
+    "build_gnomad_cache",
+    "build_alphamissense_cache",
+    "scrape_snpedia",
+    "render_homebrew_formula",
+)
 
 
 def _load(name, monkeypatch):
@@ -40,6 +46,8 @@ def test_python_source_downloads_use_the_shared_opener(monkeypatch, name, refuse
             raise urllib.error.URLError("Refusing non-HTTPS redirect")
         if name == "scrape_snpedia":
             return io.BytesIO(b'{"query": {"synthetic": true}}')
+        if name == "render_homebrew_formula":
+            return io.BytesIO(b'{"info": {"version": "3.0.0"}, "urls": []}')
         payload = b"# synthetic header\n"
         if name == "build_gnomad_cache":
             payload += b"1\t1000\trs123\tG\tA\t.\tPASS\tAF=0.1\n"
@@ -62,6 +70,8 @@ def test_python_source_downloads_use_the_shared_opener(monkeypatch, name, refuse
         if name == "build_alphamissense_cache":
             with module._stream_zenodo() as stream:
                 return stream.read()
+        if name == "render_homebrew_formula":
+            return module._fetch_pypi_json("https://pypi.org/pypi/allelix/json")
         return module.api_get({"action": "query", "format": "json"})
 
     error = None
@@ -80,9 +90,9 @@ def test_python_source_downloads_use_the_shared_opener(monkeypatch, name, refuse
 
 def _curl_bound(command):
     tokens = shlex.split(command)
-    assert "curl" in tokens, command
-    i = tokens.index("curl")
-    tokens = tokens[i:]
+    indices = [i for i, token in enumerate(tokens) if Path(token).name == "curl"]
+    assert indices, command
+    tokens = tokens[indices[0] :]
     assert "--proto-redir" in tokens, "curl redirect targets must be restricted before contact"
     pos = tokens.index("--proto-redir")
     assert tokens[pos + 1] == "=https", "Do not leave default redirect protocols enabled"
@@ -110,7 +120,7 @@ def test_identity_builder_bounds_remote_redirects_but_keeps_local_input(
         returncode = 0
 
         def __init__(self, args, **kwargs):
-            commands.append(args[-1])
+            commands.append(list(args))
             self.stdout = io.StringIO("")
 
         def __enter__(self):
@@ -120,18 +130,28 @@ def test_identity_builder_bounds_remote_redirects_but_keeps_local_input(
             self.stdout.close()
 
     monkeypatch.setattr(module.subprocess, "Popen", Process)
-    monkeypatch.setattr(module.shutil, "which", lambda name: "/bin/bash")
+    monkeypatch.setattr(module.shutil, "which", lambda name: f"/usr/bin/{name}")
     # The empty input never queries the synthetic Bloom object.
     module.filter_source(
         "https://source.invalid/db.gz" if remote else "/synthetic/db.gz",
         SimpleNamespace(),
         tmp_path / "out.tsv",
     )
-    assert len(commands) == 1
     if remote:
-        _curl_bound(commands[0])
+        assert len(commands) == 2
+        _curl_bound(" ".join(commands[0]))
+        assert commands[1] == ["/usr/bin/gzip", "-dc"]
     else:
-        assert shlex.split(commands[0]) == ["gzip", "-dc", "/synthetic/db.gz"]
+        assert commands == [["/usr/bin/gzip", "-dc", "--", "/synthetic/db.gz"]]
+
+
+def test_gwas_genome_af_builder_bounds_remote_redirects_and_refuses_http(monkeypatch):
+    module = _load("build_gwas_genome_af_cache", monkeypatch)
+    cmd = module._curl_command("/usr/bin/curl", "https://source.invalid/gnomad.vcf.bgz")
+    _curl_bound(" ".join(cmd))
+    assert "--proto" in cmd and cmd[cmd.index("--proto") + 1] == "=https"
+    with pytest.raises(SystemExit, match="Refusing non-HTTPS URL"):
+        module._curl_command("/usr/bin/curl", "http://source.invalid/gnomad.vcf.bgz")
 
 
 def test_no_remaining_bare_urlopen_in_python_scripts():

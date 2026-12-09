@@ -38,6 +38,7 @@ def install_prebuilt_gz_cache(
     source_url: str = "",
     remote_signal: str | None = None,
     schema_version_tag: str | None = None,
+    write_integrity: bool = True,
 ) -> None:
     """Decompress a gzipped pre-built SQLite cache into place.
 
@@ -50,6 +51,10 @@ def install_prebuilt_gz_cache(
         schema_version_tag: If set, stamped as local_version_tag
             (e.g. ``"sv:2"``). Omit for caches that don't track
             schema versions (SNPedia).
+        write_integrity: When True (default), compute and write the
+            ``.integrity`` sidecar alongside the published cache. Set to
+            False when staging an intermediate database that will be
+            parsed and discarded.
     """
     gz_size = gz_path.stat().st_size
     free = shutil.disk_usage(db_path.parent).free
@@ -88,16 +93,19 @@ def install_prebuilt_gz_cache(
             # CADD files are WAL.
             conn.execute("PRAGMA journal_mode=DELETE")
 
-        from allelix.databases.cache_state import sha256_file, write_integrity_stamp
+        if write_integrity:
+            from allelix.databases.cache_state import sha256_file, write_integrity_stamp
 
-        file_sha = sha256_file(tmp_path)
-        source_sha = (
-            remote_signal.removeprefix("sha256:")
-            if remote_signal and remote_signal.startswith("sha256:")
-            else ""
-        )
-        publish_cache(tmp_path, db_path)
-        write_integrity_stamp(db_path, sha256=file_sha, source_sha256=source_sha)
+            file_sha = sha256_file(tmp_path)
+            source_sha = (
+                remote_signal.removeprefix("sha256:")
+                if remote_signal and remote_signal.startswith("sha256:")
+                else ""
+            )
+            publish_cache(tmp_path, db_path)
+            write_integrity_stamp(db_path, sha256=file_sha, source_sha256=source_sha)
+        else:
+            publish_cache(tmp_path, db_path)
 
 
 class UnrecoveredJournalError(RuntimeError):
@@ -118,9 +126,12 @@ def publish_cache(staged: Path, db_path: Path) -> None:
     any side file is still there afterwards, UnrecoveredJournalError is raised
     and nothing is changed. Only then is the new file moved in.
     """
+    from allelix.databases.cache_state import integrity_stamp_path
+
     _settle(db_path)
     os.replace(staged, db_path)
     remove_side_files(db_path)
+    integrity_stamp_path(db_path).unlink(missing_ok=True)
 
 
 # The most a downloaded cache archive may expand to, summed over the members

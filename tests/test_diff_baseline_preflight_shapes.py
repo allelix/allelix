@@ -38,7 +38,7 @@ BAD = [
 ]
 
 
-@pytest.mark.parametrize("command", ["analyze", "methylation", "pharmacogenomics"])
+@pytest.mark.parametrize("command", ["analyze"])
 @pytest.mark.parametrize("payload", BAD)
 def test_unusable_baseline_precedes_update_and_analysis(
     tmp_path,

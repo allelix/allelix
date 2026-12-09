@@ -5,7 +5,7 @@
 Loads a list of clinically important SNPs from a YAML data file and
 scans parsed variants for no-calls on those positions. When a
 high-value SNP is a no-call, the scanner produces a warning that
-surfaces in ``stats``, ``analyze``, and focused reports.
+surfaces in ``stats`` and ``analyze`` reports.
 
 The loader supports merging multiple YAML files (built-in first, then
 user-provided overrides keyed by rsid) so custom high-value lists can
@@ -80,7 +80,7 @@ _REASON_TEXT: dict[str, str] = {
     "no_call": "no genotype called",
     "filtered": "rejected by the variant caller's filters",
     "low_gq_call": "genotype quality below the floor",
-    "low_gq_block": "reference call with low genotype quality or no reads",
+    "low_gq_block": "reference call with low or missing genotype quality or no reads",
     "spanning_deletion": "overlapped by a deletion on one copy",
     "symbolic_allele": "structural or symbolic allele",
     "no_coverage": "no record covers this position",

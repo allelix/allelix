@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Allelix
-"""Built-in informational reference gene-list panels (e.g. ACMG SF v3.3)."""
+"""Built-in informational reference gene-list panels (e.g. ACMG SF v3.3, methylation)."""
 
 from __future__ import annotations
 
@@ -10,10 +10,11 @@ from importlib import resources
 
 import yaml
 
-BUILTIN_PANELS: tuple[str, ...] = ("acmg-sf",)
+BUILTIN_PANELS: tuple[str, ...] = ("acmg-sf", "methylation")
 
 _PANEL_FILES: dict[str, str] = {
     "acmg-sf": "acmg_sf.yaml",
+    "methylation": "methylation.yaml",
 }
 
 

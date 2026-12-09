@@ -23,10 +23,10 @@ class _ClinVar:
         self.reads += 1
         return build in self.builds
 
-    def snv_alleles_many(self, rsids, build):
+    def snv_alleles_at_loci(self, loci, build):
         self.bulk += 1
         # Odd sites: the other build's ClinVar names this build's REF as the variant.
-        return {r: {("C", "T")} for r in rsids if int(r[2:]) % 2}
+        return {r: {(r, "C", "T", 0)} for r in loci if int(r[2:]) % 2}
 
 
 class _Identity:

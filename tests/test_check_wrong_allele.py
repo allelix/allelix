@@ -118,6 +118,22 @@ def test_alt_less_row_uses_the_carried_allele(tmp_path: Path, data_dir: Path) ->
     assert _run(report, data_dir, _input(tmp_path)) == 0
 
 
+def test_alt_less_spanning_deletion_gwas_row_resolves_carried_allele(
+    tmp_path: Path, data_dir: Path, capsys
+) -> None:
+    """Spanning-deletion genotype_match ('A/del') ignores 'del' instead of counting unresolved."""
+    row = {
+        "rsid": "rs1",
+        "source": "gwas",
+        "alt": None,
+        "genotype_match": "A/del",
+        **DIRECT,
+    }
+    report = _report(tmp_path, "GRCh38", [row])
+    assert _run(report, data_dir, _input(tmp_path)) == 0
+    assert "1/1 allele-direct" in capsys.readouterr().out
+
+
 def test_another_alleles_value_fails(tmp_path: Path, data_dir: Path, capsys) -> None:
     report = _report(tmp_path, "GRCh38", [_ann(allele_frequency=0.01, cadd_phred=3.0)])
     assert _run(report, data_dir, _input(tmp_path)) == 1

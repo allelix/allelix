@@ -42,6 +42,7 @@ class PlinkCounts(NamedTuple):
     monomorphic: int
     allele_mismatches: int
     complemented: int = 0
+    hemizygous_deletions: int = 0
 
 
 class EmptyPlinkSetError(ValueError):
@@ -146,13 +147,21 @@ def coded_against(v: Variant, pair: tuple[str, str]) -> bool:
     At a non-palindromic pair a call is always coded against it: by the one
     strand reading that fits, or written missing when none does. At a
     palindromic pair (A/T, C/G) a call that fits as written gets the
-    fallback, and one that does not is written missing against it.
+    fallback, and one that does not is written missing against it. A
+    spanning-deletion half-call (``star_half``) is coded against ``pair``
+    only when its record alleles fit ``pair``; otherwise the writer falls
+    back to ``(v.ref, carried)``.
     """
+    if v.star_half and v.is_half_call:
+        return _fits_site(*_plink_site_alleles(v), *pair)
     return not _fits_site(v.allele1, v.allele2, *pair) or not is_strand_ambiguous(*pair)
 
 
 def plink_writable(v: Variant) -> bool:
-    """True for a call the PLINK set holds: not a no-call, both alleles one of ACGT."""
+    """True for a call the PLINK set holds: SNV alleles in ACGT (including SNV star_half)."""
+    if v.star_half and v.is_half_call:
+        carried = v.carried_pair[0]
+        return carried in _NUCLEOTIDES and v.ref in _NUCLEOTIDES and v.ref != carried
     return not v.is_no_call and v.allele1 in _NUCLEOTIDES and v.allele2 in _NUCLEOTIDES
 
 
@@ -302,6 +311,7 @@ def _write_plink(
     monomorphic = 0
     mismatches = 0
     complemented = 0
+    hemizygous_deletions = 0
     # IDs a generated one must not take: the supplied ones, plus every ID
     # with a colon written so far (generated IDs always have one).
     emitted: set[str] = set(supplied_ids)
@@ -309,6 +319,30 @@ def _write_plink(
     bed_f.write(_BED_MAGIC)
 
     for v in variants:
+        if v.star_half and v.is_half_call:
+            carried = v.carried_pair[0]
+            if record_alleles is not None:
+                pair = record_alleles.get(plink_record_key(v))
+            else:
+                pair = ref_alt_map.get(v.rsid) if ref_alt_map else None
+            record_pair_ok = v.ref in _NUCLEOTIDES and carried in _NUCLEOTIDES and v.ref != carried
+            if record_pair_ok and (
+                pair is None or not _fits_site(v.ref or carried, carried, *pair)
+            ):
+                pair = (v.ref, carried)  # type: ignore[assignment]
+            if pair is None or pair[0] not in _NUCLEOTIDES or pair[1] not in _NUCLEOTIDES:
+                indels += 1
+                continue
+            del_a1, del_a2 = pair
+            chrom_code = plink_chromosome(v)
+            vid = v.rsid if v.rsid and v.rsid != "." else _generated_id(v, emitted)
+            emitted.add(vid)
+            bim_f.write(f"{chrom_code}\t{vid}\t0\t{v.position}\t{del_a1}\t{del_a2}\n")
+            bed_f.write(bytes([_BED_MISSING]))
+            written += 1
+            hemizygous_deletions += 1
+            continue
+
         if v.is_no_call:
             skipped += 1
             continue
@@ -364,52 +398,19 @@ def _write_plink(
         bed_f.write(bytes([bed_code]))
         written += 1
 
-    return PlinkCounts(written, skipped, indels, monomorphic, mismatches, complemented)
+    return PlinkCounts(
+        written, skipped, indels, monomorphic, mismatches, complemented, hemizygous_deletions
+    )
 
 
-def resolve_ref_alt_via_gnomad(
-    variant_by_rsid: Mapping[str, Variant], data_dir: Path
-) -> dict[str, tuple[str, str]]:
-    """Return per-rsid (ref, alt) for PLINK A1/A2 coding via gnomAD (GRCh38 exports).
-
-    For each rsid in ``variant_by_rsid``, looks up gnomAD's coordinate
-    record(s). When gnomAD returns a single record, that ref/alt pair is
-    used directly. When gnomAD returns multiple records (multi-allelic
-    positions), the first record the user's alleles fit as written wins,
-    preferring one that is not palindromic. When none fits, the first
-    record is used; the exporter then codes the call by its complement if
-    only that fits a non-palindromic pair, and otherwise writes it as
-    missing. Selection itself never complements a call.
-
-    Returns an empty dict if gnomAD isn't ready. Raises on any underlying
-    lookup error — the CLI catches and prints the "failed" warning, then
-    proceeds with empty (monomorphic) coding.
-    """
-    from allelix.annotators import configured_source
-    from allelix.annotators.gnomad import GnomadAnnotator
-
-    gnomad = configured_source("gnomad", GnomadAnnotator, data_dir)
-    try:
-        if not gnomad.is_ready():
-            return {}
-        coord_map = gnomad.bulk_resolve_coordinates(set(variant_by_rsid))
-        result: dict[str, tuple[str, str]] = {}
-        for rsid, coords in coord_map.items():
-            if len(coords) == 1:
-                _, _, ref, alt = coords[0]
-                result[rsid] = (ref, alt)
-                continue
-            v = variant_by_rsid[rsid]
-            fitting = [
-                (ref, alt)
-                for _, _, ref, alt in coords
-                if _fits_site(v.allele1, v.allele2, ref, alt)
-            ]
-            plain = [pair for pair in fitting if not is_strand_ambiguous(*pair)]
-            result[rsid] = (plain or fitting or [coords[0][2:4]])[0]
-        return result
-    finally:
-        gnomad.close()
+def _plink_site_alleles(v: Variant) -> tuple[str, str]:
+    """Alleles to match against cached (ref, alt) pairs; resolves star_half via (ref, carried)."""
+    if v.star_half and v.is_half_call:
+        carried = v.carried_pair[0]
+        if v.ref in _NUCLEOTIDES and carried in _NUCLEOTIDES:
+            return v.ref, carried
+        return carried, carried
+    return v.allele1, v.allele2
 
 
 def resolve_ref_alt_via_gnomad_records(
@@ -454,11 +455,14 @@ def resolve_ref_alt_via_gnomad_records(
         ]
         if not pairs:
             continue
-        fitting = [pair for pair in pairs if _fits_site(v.allele1, v.allele2, *pair)]
+        a1, a2 = _plink_site_alleles(v)
+        fitting = [pair for pair in pairs if _fits_site(a1, a2, *pair)]
         plain = [pair for pair in fitting if not is_strand_ambiguous(*pair)]
         if plain or fitting:
             result[plink_record_key(v)] = (plain or fitting)[0]
-        elif {v.allele1, v.allele2} - {allele for pair in pairs for allele in pair}:
+        elif not (v.star_half and v.is_half_call) and (
+            {a1, a2} - {allele for pair in pairs for allele in pair}
+        ):
             result[plink_record_key(v)] = pairs[0]
     return result
 
@@ -496,7 +500,8 @@ def resolve_ref_alt_via_identity(
             if rsid == v.rsid and ref in _NUCLEOTIDES and alt in _NUCLEOTIDES
         }
         if len(pairs) > 1:
-            pairs = {pair for pair in pairs if _fits_site(v.allele1, v.allele2, *pair)}
+            a1, a2 = _plink_site_alleles(v)
+            pairs = {pair for pair in pairs if _fits_site(a1, a2, *pair)}
         if len(pairs) == 1:
             result[plink_record_key(v)] = pairs.pop()
     return result
@@ -532,12 +537,13 @@ def resolve_ref_alt_via_gnomad_grch37(
         coords = gnomad.bulk_resolve_coordinates({v.rsid for v in wanted})
     result: dict[RecordKey, tuple[str, str]] = {}
     for v in wanted:
+        a1, a2 = _plink_site_alleles(v)
         for _, _, ref, alt in coords.get(v.rsid, []):
             if (
                 ref in _NUCLEOTIDES
                 and alt in _NUCLEOTIDES
                 and not is_strand_ambiguous(ref, alt)
-                and _fits_site(v.allele1, v.allele2, ref, alt)
+                and _fits_site(a1, a2, ref, alt)
             ):
                 result[plink_record_key(v)] = (ref, alt)
                 break

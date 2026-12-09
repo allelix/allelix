@@ -1,6 +1,6 @@
 # ADR-0028: Local Version Tag Convention
 
-**Status:** Accepted
+**Status:** Superseded in part by ADR-0077 (version constants consolidated into `_versions.py`; pre-2.x baked `remote_signal` shims retired)
 **Date:** 2026-06-09
 
 ## Context

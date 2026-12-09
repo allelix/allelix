@@ -35,11 +35,18 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-REFERENCE = re.compile(r"(?<![&\w])#\d{3,4}\b")
-CSS_PROPERTY = re.compile(
-    r"(?:--[\w-]+|[\w-]*(?:color|background|border|fill|stroke|outline))\s*:\s*$"
+REFERENCE = re.compile(r"(?<!&)#\d{3,4}\b")
+# A 3- or 4-digit hex colour inside a CSS declaration (e.g. "border: 1px solid #333;",
+# "box-shadow: 0 1px 2px #000;", "--border: #333;") or an SVG colour attribute
+# (e.g. 'fill="#333"', "stroke='#000'").
+CSS_DECL_PREFIX = re.compile(
+    r"(?:--[\w-]+|[\w-]*(?:color|background|border|shadow|fill|stroke|outline))\s*:[^;{}]*$"
 )
-CSS_END = re.compile(r"\s*[;}]")
+CSS_DECL_END = re.compile(r"[^;{}]*[;}]")
+SVG_COLOR_ATTR = re.compile(
+    r"""(?:fill|stroke|stop-color|flood-color|lighting-color)\s*=\s*['"]$"""
+)
+SVG_COLOR_END = re.compile(r"""['"]""")
 _NUMBER = r"(?<![\d.,])(?!(?:19|20)\d\d\b)[1-9]\d{2,3}"
 # The words that introduce a tracker number. The rule is vocabulary-limited:
 # a number after any other word (``MT 9316``, ``June 2026``) is not read.
@@ -72,34 +79,51 @@ LABEL = re.compile(
     r"|(?i:\breview(?:er)?s?'?s?) [A-C]\b(?!-)"
     r"|\b[A-Z]-\d\d[a-z]?\b|\bR\d+b?-\d\d\b|\bD\d\b"
 )
-# A tracked test file, or a test function, named after a review round, a finding code or a
-# route label.
-LABEL_FILE = re.compile(r"(?:^|_)(?:rc\d+[a-z]?|route_s|outside_review|addendum)(?:_|\.py$)")
-LABEL_TEST = re.compile(r"^test_(?:r\d+b?(?:_\d+[a-z]?)?|[a-c]\d\d[a-z]?)_")
+# A tracked test file, or a test function, named after a review round, a finding code, a
+# route label, or an internal reviewer/model persona.
+_REVIEWER_TOKEN = r"(?:codex|(?<!one_)carbon|claude|gemini|antigravity|gpt|opus)"
+LABEL_FILE = re.compile(
+    rf"(?:^|_)(?:rc\d+[a-z]?|route_s|outside_review|addendum|{_REVIEWER_TOKEN})(?:_|\.py$)",
+    re.IGNORECASE,
+)
+LABEL_TEST = re.compile(
+    rf"(?:^test_(?:r\d+b?(?:_\d+[a-z]?)?|[a-c]\d\d[a-z]?)_|(?:^|_){_REVIEWER_TOKEN}(?:_|$))",
+    re.IGNORECASE,
+)
 SKIP_DIRS = {".git", ".venv", "venv", "build", "dist", "node_modules", "__pycache__"}
 
 
+def _is_color_literal(line: str, start: int, end: int) -> bool:
+    before = line[:start]
+    if CSS_DECL_PREFIX.search(before) and CSS_DECL_END.match(line, end):
+        return True
+    return bool(SVG_COLOR_ATTR.search(before) and SVG_COLOR_END.match(line, end))
+
+
 def references(line: str) -> list[str]:
-    """The tracker references on ``line``, leaving out CSS colour values."""
+    """The tracker references on ``line``, leaving out CSS and SVG hex colour values."""
     return [
         m.group()
         for m in REFERENCE.finditer(line)
-        if not (CSS_PROPERTY.search(line[: m.start()]) and CSS_END.match(line, m.end()))
+        if not _is_color_literal(line, m.start(), m.end())
     ]
 
 
-def _tracked_files() -> list[Path]:
+def _tracked_files(root: Path = ROOT) -> list[Path]:
     try:
         out = subprocess.run(
-            ["git", "-C", str(ROOT), "ls-files", "-z"], capture_output=True, check=True
+            ["git", "-C", str(root), "ls-files", "-z"], capture_output=True, check=True
         ).stdout
+        files = [root / name for name in out.decode().split("\0") if name]
+        if files:
+            return files
     except (OSError, subprocess.CalledProcessError):
-        return [
-            p
-            for p in ROOT.rglob("*")
-            if p.is_file() and not SKIP_DIRS.intersection(p.relative_to(ROOT).parts)
-        ]
-    return [ROOT / name for name in out.decode().split("\0") if name]
+        pass
+    return [
+        p
+        for p in root.rglob("*")
+        if p.is_file() and not SKIP_DIRS.intersection(p.relative_to(root).parts)
+    ]
 
 
 def bare_references(line: str) -> list[str]:
@@ -144,7 +168,11 @@ def _published_prose(
         if name.startswith(("allelix/", "tests/")) and path.suffix == ".py":
             text = path.read_text(encoding="utf-8")
             out += [(name, number, line) for number, line in _python_text(text)]
-        elif name.startswith("docs/") and path.suffix in {".md", ".rst", ".txt"}:
+        elif (name.startswith("docs/") and path.suffix in {".md", ".rst", ".txt"}) or name in {
+            "README.md",
+            "CHANGELOG.md",
+            "examples/README.md",
+        }:
             lines = path.read_text(encoding="utf-8").splitlines()
             out += [(name, number, line) for number, line in enumerate(lines, 1)]
         elif path.suffix == ".toml":
@@ -399,10 +427,13 @@ def test_label_file_matcher(name: str, label: bool) -> None:
         ("test_rsid_rows_are_read", False),
         ("test_a_call_is_kept", False),
         ("test_b_allele_frequency", False),
+        ("test_foo_codex_and_carbon_cases", True),
+        ("test_gpt_x", True),
+        ("test_one_carbon_panel", False),
     ],
 )
 def test_label_test_name_matcher(name: str, label: bool) -> None:
-    assert bool(LABEL_TEST.match(name)) is label
+    assert bool(LABEL_TEST.search(name)) is label
 
 
 def test_no_test_file_or_test_named_after_a_label() -> None:
@@ -418,7 +449,7 @@ def test_no_test_file_or_test_named_after_a_label() -> None:
             f"{name}:{node.lineno}: {node.name}"
             for node in ast.walk(tree)
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-            and LABEL_TEST.match(node.name)
+            and LABEL_TEST.search(node.name)
         ]
     assert not hits, "\n".join(hits)
 
@@ -430,8 +461,13 @@ def test_no_test_file_or_test_named_after_a_label() -> None:
         (f"# #{567}: a comment", [f"#{567}"]),
         (f"Issue: #{476}", [f"#{476}"]),
         (f"Naming: see #{477}; then", [f"#{477}"]),
+        (f"allelix/allelix#{476}", [f"#{476}"]),
+        (f"PR#{484}", [f"#{484}"]),
         (f"--border: #{476} in prose", [f"#{476}"]),
         ("  --border: #333;", []),
+        ("  border: 1px solid #333;", []),
+        ("  box-shadow: 0 1px 2px #000;", []),
+        ('<rect fill="#333" stroke="#000"/>', []),
         ("a { color: #333 }", []),
         ("color: #0066cc;", []),
         ("&#8217; is an apostrophe", []),
@@ -442,9 +478,25 @@ def test_reference_matcher(line: str, found: list[str]) -> None:
     assert references(line) == found
 
 
+def test_tracked_files_falls_back_when_git_ls_files_is_empty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "CHANGELOG.md").write_text("clean\n", encoding="utf-8")
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda *a, **kw: subprocess.CompletedProcess(a[0], 0, stdout=b"", stderr=b""),
+    )
+    found = _tracked_files(tmp_path)
+    assert tmp_path / "CHANGELOG.md" in found
+
+
 def test_no_tracker_reference_in_tracked_text() -> None:
+    files = _tracked_files()
+    assert files, "guard scanned zero files"
+    assert any(p.name == "CHANGELOG.md" for p in files), "CHANGELOG.md missing from scanned files"
     hits = []
-    for path in _tracked_files():
+    for path in files:
         try:
             text = path.read_text(encoding="utf-8")
         except (UnicodeDecodeError, OSError):

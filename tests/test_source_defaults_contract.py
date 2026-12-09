@@ -30,18 +30,28 @@ from allelix.reports import json_report
 # annotation, verified byte-for-byte against all eight prior digests. The
 # schema-18 recapture changes only schema_version from 17 to 18 and adds
 # filters.panel (null) and same_gene_het_groups ([]), verified byte-for-byte
+# against all eight prior digests. The schema-19 recapture changes only
+# schema_version from 18 to 19 and adds input.vcf_quality.gvcf_block_target_calls
+# and gvcf_block_low_quality_targets (0), verified byte-for-byte against all
+# eight prior digests. The evidence-calibration recapture adds only
+# input.unplaced_contig_calls (0) and annotations[].single_submitter_common_allele
+# and imputed_rare_call (false), verified byte-for-byte against all eight prior
+# digests.
+# The unified-CLI recapture adds only filters.only (null), verified
+# byte-for-byte against all eight prior digests. The v19 contract-freeze
+# recapture adds only sources[].origin ("builtin"), verified byte-for-byte
 # against all eight prior digests.
 # The version label is fixed so a release number alone does not invalidate the control.
 # All report fields, including provenance and warnings, participate in the digest.
 EXPECTED = {
-    "GRCh37/ordinary/default": "8e6f4faf1154f8804864936b054e9cfec12bf3421f8a3ee6f9ac0ed4425a00d4",
-    "GRCh37/ordinary/all-on": "dda3554b4bcf02fd1de008cbecd8a3f21544275350fee51a05f90a286cfb5950",
-    "GRCh37/ref/default": "4996b69c831acc7f27332d12cc5615f6698290120ae34596e794bed7daf87641",
-    "GRCh37/ref/all-on": "a7cbe178270eeb5f4b76cac5a174e02d7912f84f9a31f92216c46ee196e53c1c",
-    "GRCh38/ordinary/default": "916e85f0ec40654bd340c0adaed9eb3ee84b96cab6bb279fe97b919596763362",
-    "GRCh38/ordinary/all-on": "17c44a7edc75e72bdf260c5d768bfd0fe8b286fb906e133629c0cbfb223b2768",
-    "GRCh38/ref/default": "fba5c646cde2ae329c910dffbf9d92d674c118898b8cca689babe4d622990c1d",
-    "GRCh38/ref/all-on": "278e2387f2056e796527bcad92a71df436fffa634a8dc56e352592e8fb78c244",
+    "GRCh37/ordinary/default": "e800685df2924b8c87f404a0eed5e70686aa875917e7b716c56c92efd85e0fb3",
+    "GRCh37/ordinary/all-on": "7ec11c21f3206ef15d38e504bac17c9598843d01e60dd2cf3ef9527ecf37bb55",
+    "GRCh37/ref/default": "8b1b37713064c5bcbe08f2ef5936f4590a2adc25690ec8f9b1e9e07da5fa698a",
+    "GRCh37/ref/all-on": "3b59b79fff1715988963bf4769600cc2d26989e683ad5f7d399634d54e65fac9",
+    "GRCh38/ordinary/default": "69ca46f6b68d068fe4dfe898deba5a0783be8c3bb8e856a76ac7813eddf74ab5",
+    "GRCh38/ordinary/all-on": "784c78372d8006bd6db6cec8a008c311be098837ba077a29cf592614a0df2309",
+    "GRCh38/ref/default": "a5051b3ee474c8fadd3ecec5a5400faefbe43a1a2c09375e9f432acc23865967",
+    "GRCh38/ref/all-on": "4b72e4948b69cd64419e2d3033591fde8460bf800f011376bc4bf06f82499136",
 }
 
 

@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from allelix.annotators.clinvar import QUALIFYING_PLP_LABELS
-from allelix.models import HETEROZYGOUS
+from allelix.models import HEMIZYGOUS_DELETION, HETEROZYGOUS
 from allelix.parsers._helpers import normalize_chromosome
 from allelix.reports._pipeline import gene_tokens
 from allelix.utils.allele import trim_allele_pair
@@ -309,7 +309,9 @@ def compute_same_gene_het_groups(
     for gene in sorted(by_gene):
         reconciled: list[tuple[Annotation, bool, int | None, int | None, bool]] = []
         for bucket in by_gene[gene].values():
-            het_entries = [a for a in bucket if a.zygosity_code == HETEROZYGOUS]
+            het_entries = [
+                a for a in bucket if a.zygosity_code in (HETEROZYGOUS, HEMIZYGOUS_DELETION)
+            ]
             if not het_entries:
                 continue
             rep = min(

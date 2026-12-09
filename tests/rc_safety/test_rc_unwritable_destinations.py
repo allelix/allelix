@@ -7,7 +7,7 @@ import pytest
 from allelix.annotators.clinvar import ClinVarAnnotator
 
 
-@pytest.mark.parametrize("command", ["analyze", "methylation", "pharmacogenomics"])
+@pytest.mark.parametrize("command", ["analyze"])
 @pytest.mark.parametrize("report_format", ["json", "html"])
 @pytest.mark.parametrize("blocked", ["file", "directory"])
 def test_report_permission_failure_precedes_analysis(
@@ -148,6 +148,8 @@ def test_db_update_unwritable_destination_precedes_download(
     if blocked == "clinvar-build.log":
         path.write_text("previous build log\n")
     path.chmod(0o555 if blocked == "directory" else 0o444)
+    from allelix.databases.staging import CACHE_LOCK_FILENAME
+
     before = rc_snapshot(case.root)
     result = case.invoke(
         [
@@ -162,7 +164,12 @@ def test_db_update_unwritable_destination_precedes_download(
     )
     assert not calls, result.output
     rc_clean_error(result, path)
-    assert rc_snapshot(case.root) == before
+    after = rc_snapshot(case.root)
+    if blocked != "directory":
+        # Writable data_dir legitimately creates the persistent cache lock anchor
+        # before per-source destination probes run.
+        after.pop(f"data/{CACHE_LOCK_FILENAME}", None)
+    assert after == before
 
 
 @pytest.mark.parametrize("suffix", [".vcf", ".vcf.gz"])

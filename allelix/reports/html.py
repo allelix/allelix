@@ -33,6 +33,7 @@ from allelix.annotators.pharmgkb import _LOE_MAGNITUDE
 from allelix.models import annotation_label, annotation_site
 from allelix.reports import (
     REGULATORY_NOTICE,
+    SINGLE_SNP_PGX_NOTICE,
     array_quality_lines,
     atomic_write_text,
     display_filename,
@@ -40,6 +41,7 @@ from allelix.reports import (
     input_method_label,
     is_imputed,
     placement_lines,
+    unplaced_contig_line,
     vcf_quality_lines,
 )
 from allelix.reports._pipeline import (
@@ -56,13 +58,13 @@ from allelix.reports._pipeline import (
 )
 from allelix.reports._sources import SKIPPED
 from allelix.reports.association_text import (
-    direction_conflict_line,
     effect_words,
     forward_conflict_line,
     strand_abstention_lines,
 )
 from allelix.reports.build_text import INCONCLUSIVE, MISMATCH, build_notices, short_source
 from allelix.reports.clinvar_text import (
+    SINGLE_SUBMITTER_COMMON_NOTE,
     common_allele_line,
     detail_fields,
     scored_down_line,
@@ -458,7 +460,22 @@ details.education[open] summary { margin-bottom: .5rem; }
 .print-summary-table td:first-child,
 .print-summary-table td code { white-space: nowrap; }
 .print-summary-subhead { font-size: 13px; margin: 10px 0 4px 0; }
+.print-page-frame,
+.print-page-frame > tbody,
+.print-page-frame > tbody > tr,
+.print-page-frame > tbody > tr > td {
+  display: block; width: auto; border: none; padding: 0; margin: 0; background: transparent;
+}
+.print-page-frame > thead,
+.print-page-frame > tfoot {
+  display: none;
+}
+.print-brand-bar { display: none; }
 .print-only-heading { display: none; }
+.print-summary-screen-note {
+  margin: 0 0 8px 0; padding-bottom: 5px; border-bottom: 1px solid var(--border-light);
+  font-size: 11px; color: var(--text-muted);
+}
 
 /* Interactive variant table */
 #variant-table {
@@ -544,6 +561,15 @@ details.education[open] summary { margin-bottom: .5rem; }
 }
 .pill-bad     { background: #ffebee; color: #c62828; border: 1px solid #ef9a9a; }
 .pill-good    { background: #e8f5e9; color: #2e7d32; border: 1px solid #a5d6a7; }
+.cue-badge {
+  display: inline-block; padding: 1px 7px; margin-left: 6px; border-radius: 10px;
+  font-size: 11px; font-weight: 600; vertical-align: middle;
+  background: var(--phase-unknown-bg); color: var(--phase-unknown-fg);
+}
+.pgx-notice {
+  font-size: .88rem; color: var(--text-muted); margin: .5rem 0 .75rem;
+  line-height: 1.45;
+}
 .pill-neutral { background: var(--bg); color: var(--text-muted); border: 1px solid var(--border); }
 
 /* Sidebar */
@@ -683,6 +709,7 @@ footer {
   }
 }
 @media print {
+  @page { size: auto; margin: 0.5in 0.55in; }
   :root, :root:not([data-theme="light"]), [data-theme="dark"] {
     --bg: white;
     --bg-surface: white;
@@ -702,11 +729,13 @@ footer {
     --phase-unknown-bg: #fef3c7;
     --phase-unknown-fg: #78350f;
   }
-  body { background: white; color: black; padding: 0; font-size: 11px; }
+  body { background: white; color: black; padding: 0; font-size: 10.5px; line-height: 1.35; }
+  .report-title, .subtitle, body > footer,
+  .details-summary, .print-summary-screen-note,
   .controls, .detail-panel, .sidebar-backdrop, .theme-toggle,
   .tech-details, .coverage-drawer, .legend, .education,
   .same-gene-hets, #variant-table, .summary, .diff-changed,
-  .notice.disclaimer, .panel-coverage-wrap, .panel-coverage {
+  .notice.disclaimer, .panel-coverage-wrap, .panel-coverage, .empty {
     display: none !important;
   }
   .print-summary-details {
@@ -718,8 +747,55 @@ footer {
     content-visibility: visible !important; display: block !important;
   }
   .print-summary-details > .print-summary-body { display: block !important; }
-  .print-only-heading { display: block; font-size: 16px; margin: 0 0 4px 0; }
-  .print-summary-table tr, .same-gene-het-group { break-inside: avoid; }
+  .print-page-frame {
+    display: table; width: 100%; border-collapse: collapse; border: none;
+  }
+  .print-page-frame > thead { display: table-header-group; }
+  .print-page-frame > tbody { display: table-row-group; }
+  .print-page-frame > tfoot { display: table-footer-group; }
+  .print-page-frame > thead > tr,
+  .print-page-frame > tbody > tr,
+  .print-page-frame > tfoot > tr { display: table-row; }
+  .print-page-frame > thead > tr > td,
+  .print-page-frame > tbody > tr > td,
+  .print-page-frame > tfoot > tr > td {
+    display: table-cell; border: none; padding: 0; text-align: left; vertical-align: top;
+  }
+  .print-brand-bar {
+    display: flex; align-items: center; gap: 8px;
+    padding-bottom: 5px; margin-bottom: 5px;
+    border-bottom: 1.5px solid #4338ca;
+  }
+  .print-brand-logo { flex: 0 0 22px; width: 22px; height: 22px; }
+  .print-brand-wordmark {
+    font-size: 15px; font-weight: 700; letter-spacing: -0.02em; color: var(--text);
+    margin-right: 6px;
+  }
+  .print-brand-subtitle { font-size: 10.5px; color: var(--text-muted); }
+  .print-brand-version {
+    margin-left: auto; font-size: 9.5px; color: var(--text-muted);
+    font-family: 'SF Mono', 'Cascadia Code', Consolas, monospace;
+  }
+  .print-only-heading { display: none; }
+  .print-summary-header {
+    margin: 0 0 7px 0; padding-bottom: 4px; border-bottom: 1px solid var(--border-light);
+    font-size: 9.5px; color: var(--text-muted);
+  }
+  .print-summary-footer {
+    margin: 8px 0 0 0; padding-top: 5px; border-top: 1px solid var(--border-light);
+    font-size: 9px; color: var(--text-muted);
+  }
+  .print-summary-meta { font-size: 9.5px; margin: 3px 0 7px 0; }
+  .print-summary-subhead {
+    font-size: 11px; margin: 7px 0 3px 0;
+    break-after: avoid; page-break-after: avoid;
+  }
+  .print-summary-table { font-size: 9.5px; margin: 4px 0 8px 0; }
+  .print-summary-table thead { display: table-header-group; }
+  .print-summary-table th, .print-summary-table td { padding: 3px 5px; }
+  .print-summary-table tr, .same-gene-het-group {
+    break-inside: avoid; page-break-inside: avoid;
+  }
   a { text-decoration: none; color: black; }
 }
 """
@@ -937,12 +1013,19 @@ def _clinvar_legend() -> str:
     )
 
 
+def _pgx_notice_lines_html() -> str:
+    return "<br>".join(_escape(line) for line in SINGLE_SNP_PGX_NOTICE.splitlines())
+
+
 def _clinpgx_legend() -> str:
     rows = [
         (_num(score), f"Level {level.upper()} &mdash; {_LOE_TEXT[level]}")
         for level, score in sorted(_LOE_MAGNITUDE.items(), key=lambda item: -item[1])
     ]
-    return f"<h3>ClinPGx (pharmacogenomic evidence)</h3>\n{_legend_rows(rows)}\n"
+    return (
+        f"<h3>ClinPGx (pharmacogenomic evidence)</h3>\n{_legend_rows(rows)}\n"
+        f'<p class="pgx-notice">{_pgx_notice_lines_html()}</p>\n'
+    )
 
 
 def _gwas_legend() -> str:
@@ -1111,14 +1194,12 @@ def _strand_banner(abstentions: dict[str, dict[str, int]]) -> str:
     return f'<div class="notice"><strong>Strand.</strong><ul>{items}</ul></div>'
 
 
-def _gwas_banner(direction_conflict: int, abstentions: dict[str, dict[str, int]]) -> str:
-    """GWAS Catalog rows left out: the release's direction vote, and this run's guard (2.8)."""
-    candidates = (direction_conflict_line(direction_conflict), forward_conflict_line(abstentions))
-    lines = [line for line in candidates if line]
-    if not lines:
+def _gwas_banner(abstentions: dict[str, dict[str, int]]) -> str:
+    """GWAS Catalog rows not assessed because forward-strand alleles conflicted."""
+    line = forward_conflict_line(abstentions)
+    if not line:
         return ""
-    text = " ".join(_escape(line) for line in lines)
-    return f'<div class="notice"><strong>GWAS Catalog.</strong> {text}</div>'
+    return f'<div class="notice"><strong>GWAS Catalog.</strong> {_escape(line)}</div>'
 
 
 # The top of the HTML report: a short disclaimer and genuine run/file hazard
@@ -1714,6 +1795,14 @@ def _build_variant_data(sorted_groups: list[list[Annotation]]) -> str:
             effect = effect_words(ann)
             if effect:
                 a["clinvar"].append(["Effect", effect])
+            if ann.imputed_rare_call:
+                a["clinvar"].append(
+                    [
+                        "Imputation",
+                        "Imputed rare call — rare variants are the least reliable imputed "
+                        "calls; confirm by direct genotyping",
+                    ]
+                )
             if ann.condition:
                 a["condition"] = ann.condition
             if ann.description:
@@ -1725,6 +1814,10 @@ def _build_variant_data(sorted_groups: list[list[Annotation]]) -> str:
             a["repute"] = _get_repute(ann)
             if ann.category:
                 a["category"] = ann.category
+            if ann.single_submitter_common_allele:
+                a["singleSubmitterCommon"] = True
+            if ann.imputed_rare_call:
+                a["imputedRareCall"] = True
             entry["annotations"].append(a)
         variant_data.append(entry)
 
@@ -1763,6 +1856,8 @@ def _build_search_text(group: list[Annotation]) -> str:
                 ann.attribution,
                 ann.gene,
                 ann.am_class,
+                SINGLE_SUBMITTER_COMMON_NOTE if ann.single_submitter_common_allele else "",
+                "imputed rare call" if ann.imputed_rare_call else "",
             ]
         )
     return " ".join(p for p in parts if p).lower()
@@ -1818,6 +1913,13 @@ def _row_html(
     search_text = _build_search_text(group)
     plausibility = most_severe([a.plausibility for a in group])
     is_acmg = any(bool(acmg_genes & gene_tokens(a.gene or "", source=a.source)) for a in group)
+    cues: list[str] = []
+    if any(a.single_submitter_common_allele for a in group):
+        cues.append(
+            f' <span class="cue-badge cue-common">{_escape(SINGLE_SUBMITTER_COMMON_NOTE)}</span>'
+        )
+    if any(a.imputed_rare_call for a in group):
+        cues.append(' <span class="cue-badge cue-imputed">Imputed rare call</span>')
 
     return (
         f'<tr data-row-id="{row_id}"'
@@ -1835,7 +1937,7 @@ def _row_html(
         f"{_plausibility_icon(plausibility)}</td>"
         f'<td class="repute-cell">'
         f'<span class="pill pill-{repute}">{repute.capitalize()}</span></td>'
-        f'<td class="sum-cell">{_summary_text(group)}</td>'
+        f'<td class="sum-cell">{_summary_text(group)}{"".join(cues)}</td>'
         "</tr>"
     )
 
@@ -2350,16 +2452,13 @@ def _custom_filter_scope_text(
     rsids: Sequence[str] | None,
     *,
     filter_path: Path | None = None,
-    filter_label: str | None = None,
 ) -> str | None:
-    """Concise description of a filter scope (focused command, ``--filter-file``, or gene/rsID)."""
+    """Concise description of a filter scope (built-in panel, ``--filter-file``, or gene/rsID)."""
     if genes is None and rsids is None and filter_path is None:
         return None
     gene_list = sorted({g.strip().upper() for g in (genes or ()) if g.strip()})
     rsid_list = sorted({r.strip() for r in (rsids or ()) if r.strip()})
-    if filter_label:
-        prefix = f"{filter_label}: "
-    elif filter_path is not None:
+    if filter_path is not None:
         prefix = f"Custom filter ({display_filename(filter_path)}): "
     elif gene_list and rsid_list:
         prefix = "Gene / rsID filter: "
@@ -2379,6 +2478,23 @@ def _custom_filter_scope_text(
     return prefix + ", ".join(parts)
 
 
+_PRINT_BRAND_SVG = (
+    '<svg class="print-brand-logo" viewBox="0 0 32 32" width="22" height="22" '
+    'fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">'
+    '<circle cx="16" cy="16" r="14" stroke="#4338ca" stroke-width="1.5" opacity="0.35"/>'
+    '<path d="M10 6C10 6 22 12 22 16C22 20 10 26 10 26" stroke="#4338ca" '
+    'stroke-width="2" stroke-linecap="round" fill="none"/>'
+    '<path d="M22 6C22 6 10 12 10 16C10 20 22 26 22 26" stroke="#4338ca" '
+    'stroke-width="2" stroke-linecap="round" fill="none" opacity="0.45"/>'
+    '<circle cx="10" cy="10" r="2" fill="#4338ca"/>'
+    '<circle cx="22" cy="10" r="2" fill="#4338ca" opacity="0.45"/>'
+    '<circle cx="16" cy="16" r="2" fill="#4338ca" opacity="0.75"/>'
+    '<circle cx="22" cy="22" r="2" fill="#4338ca"/>'
+    '<circle cx="10" cy="22" r="2" fill="#4338ca" opacity="0.45"/>'
+    "</svg>"
+)
+
+
 def _printable_summary_section(
     result: AnalysisResult,
     filtered: Sequence[Annotation],
@@ -2391,12 +2507,14 @@ def _printable_summary_section(
     high_value_unchecked_counts: Sequence[str] | None = None,
     high_value_unchecked_sites: Sequence[UncheckedSite] | None = None,
 ) -> str:
-    """Render the 1-Page Printable Summary block (auto-expanded in ``@media print``)."""
+    """Render the branded Printable Summary block (auto-expanded in ``@media print``)."""
     # 1. ClinVar >= 2-star Pathogenic / Likely pathogenic (un-capped).
     # Review-star inclusion uses aggregate_review_status strictly (never
     # per-submission review_status fallback) so un-aggregated submissions
     # cannot overstate aggregate review strength.
-    from allelix.reports.same_gene_hets import _QUALIFYING_SIGNIFICANCES
+    from collections import Counter
+
+    from allelix.reports.same_gene_hets import _QUALIFYING_SIGNIFICANCES, _variant_display_label
 
     clinvar_buckets: dict[tuple[object, ...], list[tuple[Annotation, int]]] = {}
     for a in filtered:
@@ -2410,6 +2528,7 @@ def _printable_summary_section(
         stars = _REVIEW_STATUS_STARS.get(_status_key(status_text)) or 0
         if stars < 2:
             continue
+        var_id = _clinvar_variation_id(a.references) or ""
         if a.locus is not None and a.locus[1] > 0:
             dedup_key: tuple[object, ...] = (
                 "locus",
@@ -2417,6 +2536,10 @@ def _printable_summary_section(
                 a.locus[1],
                 a.locus_ref or "",
                 a.alt,
+                var_id,
+                a.condition,
+                a.rsid,
+                a.genotype_match,
             )
         else:
             dedup_key = (
@@ -2424,7 +2547,9 @@ def _printable_summary_section(
                 a.rsid,
                 a.locus_ref or "",
                 a.alt,
-                _clinvar_variation_id(a.references) or "",
+                var_id,
+                a.condition,
+                a.genotype_match,
             )
         clinvar_buckets.setdefault(dedup_key, []).append((a, stars))
 
@@ -2437,6 +2562,8 @@ def _printable_summary_section(
                 -item[1],
                 item[0].rsid,
                 _clinvar_variation_id(item[0].references) or "",
+                item[0].condition,
+                item[0].genotype_match,
             ),
         )
         clinvar_high.append(best)
@@ -2448,6 +2575,9 @@ def _printable_summary_section(
             item[0].locus_ref or "",
             item[0].alt,
             item[0].rsid,
+            _clinvar_variation_id(item[0].references) or "",
+            item[0].condition,
+            item[0].genotype_match,
         )
     )
 
@@ -2499,6 +2629,7 @@ def _printable_summary_section(
             rows.append(
                 "<tr>"
                 f'<td data-label="Gene">{_escape(a.gene) or "—"}</td>'
+                f'<td data-label="Condition">{_escape(a.condition) or "—"}</td>'
                 f'<td data-label="MANE Transcript &amp; HGVS">'
                 f"{_escape(_mane_hgvs_cell(a.consequence))}</td>"
                 f'<td data-label="Build &amp; Coordinates">{_escape(coords)}</td>'
@@ -2514,7 +2645,7 @@ def _printable_summary_section(
             "ClinVar Pathogenic / Likely Pathogenic (&ge; 2 Review Stars)</h3>"
             '<table class="print-summary-table">'
             "<thead><tr>"
-            "<th>Gene</th><th>MANE Transcript &amp; HGVS</th>"
+            "<th>Gene</th><th>Condition</th><th>MANE Transcript &amp; HGVS</th>"
             "<th>Build &amp; Coordinates</th><th>rsID</th><th>Genotype</th>"
             "<th>ClinVar ID (VariationID) &amp; Stars</th><th>gnomAD AF / FAF95</th>"
             "</tr></thead>"
@@ -2522,17 +2653,33 @@ def _printable_summary_section(
         )
 
     if same_gene_hets:
-        het_items = "".join(
-            "<li>"
-            f"<strong>{_escape(g.gene)}</strong> ({len(g.variants)} het variants; "
-            f"{_escape(g.phase_status)}): {_escape(g.message)}"
-            "</li>"
-            for g in same_gene_hets
-        )
+        phase_labels = {
+            "in_trans": "In trans",
+            "in_cis": "In cis",
+            "unknown": "Phase unknown",
+        }
+        het_items_list: list[str] = []
+        for g in same_gene_hets:
+            phase_label = phase_labels.get(g.phase_status, g.phase_status)
+            rsid_counts = Counter(v.rsid for v in g.variants if v.rsid)
+            members = "".join(
+                "<li>"
+                f"<code>{_escape(_variant_display_label(v, rsid_counts))}</code> "
+                f"({_escape(v.genotype)}) — {_escape(v.condition or v.significance)}"
+                "</li>"
+                for v in g.variants
+            )
+            het_items_list.append(
+                "<li>"
+                f"<strong>{_escape(g.gene)}</strong> ({len(g.variants)} het variants; "
+                f"{_escape(phase_label)}): {_escape(g.message)}"
+                f"<ul>{members}</ul>"
+                "</li>"
+            )
         sections.append(
             '<h3 class="print-summary-subhead">'
             "Multiple Heterozygous Findings in the Same Gene</h3>"
-            f"<ul>{het_items}</ul>"
+            f"<ul>{''.join(het_items_list)}</ul>"
         )
 
     if clinpgx_high:
@@ -2564,22 +2711,26 @@ def _printable_summary_section(
             "</p>"
         )
 
-    # 3. Coverage qualifications: named high-value unchecked sites & rollup counts
-    # appear in print even on zero-finding or ACMG-filtered reports so print never
-    # hides an unchecked high-value site behind the hidden coverage drawer.
+    # 3. Coverage qualifications: every structured unchecked site (including
+    # non-curated ClinVar P/LP rsIDs such as D/I calls) appears in print even on
+    # zero-finding or panel-filtered reports so print never hides an unchecked
+    # site behind the hidden coverage drawer.
     named_unchecked: list[str] = []
     if high_value_unchecked_sites:
         seen_keys: set[tuple[tuple[str, str, int], str, str]] = set()
         for site in high_value_unchecked_sites:
             skey = (_unchecked_site_key(site), site.reason, site.text)
-            if (site.high_value or site.named_inline) and skey not in seen_keys:
+            if skey not in seen_keys:
                 seen_keys.add(skey)
                 named_unchecked.append(site.text)
-    elif high_value_unchecked_named:
-        named_unchecked = list(dict.fromkeys(high_value_unchecked_named))
     elif high_value_unchecked:
         named_unchecked = list(dict.fromkeys(high_value_unchecked))
-    unchecked_counts = list(high_value_unchecked_counts or ())
+    elif high_value_unchecked_named:
+        named_unchecked = list(dict.fromkeys(high_value_unchecked_named))
+    has_expanded_non_inline = bool(
+        high_value_unchecked_sites and any(not s.named_inline for s in high_value_unchecked_sites)
+    )
+    unchecked_counts = [] if has_expanded_non_inline else list(high_value_unchecked_counts or ())
     if named_unchecked or unchecked_counts:
         qual_items = "".join(f"<li>{_escape(text)}</li>" for text in named_unchecked)
         count_items = "".join(f"<li>{_escape(line)}</li>" for line in unchecked_counts)
@@ -2592,13 +2743,12 @@ def _printable_summary_section(
     disclaimer = "Research &amp; educational reference summary — not a medical test or diagnosis."
     return (
         '<details class="print-summary-details" id="print-summary-details">'
-        "<summary>1-Page Printable Summary "
+        "<summary>Printable Summary "
         "(auto-expanded when printing or saving to PDF)</summary>"
         '<section class="print-summary-body" id="print-summary">'
-        '<h2 class="print-only-heading">Allelix — 1-Page Printable Summary</h2>'
-        f'<p class="print-summary-header"><strong>Informational only:</strong> {disclaimer}</p>'
-        f"{meta_html}" + "".join(sections) + f'<p class="print-summary-footer">{disclaimer}</p>'
-        "</section></details>"
+        f'<p class="print-summary-screen-note"><strong>Informational only:</strong> '
+        f"{disclaimer}</p>"
+        f"{meta_html}" + "".join(sections) + "</section></details>"
     )
 
 
@@ -2643,6 +2793,8 @@ def _same_gene_hets_section(groups: Sequence[SameGeneHetGroup]) -> str:
     """Render the Same-Gene Multiple Heterozygous Findings informational block."""
     if not groups:
         return ""
+    from allelix.reports.same_gene_hets import _variant_display_label
+
     phase_labels = {
         "in_trans": "In trans",
         "in_cis": "In cis",
@@ -2651,9 +2803,10 @@ def _same_gene_hets_section(groups: Sequence[SameGeneHetGroup]) -> str:
     blocks: list[str] = []
     for g in groups:
         badge_label = phase_labels.get(g.phase_status, "Phase unknown")
+        rsid_counts = Counter(v.rsid for v in g.variants if v.rsid)
         items = "".join(
             "<li>"
-            f"<code>{_escape(v.rsid or f'{v.chromosome}:{v.position}')}</code> "
+            f"<code>{_escape(_variant_display_label(v, rsid_counts))}</code> "
             f"({_escape(v.genotype)}) — {_escape(v.condition or v.significance)}"
             "</li>"
             for v in g.variants
@@ -2692,7 +2845,6 @@ def render_html(
     high_value_unchecked_sites: list[UncheckedSite] | None = None,
     panel_info: dict[str, object] | None = None,
     filter_path: Path | None = None,
-    filter_label: str | None = None,
 ) -> int:
     """Write a self-contained HTML report. Returns the number of annotations rendered.
 
@@ -2898,13 +3050,14 @@ def render_html(
         '<div class="controls">'
         f"{table_controls}"
         '<button class="filter-toggle" id="print-summary-btn" type="button" '
-        'title="Print or save 1-page reference summary">Print Summary</button>'
+        'title="Print or save reference summary">Print Summary</button>'
         '<button class="theme-toggle" id="theme-toggle" '
         'aria-label="Toggle dark mode" title="Toggle dark/light mode">'
         "&#x263E;</button>"
         "</div>"
     )
 
+    unplaced_line = unplaced_contig_line(result.unplaced_contig_calls)
     input_quality = (
         vcf_quality_lines(
             result.vcf_quality,
@@ -2912,13 +3065,14 @@ def render_html(
         )
         + array_quality_lines(result.array_quality, result.probe_classes)
         + placement_lines(result.placement)
+        + ([unplaced_line] if unplaced_line else [])
     )
     # An imputed input's caution (confirm by direct genotyping) stays in view.
     imputed = is_imputed(result.input_method)
     counts = [
         _vcf_quality_banner(input_quality),
         _strand_banner(result.strand_abstentions),
-        _gwas_banner(result.gwas_direction_conflict, result.strand_abstentions),
+        _gwas_banner(result.strand_abstentions),
     ]
     summary_line = _details_summary(
         unchecked=input_left_unchecked(
@@ -2955,9 +3109,13 @@ def render_html(
     custom_filter_scope = (
         None
         if panel_info
-        else _custom_filter_scope_text(
-            gene_filter, rsid_filter, filter_path=filter_path, filter_label=filter_label
-        )
+        else _custom_filter_scope_text(gene_filter, rsid_filter, filter_path=filter_path)
+    )
+    pgx_scope_banner = (
+        f'<div class="notice pgx-notice"><strong>Pharmacogenomic scope:</strong> '
+        f"{_pgx_notice_lines_html()}</div>"
+        if any(a.source == "pharmgkb" for a in filtered)
+        else ""
     )
     printable_summary = _printable_summary_section(
         result,
@@ -2969,6 +3127,18 @@ def render_html(
         high_value_unchecked_named=high_value_unchecked_named,
         high_value_unchecked_counts=high_value_unchecked_counts,
         high_value_unchecked_sites=high_value_unchecked_sites,
+    )
+    print_disclaimer = (
+        "Research &amp; educational reference summary — not a medical test or diagnosis."
+    )
+    version_escaped = _escape(__version__)
+    print_brand_bar = (
+        '<div class="print-brand-bar">'
+        f"{_PRINT_BRAND_SVG}"
+        '<span class="print-brand-wordmark">Allelix</span>'
+        '<span class="print-brand-subtitle">Informational Genotype Reference Summary</span>'
+        f'<span class="print-brand-version">v{version_escaped}</span>'
+        "</div>"
     )
     document = (
         "<!DOCTYPE html>"
@@ -2997,7 +3167,14 @@ def render_html(
         f"<title>{_escape(title)}</title>"
         f"<style>{_CSS}</style>"
         "</head><body>"
-        f"<h1>{_escape(title)}</h1>"
+        '<table class="print-page-frame">'
+        '<thead class="print-page-frame-head"><tr><td>'
+        f"{print_brand_bar}"
+        f'<p class="print-summary-header"><strong>Informational only:</strong> '
+        f"{print_disclaimer}</p>"
+        "</td></tr></thead>"
+        '<tbody class="print-page-frame-body"><tr><td>'
+        f'<h1 class="report-title">{_escape(title)}</h1>'
         '<p class="subtitle">Source: '
         f"<code>{_escape(display_filename(result.file_path))}</code> · "
         f"Annotators: {_escape(annotators_str)} · "
@@ -3016,14 +3193,21 @@ def render_html(
         f'<div class="summary">{summary_cards}</div>'
         f"{coverage_drawer}"
         f"{_panel_info_banner(panel_info, custom_filter_scope=custom_filter_scope)}"
+        f"{pgx_scope_banner}"
         f"{_same_gene_hets_section(same_gene_hets)}"
         f"{printable_summary}"
         f"{floor_note}"
         f"{controls}"
         f"{body}"
+        "</td></tr></tbody>"
+        '<tfoot class="print-page-frame-foot"><tr><td>'
+        f'<p class="print-summary-footer">{print_disclaimer} &middot; '
+        f"Allelix v{version_escaped}</p>"
+        "</td></tr></tfoot>"
+        "</table>"
         f"{sidebar}"
         f"{_SCRIPT}"
-        f"<footer>Generated by Allelix v{_escape(__version__)} — "
+        f"<footer>Generated by Allelix v{version_escaped} — "
         "<a href='https://github.com/allelix/allelix' target='_blank' "
         "rel='noopener noreferrer'>github.com/allelix/allelix</a>. "
         "All variant classifications attributed to their source databases."

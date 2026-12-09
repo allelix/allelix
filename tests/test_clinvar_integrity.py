@@ -102,10 +102,15 @@ def _cache_entries(directory: Path) -> list[Path]:
     A cache's derived sidecar (ADR-0071), which ``db update`` writes for each
     cache it keeps, is left out too; ``_assert_old`` checks it on its own.
     """
+    from allelix.databases.staging import CACHE_LOCK_FILENAME
+
+    ignored = {CACHE_LOCK_FILENAME}
     return [
         p
         for p in directory.iterdir()
-        if p.name != manager.CLINVAR_BUILD_LOG and not p.name.endswith(sidecar.SUFFIX)
+        if p.name != manager.CLINVAR_BUILD_LOG
+        and p.name not in ignored
+        and not p.name.endswith(sidecar.SUFFIX)
     ]
 
 

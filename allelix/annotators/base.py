@@ -29,6 +29,13 @@ if TYPE_CHECKING:
     NormalAlleleProvider = Callable[[str, str, tuple[str, int] | None], str | None]
 
 
+# Bitmasks for single-base REF matching in gVCF reference-block target indexing
+# (ADR-0075): A=1, C=2, G=4, T=8; Watson-Crick pairs A|T=9, C|G=6; any base=15.
+REF_BASE_BIT: dict[str, int] = {"A": 1, "C": 2, "G": 4, "T": 8}
+REF_PAIR_MASK: dict[str, int] = {"A": 9, "T": 9, "C": 6, "G": 6}
+REF_ALL_MASK: int = 15
+
+
 @dataclass(frozen=True)
 class LicenseDescriptor:
     """Single source of truth for a data source's license terms."""
@@ -106,7 +113,7 @@ def forward_alleles_at_call(
     if site is None:
         return None
     chrom, pos, alleles = site
-    if variant.position and variant_locus(variant) != (chrom, pos):
+    if variant.chromosome and variant.position > 0 and variant_locus(variant) != (chrom, pos):
         return None
     return alleles
 
@@ -122,7 +129,7 @@ def is_clinvar_homref(
     ClinVar places the rsID at the call's own locus. A call with no
     position is never suppressed.
     """
-    if clinvar_ref_provider is None or not variant.position:
+    if clinvar_ref_provider is None or not variant.chromosome or variant.position <= 0:
         return False
     ref = clinvar_ref_provider(variant.rsid, variant.build, variant_locus(variant))
     return ref is not None and len(ref) == 1 and variant.allele1 == ref and variant.allele2 == ref
@@ -149,7 +156,7 @@ def carried_alt(
     """
     normal = variant.ref
     if normal is not None and normal_allele_provider is not None and variant.rsid.startswith("rs"):
-        locus = variant_locus(variant) if variant.position else None
+        locus = variant_locus(variant) if variant.chromosome and variant.position > 0 else None
         other = normal_allele_provider(variant.rsid, variant.build, locus)
         if other is not None and len(other) == 1 and other != normal:
             normal = other
@@ -286,6 +293,15 @@ class Annotator(ABC):
         the caller reads them once. Empty by default.
         """
         return frozenset()
+
+    def reference_block_allele_masks(self) -> Iterable[tuple[str, int]]:
+        """Stream ``(rsid, ref_base_mask)`` for ref-actionable gVCF SNV sites (ADR-0075).
+
+        Each mask uses :data:`REF_BASE_BIT` (``A=1, C=2, G=4, T=8``) to name
+        the single-base reference alleles that a homozygous-reference call
+        at ``rsid`` could match (forward or complement). Empty by default.
+        """
+        return ()
 
     def setup_destinations(self) -> tuple[Path, ...]:
         """The files ``setup()`` replaces or appends to, checked before a download (2.5.2).

@@ -88,12 +88,13 @@ def _same(a: float | None, b: float | None) -> bool:
 def _carried(annotation: dict[str, Any]) -> list[str]:
     """The alleles a report says the user carries.
 
-    ``A/G`` or ``AG``; a half call's missing allele (``T/.``) and a no-call
-    (``-``) are not alleles; a hemizygous call is one allele (``T``).
+    ``A/G`` or ``AG``; a half call's missing allele (``T/.``), a spanning
+    deletion placeholder (``T/del``), and a no-call (``-``) are not alleles;
+    a hemizygous call is one allele (``T``).
     """
     genotype = annotation.get("genotype_match") or ""
     parts = genotype.split("/") if "/" in genotype else list(genotype)
-    return [x for x in parts if x and x not in (".", "-")]
+    return [x for x in parts if x and x not in (".", "-", "del")]
 
 
 def scan_input_ids(path: Path, wanted: set[str]) -> dict[str, set[Locus]]:

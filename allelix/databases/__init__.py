@@ -23,18 +23,20 @@ def default_data_dir() -> Path:
     return Path.home() / ".local" / "share" / "allelix"
 
 
-def resolve_data_dir(override: Path | None = None) -> Path:
-    """Return the data directory to use, creating it if it doesn't exist.
+def resolve_data_dir(override: Path | None = None, *, create: bool = True) -> Path:
+    """Return the data directory to use, creating it when ``create`` is True.
 
     A directory that cannot be created raises ``UnwritableDestinationError``
-    naming it (2.5.2).
+    naming it. Read-only flows such as ``analyze --no-update`` pass
+    ``create=False`` so a missing directory is never created on disk.
     """
     path = override.expanduser() if override else default_data_dir()
-    try:
-        path.mkdir(parents=True, exist_ok=True)
-    except OSError as exc:
-        from allelix.reports import UnwritableDestinationError
+    if create:
+        try:
+            path.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            from allelix.reports import UnwritableDestinationError
 
-        msg = f"Cannot create the data directory {path}: {exc.strerror or exc}."
-        raise UnwritableDestinationError(msg) from exc
+            msg = f"Cannot create the data directory {path}: {exc.strerror or exc}."
+            raise UnwritableDestinationError(msg) from exc
     return path

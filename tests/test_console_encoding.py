@@ -138,18 +138,29 @@ def test_a_surrogateescape_ascii_stream_replaces_but_keeps_file_name_bytes():
 @pytest.mark.parametrize(
     ("encoding", "errors"),
     [
-        ("utf-8", "strict"),
-        ("UTF8", "strict"),
+        ("utf-8", "surrogateescape"),
+        ("UTF8", "surrogateescape"),
         ("cp1252", "ignore"),
         ("cp1252", "backslashreplace"),
     ],
 )
-def test_a_utf8_stream_or_a_chosen_error_mode_is_left_alone(encoding, errors):
+def test_a_non_raising_error_mode_is_left_alone(encoding, errors):
     stream = _stream(encoding, errors)
 
     _replace_unencodable_output(stream)
 
     assert stream.errors == errors
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "UTF8"])
+def test_a_strict_utf8_stream_writes_undecodable_path_bytes_without_crashing(encoding):
+    stream = _stream(encoding, "strict")
+
+    _replace_unencodable_output(stream)
+    stream.write("✓ caf" + b"\xe9".decode("utf-8", "surrogateescape") + " ⚠")
+    stream.flush()
+
+    assert stream.buffer.getvalue() == "✓ caf".encode() + b"\xe9" + " ⚠".encode()  # type: ignore[attr-defined]
 
 
 def test_a_stream_that_cannot_be_reconfigured_is_left_alone():

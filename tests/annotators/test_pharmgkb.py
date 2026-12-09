@@ -128,9 +128,10 @@ class TestInterpreterVersionStamp:
         finally:
             ann.close()
 
-    def test_legacy_no_stamp_self_heals(self, tmp_path: Path, mock_pharmgkb_dir: Path):
-        """Pre-mechanism cache (no local_version_tag, current ``|iv:N`` baked into
-        remote_signal) gets stamped without reingest, in the update step."""
+    def test_legacy_baked_iv_marker_is_rejected_without_tag(
+        self, tmp_path: Path, mock_pharmgkb_dir: Path
+    ):
+        """Pre-2.x cache (NULL local_version_tag, `|iv:N` in remote_signal) stays outdated."""
         import sqlite3
 
         from allelix.databases._versions import PHARMGKB_INTERPRETER_VERSION
@@ -149,10 +150,9 @@ class TestInterpreterVersionStamp:
 
         ann = PharmGKBAnnotator(tmp_path)
         try:
-            # Stamped by the update step, not by is_ready() (ADR-0048).
             assert ann.is_ready() is False
-            assert ann.prepare_cache() is True
-            assert ann.is_ready() is True
+            assert ann.prepare_cache() is False
+            assert ann.is_ready() is False
         finally:
             ann.close()
 

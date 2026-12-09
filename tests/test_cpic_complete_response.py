@@ -32,13 +32,42 @@ _LOCATIONS = [
     {"alleledefinitionid": 1, "locationid": 1, "variantallele": "A"},
     {"alleledefinitionid": 2, "locationid": 1, "variantallele": "A"},
 ]
+_DEFINITIONS = [
+    {
+        "id": 1,
+        "genesymbol": "CYP2D6",
+        "name": "*1",
+        "matchesreferencesequence": False,
+        "structuralvariation": False,
+    },
+    {
+        "id": 2,
+        "genesymbol": "CYP2D6",
+        "name": "*10",
+        "matchesreferencesequence": False,
+        "structuralvariation": False,
+    },
+]
 _ALLELES = [
-    {"definitionid": 1, "clinicalfunctionalstatus": "Normal function"},
-    {"definitionid": 2, "clinicalfunctionalstatus": "Decreased function"},
+    {
+        "id": 1,
+        "genesymbol": "CYP2D6",
+        "name": "*1",
+        "definitionid": 1,
+        "clinicalfunctionalstatus": "Normal function",
+    },
+    {
+        "id": 2,
+        "genesymbol": "CYP2D6",
+        "name": "*10",
+        "definitionid": 2,
+        "clinicalfunctionalstatus": "Decreased function",
+    },
 ]
 _TABLES = {
     "/sequence_location?": _SEQUENCE,
     "/allele_location_value?": _LOCATIONS,
+    "/allele_definition?": _DEFINITIONS,
     "/allele?": _ALLELES,
 }
 
@@ -87,7 +116,7 @@ def test_every_request_asks_for_the_exact_total(cpic):
     _, requests = cpic
     cpic_loader.fetch_cpic_allele_functions()
 
-    assert len(requests) == 3
+    assert len(requests) == 4
     for request in requests:
         assert request.get_header("Prefer") == "count=exact"
 

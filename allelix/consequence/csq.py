@@ -12,10 +12,12 @@ cache, so they are not declared. Values are escaped as VEP escapes them.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Protocol
 
 from allelix.consequence.caller import call_record
+from allelix.utils import source_id
 from allelix.utils.allele import trim_allele_pair
 from allelix.utils.build_detect import is_ucsc_mito_name
 
@@ -100,11 +102,23 @@ def header_lines(key: str, build: str, version: str) -> list[str]:
     ]
 
 
+_OUR_CSQ_FORMAT = "|".join(CSQ_FIELDS)
+_OUR_DESCRIPTION_RE = re.compile(
+    rf"^Consequence annotations from Allelix \S+\. Format: {re.escape(_OUR_CSQ_FORMAT)}$"
+)
+
+
 def is_ours(declaration: str, key: str) -> bool:
     """Whether a ``##INFO`` line declares ``key`` as an earlier Allelix run's CSQ."""
-    return declaration.startswith(f"##INFO=<ID={key},") and (
-        "Consequence annotations from Allelix" in declaration
-    )
+    attrs = source_id.info_header_attrs(declaration)
+    if (
+        attrs is None
+        or attrs.get("ID") != key
+        or attrs.get("Number") != "."
+        or attrs.get("Type") != "String"
+    ):
+        return False
+    return bool(_OUR_DESCRIPTION_RE.match(attrs.get("Description", "")))
 
 
 def _number(value: float | None) -> str:
@@ -300,6 +314,8 @@ class Enricher:
         else:
             return {}
         wanted = set(to38.values())
+        if not wanted:
+            return {}
         freqs = (
             self.gnomad.bulk_rows_by_position(wanted)
             if self.gnomad is not None and self.gnomad.is_ready()
@@ -419,7 +435,7 @@ class RecordCsq:
         if self.enricher is not None:
             self.enricher.close()
 
-    def _entries(self, record: CsqRecord) -> list[list[Entry]]:
+    def _entries(self, record: CsqRecord, *, count_stats: bool = True) -> list[list[Entry]]:
         if not record.alts:
             return []
         if record.chrom == "MT" and (
@@ -430,7 +446,8 @@ class RecordCsq:
                 and record.raw_chrom not in self.rcrs_mito_names
             )
         ):
-            self.stats.mt_not_rcrs += 1
+            if count_stats:
+                self.stats.mt_not_rcrs += 1
             return []
         end = record.pos + max(len(record.ref), 1) - 1
         near = self.cache.near(record.chrom, record.pos, end)
@@ -438,7 +455,8 @@ class RecordCsq:
             return []
         reference = self.cache.reference(near)
         if not _ref_matches(record.ref, reference.sequence(record.chrom, record.pos, end)):
-            self.stats.ref_mismatches += 1
+            if count_stats:
+                self.stats.ref_mismatches += 1
             return []
         return call_record(record.pos, record.ref, list(record.alts), near, reference)
 
@@ -538,7 +556,8 @@ class RecordCsq:
         }
         clinvar = self.enricher.clinvar_at(site_keys) if self.enricher is not None else {}
         del multi
-        chain_names = self._chain_names(records)
+        with_entries = [r for r, entries in zip(records, per_record, strict=True) if any(entries)]
+        chain_names = self._chain_names(with_entries) if with_entries else {}
         out = []
         for r, entries in zip(records, per_record, strict=True):
             per_alt = []

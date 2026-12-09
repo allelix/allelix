@@ -50,11 +50,12 @@ from allelix.models import report_rank_key
 from allelix.parsers._helpers import normalize_chromosome
 from allelix.parsers.vcf import (
     _canonical_rsid,
-    _info_end,
+    _info_end_text,
     _is_symbolic,
     _open_vcf,
     _reference_block_alts,
     is_data_line,
+    record_positions,
     reference_row_key,
 )
 from allelix.utils import source_id
@@ -71,38 +72,14 @@ if TYPE_CHECKING:
 __all__ = ["VCF_LICENSE", "VCF_SCHEMA_VERSION", "VcfWriteInputs", "render_vcf"]
 
 
-VCF_SCHEMA_VERSION = "0.8.0"
-"""Semantic version of the annotated-VCF output contract.
+VCF_SCHEMA_VERSION = "1.0.0"
+"""Semantic version of the annotated-VCF output contract (ADR-0036, ADR-0077).
 
-Experimental — INFO field names and structure may change before v3.0.
-Bump on any incompatible change to a declared INFO field, provenance
-line, or attribution shape. ADR after real user feedback.
-
-0.2.0: adds ``ALLELIX_FILTER`` (rows kept with ``--keep-filtered``), and
-caller-rejected rows are no longer stamped by default.
-0.3.0: ``##ALLELIX_Build=<ID=...,Source=...>`` records where the build came
-from (ADR-0044); it was ``##ALLELIX_Build=<build>``.
-0.4.0: ``##ALLELIX_SkippedSources=`` lists each registered source that did
-not run, with its reason (``clinvar:outdated,cadd:disabled``), or ``none``,
-so an annotated VCF never reads as complete when a source was skipped.
-0.5.0: ``ALLELIX_CLINVAR`` also appears on an explicit ``0/0`` or haploid
-``0`` record, where its value is a finding for the allele the reference
-itself carries (ADR-0059). Re-annotation replaces earlier Allelix INFO.
-0.6.0: such a finding is written in ``ALLELIX_CLINVAR_REF`` (``Number=1``,
-``significance|rsID|gene``), never in an ALT slot. It appears on every
-record whose call carries the reference allele: het, half call, hom-ref,
-haploid, and a single-position record with ALT ``.``; not on a gVCF
-``END`` block. ``ALLELIX_CLINVAR`` describes carried ALT alleles only.
-Every field is written only on the records the analysis read a call from
-that carries its allele: a duplicate record at the same CHROM, POS, REF
-and ALT that gave no such call (low GQ, no call, hom-ref) borrows nothing.
-0.7.0: ``##ALLELIX_InputMethod=<ID=...,Description="...">`` says the input's
-genotypes are imputed (``array-imputed``, ``vcf-imputed``), as the JSON
-``input.method`` does. A measured input has no such line.
-0.8.0: adds ``CSQ`` (VEP-compatible consequences per ALT and MANE transcript,
-``Format:`` in the header) and ``##ALLELIX_CSQ_Transcripts``; per-ALT rsIDs
-are in CSQ ``Existing_variation``. Where the input carries another tool's
-``CSQ``, Allelix's is ``ALLELIX_CSQ``, with the same Format.
+Stable contract as of v3.0.0: declared INFO field names, Value formats, and
+``##ALLELIX_*`` provenance headers follow SemVer. Future extension fields use
+the reserved ``ALLELIX_EXT_<NAME>`` prefix. On ``ALT/*`` spanning-deletion
+records, eligible real ALTs can be assessed while the ``*`` slot stays unstamped
+(``.``) in ``Number=A`` fields; gVCF reference blocks (``END=``) stay unstamped.
 """
 
 VCF_LICENSE = "AGPL-3.0-or-later"
@@ -140,10 +117,10 @@ class VcfWriteInputs:
     # from: only a finding of theirs is stamped on a ``reference_rows``
     # record (2.6.1). None: no such filter (a caller that keeps no numbers).
     reference_records: frozenset[int] | None = None
-    # The (position, rsID) of explicit reference records whose own rsID had a
-    # reference call of its own (``reference_carried_calls``): such a record
-    # carries none of the site rsID's rebuilt findings.
-    reference_split: frozenset[tuple[Locus, str]] = frozenset()
+    # The (position, rsID, represented_positions) of explicit reference records
+    # whose own rsID had a reference call of its own (``reference_carried_calls``):
+    # such a record carries none of the site rsID's rebuilt findings.
+    reference_split: frozenset[tuple[Locus, str, tuple[int, ...]]] = frozenset()
     # The gene effects of every record with an ALT (2.8): None when the
     # transcript caches for the build are not ready.
     csq: RecordCsq | None = None
@@ -215,7 +192,7 @@ _INFO_SPECS: dict[str, _InfoSpec] = {
     "gwas": _InfoSpec(
         field="ALLELIX_GWAS",
         vcf_type="String",
-        description="GWAS trait | p_value | study",
+        description="GWAS Catalog trait | p_value | source",
     ),
     "pharmgkb": _InfoSpec(
         field="ALLELIX_CLINPGX",
@@ -532,7 +509,7 @@ def _missing_contig_ids(input_path: Path) -> tuple[list[str], str | None]:
                 declared_id = _declared_contig_id(raw_line)
                 if declared_id is not None:
                     declared.add(declared_id)
-                if raw_line.startswith(f"##INFO=<ID={source_id.FIELD},"):
+                if source_id.info_header_id(raw_line) == source_id.FIELD:
                     v1 = source_id.is_v1(raw_line)
                     state = "v1" if v1 and state != "foreign" else "foreign"
                 if raw_line.startswith("#CHROM"):
@@ -660,7 +637,7 @@ def render_vcf(
     input_method: str = "",
     reference_records: frozenset[int] | None = None,
     replace_existing: bool = True,
-    reference_split: frozenset[tuple[Locus, str]] = frozenset(),
+    reference_split: frozenset[tuple[Locus, str, tuple[int, ...]]] = frozenset(),
     csq: RecordCsq | None = None,
     csq_names: Mapping[tuple[int, str], str] | None = None,
     sample_index: int | None = None,
@@ -731,7 +708,7 @@ def render_vcf(
     from allelix.reports import UnwritableDestinationError, staged_output, validate_output_path
 
     refuse_compressed_name(output_path)
-    validate_output_path(input_path, output_path, legacy_temp=False)
+    validate_output_path(input_path, output_path)
     if not replace_existing and os.path.lexists(output_path):
         # Refused before the VCF is written; the commit refuses it again
         # if the name is taken later.
@@ -808,13 +785,13 @@ def render_vcf(
             for raw_line in fin:
                 if not header_written and raw_line.startswith("##"):
                     # Drop what an earlier Allelix run wrote; it is re-emitted fresh.
+                    info_id = source_id.info_header_id(raw_line)
+                    is_allelix_info = info_id is not None and info_id.startswith("ALLELIX_")
                     if (
-                        not raw_line.startswith(("##INFO=<ID=ALLELIX_", "##ALLELIX_"))
+                        not is_allelix_info
+                        and not raw_line.startswith("##ALLELIX_")
                         and not is_ours(raw_line, "CSQ")
-                    ) or (
-                        source_state == "foreign"
-                        and raw_line.startswith(f"##INFO=<ID={source_id.FIELD},")
-                    ):
+                    ) or (source_state == "foreign" and info_id == source_id.FIELD):
                         fout.write(raw_line)
                     continue
                 if not header_written and raw_line.startswith("#CHROM"):
@@ -876,7 +853,7 @@ def render_vcf(
                     record_recovered=record_recovered,
                     reference_records=reference_records,
                     reference_split=reference_split,
-                    strip_csq=ours_declared,
+                    strip_csq=ours_declared and not foreign_csq,
                     source_state=source_state,
                     record_names=csq_names,
                 )
@@ -943,7 +920,7 @@ def _stamp_data_line(
     record_index: int = -1,
     record_recovered: Mapping[int, str] | None = None,
     reference_records: frozenset[int] | None = None,
-    reference_split: frozenset[tuple[Locus, str]] = frozenset(),
+    reference_split: frozenset[tuple[Locus, str, tuple[int, ...]]] = frozenset(),
     strip_csq: bool = False,
     sample_index: int | None = None,
     source_state: str | None = None,
@@ -1166,16 +1143,26 @@ def _restored_source_id(
 
 def _split_off(
     cols: list[str],
+    pos: int,
     ref: str,
     locus: Locus,
     annotation: Annotation,
-    reference_split: frozenset[tuple[Locus, str]],
+    reference_split: frozenset[tuple[Locus, str, tuple[int, ...]]],
 ) -> bool:
     """Whether this record's own rsID had its own call at ``locus``, not ``annotation``'s."""
-    if not reference_split or len(ref) != 1:
+    if not reference_split:
         return False
     record_id = _canonical_rsid(cols[2])
-    return (locus, record_id) in reference_split and record_id != annotation.rsid
+    if record_id == annotation.rsid:
+        return False
+    if len(ref) == 1:
+        valid_positions: tuple[int, ...] = (locus[1],)
+    else:
+        rec_pos_map = record_positions(pos, ref, cols[4])
+        if locus[1] not in rec_pos_map:
+            return False
+        valid_positions = tuple(sorted(rec_pos_map))
+    return (locus, record_id, valid_positions) in reference_split
 
 
 def _rebuilt_from(annotation: Annotation, reference_records: frozenset[int] | None) -> bool:
@@ -1198,7 +1185,7 @@ def _reference_value(
     carries_reference: Callable[[_VariantKey], bool],
     produced_here: Callable[[Annotation], bool],
     reference_records: frozenset[int] | None = None,
-    reference_split: frozenset[tuple[Locus, str]] = frozenset(),
+    reference_split: frozenset[tuple[Locus, str, tuple[int, ...]]] = frozenset(),
 ) -> str:
     """The ``ALLELIX_CLINVAR_REF`` value of one record, or "".
 
@@ -1206,8 +1193,8 @@ def _reference_value(
     carries, from a call read off this record: a call carrying REF (het,
     half call; keyed ``(chrom, pos, REF, REF)``), or an explicit reference
     record the analysis used (``reference_rows``), at the base of REF that
-    covers the finding's position. A single-base explicit record whose own
-    rsID had a reference call of its own there (``reference_split``: ClinVar
+    covers the finding's position. An explicit record whose own rsID had a
+    reference call of its own there (``reference_split``: ClinVar or identity
     places that rsID only elsewhere) is not stamped with the site rsID's
     finding (ADR-0051, ADR-0062).
     """
@@ -1219,7 +1206,7 @@ def _reference_value(
     if len(upper) == 1 and carries_reference((key_chrom, pos, upper, upper)):
         loci.append(((key_chrom, pos), upper, True))
     # A reference block spans many positions: never stamped (ADR-0059).
-    block = _info_end(cols) is not None and _reference_block_alts(cols[4])
+    block = _info_end_text(cols) is not None and _reference_block_alts(cols[4])
     for locus in () if block else reference_rows.get(reference_row_key(cols), ()):
         offset = locus[1] - pos
         if 0 <= offset < len(upper):
@@ -1232,7 +1219,7 @@ def _reference_value(
             produced_here(annotation)
             if own_call
             else _rebuilt_from(annotation, reference_records)
-            and not _split_off(cols, upper, locus, annotation, reference_split)
+            and not _split_off(cols, pos, upper, locus, annotation, reference_split)
         )
         and annotation.source == "clinvar"
         and annotation.reference_carries_alt
@@ -1266,7 +1253,7 @@ def _csq_declarations(input_path: Path) -> tuple[bool, bool]:
     with _open_vcf(input_path) as fin:
         for raw_line in fin:
             if raw_line.startswith("##"):
-                if raw_line.startswith("##INFO=<ID=CSQ,"):
+                if source_id.info_header_id(raw_line) == "CSQ":
                     if is_ours(raw_line, "CSQ"):
                         ours = True
                     else:

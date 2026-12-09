@@ -300,3 +300,48 @@ class TestAutoDetection:
 
         parser = detect_parser(mock_myheritage_path)
         assert parser.name == "myheritage"
+
+
+def test_myheritage_edge_branches(tmp_path: Path) -> None:
+    """Cover sniff limit, preamble warning cap, and metadata header edge cases."""
+    from allelix.parsers.myheritage import PREAMBLE_WARNING_LIMIT, SNIFF_LINE_LIMIT
+
+    parser = MyHeritageParser()
+
+    # Over SNIFF_LINE_LIMIT comments without signature -> can_parse False, get_metadata safe.
+    many_comments = tmp_path / "comments.csv"
+    many_comments.write_text("# comment\n" * (SNIFF_LINE_LIMIT + 5), encoding="utf-8")
+    assert parser.can_parse(many_comments) is False
+    assert parser.get_metadata(many_comments)["build"] is None
+
+    # Empty file & missing file -> get_metadata returns default without raising.
+    empty = tmp_path / "empty.csv"
+    empty.write_text("", encoding="utf-8")
+    assert parser.get_metadata(empty)["build"] is None
+    assert parser.get_metadata(tmp_path / "missing.csv")["build"] is None
+
+    # Metadata with ##method, ##reference (valid & unknown), and prose after build is already set.
+    meta_file = tmp_path / "meta.csv"
+    meta_file.write_text(
+        "##method=wgs\n"
+        "##other=ignored\n"
+        "##reference=unknown_ref\n"
+        "##reference=build38\n"
+        "# already set build 37 prose\n"
+        "RSID,CHROMOSOME,POSITION,RESULT\n",
+        encoding="utf-8",
+    )
+    meta = parser.get_metadata(meta_file)
+    assert meta["method"] == "wgs"
+    assert meta["build"] == "GRCh38"
+
+    # Non-comment spreadsheet preamble lines exceeding PREAMBLE_WARNING_LIMIT before header.
+    preamble = "\n".join(f"junk preamble {i}" for i in range(PREAMBLE_WARNING_LIMIT + 2))
+    csv_file = tmp_path / "preamble.csv"
+    csv_file.write_text(
+        f'{preamble}\nRSID,CHROMOSOME,POSITION,RESULT\n"rs1","1","100","AG"\n',
+        encoding="utf-8",
+    )
+    rows = list(parser.parse(csv_file))
+    assert len(rows) == 1
+    assert rows[0].rsid == "rs1"

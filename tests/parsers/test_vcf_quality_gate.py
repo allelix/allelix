@@ -305,6 +305,8 @@ class TestCallerFilterEndToEnd:
             "genotype_records": 5,
             "hom_ref_calls": 0,
             "non_reference_calls": 5,
+            "gvcf_block_target_calls": 0,
+            "gvcf_block_low_quality_targets": 0,
         }
         assert _stamped_rsids(vcf_text) == {"rs900740001", "rs900740002"}
         assert "ALLELIX_FILTER" not in vcf_text
@@ -459,7 +461,9 @@ class TestSpanningDeletionReporting:
         assert parser.quality_stats.spanning_deletion_calls == 3
         assert (
             "3 call(s) with a spanning deletion (*): the star allele is not assessed; a "
-            "passing real ALT paired with it is assessed as a half call. The JSON report "
+            "passing real ALT paired with it is assessed as hemizygous over a deletion "
+            "(e.g. G/del): ClinVar and the GWAS Catalog assessed the called allele; "
+            "ClinPGx and SNPedia, which need both alleles, did not. The JSON report "
             "lists their positions." in vcf_quality_lines(parser.quality_stats)
         )
 
@@ -528,7 +532,7 @@ _GVCF_ROWS = (
     # Boundary: GQ 19 demoted, GQ 20 kept.
     "chr22\t3000\t.\tC\t<NON_REF>\t.\t.\tEND=3100\tGT:DP:GQ\t0/0:10:19",
     "chr22\t4000\t.\tG\t<NON_REF>\t.\t.\tEND=4100\tGT:DP:GQ\t0/0:10:20",
-    # A block without GQ is not demoted.
+    # A block without GQ fails closed when min_gq > 0 (ADR-0075).
     "chr22\t5000\t.\tT\t<NON_REF>\t.\t.\tEND=5100\tGT:DP\t0/0:12",
     # Variant records: low GQ, caller no-call, confident call, filtered.
     "chr22\t6000\t.\tC\tT,<NON_REF>\t50\t.\t.\tGT:DP:GQ\t0/1:20:5",
@@ -562,7 +566,7 @@ _EXPECTED_GVCF = {
     "rs900720005": ("reference", ""),
     "rs900720006": ("no_call", "low_gq_block"),
     "rs900720007": ("reference", ""),
-    "rs900720008": ("reference", ""),
+    "rs900720008": ("no_call", "low_gq_block"),
     "rs900720009": ("no_call", "low_gq_call"),
     "rs900720010": ("no_call", "no_call"),
     "rs900720011": ("called", ""),
@@ -643,7 +647,7 @@ class TestGvcfHighValueStates:
             rsid: reason for rsid, (state, reason) in _EXPECTED_GVCF.items() if state == "no_call"
         }
         line = next(ln for ln in format_warnings(warnings) if ln.startswith("rs900720001"))
-        assert "[reference call with low genotype quality or no reads]" in line
+        assert "[reference call with low or missing genotype quality or no reads]" in line
 
     def test_a_variant_call_beats_a_no_call(self) -> None:
         from allelix.reports.high_value import HighValueSNP, scan_no_calls

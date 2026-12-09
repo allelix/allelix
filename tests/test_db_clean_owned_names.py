@@ -140,7 +140,10 @@ def test_files_kept_beside_caches_are_removed(tmp_path):
     result = _clean(tmp_path, "--yes")
 
     assert result.exit_code == 0, result.output
-    assert list(tmp_path.iterdir()) == []
+    from allelix.databases.staging import CACHE_LOCK_FILENAME
+
+    ignored = {CACHE_LOCK_FILENAME}
+    assert [p.name for p in tmp_path.iterdir() if p.name not in ignored] == []
 
 
 @pytest.mark.parametrize(
@@ -334,7 +337,10 @@ def test_db_clean_dry_run_owns_transcript_caches_and_staging(tmp_path):
 
     removed = _clean(tmp_path, "--yes")
     assert removed.exit_code == 0, removed.output
-    assert list(tmp_path.iterdir()) == []
+    from allelix.databases.staging import CACHE_LOCK_FILENAME
+
+    ignored = {CACHE_LOCK_FILENAME}
+    assert [p.name for p in tmp_path.iterdir() if p.name not in ignored] == []
 
 
 def test_db_clean_keeps_root_transcript_gz_archives_while_removing_staged_counterparts(tmp_path):

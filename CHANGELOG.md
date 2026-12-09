@@ -2,6 +2,32 @@
 
 All notable changes are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.0] - 2026-12-09
+
+See [docs/migration-v3.md](docs/migration-v3.md) for the complete Allelix 2.x to 3.0 migration guide.
+
+### Breaking Changes
+- **Unified `allelix analyze` CLI (ADR-0077):** Retired the standalone `allelix methylation` and `allelix pharmacogenomics` subcommands in favor of `allelix analyze --panel methylation` (packaged 34-gene one-carbon/methylation reference list at `allelix/data/methylation.yaml`) and `allelix analyze --only <source>` (`clinvar`, `clinpgx`, `gwas`, `snpedia`; repeatable or comma-separated, with `pharmgkb` normalized to `clinpgx`). `--only` restricts emitted findings while keeping installed supporting dependencies active (ClinVar reference-allele resolution, rsID-less VCF recovery, gVCF interior reference-block assessment, and `--vcf-out` `CSQ` `CLIN_SIG`), and discloses omitted primary sources as `skipped`/`excluded` (triggering `clinvar_skipped` without `source_dependency_unavailable`).
+- **JSON report schema `v19` (ADR-0075, ADR-0076, ADR-0077):** Advanced `schema_version` from `"18"` to `"19"` (`allelix/data/report_schema_v19.json`), adding required `sources[].origin` (`"builtin" | "plugin"`), `filters.only` (`string[] | null`), `annotations[].single_submitter_common_allele`, `annotations[].imputed_rare_call`, `"hemizygous_deletion"` in `annotations[].zygosity`, `input.unplaced_contig_calls`, `input.vcf_quality.gvcf_block_target_calls`, and `input.vcf_quality.gvcf_block_low_quality_targets`. `analyze --diff` remains compatible with `v1`–`v19` baselines.
+- **Annotated VCF `1.0.0` stable contract (ADR-0036, ADR-0077):** Graduated `VCF_SCHEMA_VERSION` from `"0.8.0"` to `"1.0.0"`, corrected the `ALLELIX_GWAS` `##INFO` description to `"GWAS Catalog trait | p_value | source"`, and reserved `ALLELIX_EXT_<NAME>` for future non-breaking extensions.
+- **Strict gVCF reference-block quality gate (ADR-0075):** gVCF reference blocks now fail closed as `low_gq_block` whenever depth (`FORMAT/MIN_DP`, falling back to `FORMAT/DP`, then bcftools `INFO/MinDP`) is missing or `<= 0`, or when `GQ`/`GQX` is missing or below `--min-gq` (default `20`). `GQ`-less bcftools gVCFs carrying positive `INFO/MinDP` can opt into depth-only evaluation via `--min-gq 0`.
+- **Retired pre-`2.x` legacy cache and output-alias shims (ADR-0077):** Removed untagged (`v0.4.1`), pre-`v1.5.0` metadata fallback, and baked `|iv:`/`|cv:`/`|pv:` `remote_signal` self-heal shims (outdated caches never suppress ClinPGx/SNPedia reference calls and rebuild cleanly via `allelix db update`), and removed the retired pre-`2.x` fixed `.tmp` sibling output-alias check.
+
+### Added
+- **gVCF SNV reference-block coverage (ADR-0075):** Expanded passing, unblocked gVCF reference blocks (`<NON_REF>`/`<*>` and `ALT=.` `END=` blocks) across the full ref-actionable SNV target set using `rsid_identity` interior REF bases, a fail-closed `GQ`/`GQX` + `MIN_DP`/`DP` block gate, compact `array('q')` cursor sweeps, and physical-variant / ADR-0063 identity precedence.
+- **Hemizygous spanning deletions & evidence calibration (ADR-0076):** Promoted `ALT/*` spanning-deletion calls to `hemizygous_deletion` (`<ALT>/del`) preserving phasing through `same_gene_het_groups`, added the `clinpgx_spanning_deletion_unassessed` report warning when a spanning-deletion call overlaps a pharmacogene, added `single_submitter_common_allele` (`gnomad_faf95 >= 0.05`) and `imputed_rare_call` (exempting `INFO/TYPED`/`TYPED_ONLY` scaffold probes) evidence cues, and added single-SNP PGx scope notices.
+- **Whole-genome gnomAD v4.1 companion cache (ADR-0074):** Added `gwas_genome_af.sqlite` (`GWAS_GENOME_AF_SCHEMA_VERSION = 1`, owned by `GWASCatalogAnnotator`, skipped whenever gnomAD is disabled) storing 9-ancestry `max_group_af`, point `af`/`af_grpmax`, and GRCh38 `site_an` coverage across GWAS Catalog and multi-allelic non-coding SNV sites, plus a reproducible builder (`scripts/build_gwas_genome_af_cache.py`), `RareThirdAlleles` chromosome-aware `site_an` absence pruning with exome fallback, and combined exome + whole-genome imputed-rarity evaluation.
+- **Branded zero-truncation printable HTML summary (ADR-0077):** Embedded an offline inline SVG Allelix brand header and semantic `<table class="print-page-frame">` (`<thead>`/`<tfoot>`, zero `position: fixed`) in `@media print` so multi-page PDF printouts repeat non-diagnostic disclosures cleanly without truncating high-star findings or coverage qualifications.
+- **Read-only `PublicVariant` Protocol (ADR-0077):** Exported `@runtime_checkable` `allelix.models.PublicVariant` exposing the 10 stable biological variant fields (including read-only `hemizygous_deletion`) and 6 read-only convenience properties without internal VCF/split-site fields.
+- **Core-dependency Homebrew tap automation (ADR-0077):** Added `scripts/render_homebrew_formula.py` and a post-PyPI-upload `homebrew` job in `.github/workflows/publish.yml` publishing `Formula/allelix.rb` (pure-Python core dependencies only, no `pysam`/`htslib`) after verifying PyPI sdist SHA-256 parity.
+- **Operational hardening (ADR-0077):** Consolidated all cache schema/interpreter version constants in `allelix/databases/_versions.py` with a CI cache-fingerprint guard, added cross-platform advisory cache locking (`flock`/`LockFileEx`), made `analyze --no-update` strictly read-only on missing `--data-dir`, recorded installed cache SHA-256 provenance, and switched `--diff` pairing to linear time.
+
+### Changed
+- **GWAS Catalog multi-allelic & direction fidelity (`cv:8`, ADR-0074):** Retained per-`(rsid, risk_allele, trait)` rows and auxiliary `gwas_direction_votes`, resolving `OR > 1` majority direction conflicts at runtime after strand and rare third-allele pruning, preserving distinct multi-allelic findings across carrier matching, MTAG twins, and PheCode rollups, collapsing carried opposite-allele biallelic rows without fabricating `1/OR` or `-BETA`, and preserving author-reported effect/CI text in finding descriptions.
+- **CPIC copy-number filtering (`iv:2`, ADR-0076):** Excluded CPIC copy-number duplications and structural variations from overriding wild-type base calls in `pharmgkb.sqlite`.
+- **Co-located ClinVar veto on reference-call suppression:** Checked all co-located single-base ClinVar rows at a variant's locus (on the input build and across builds, including both strand orientations when strand is unresolved) before suppressing an explicit homozygous-reference call as a non-finding for ClinPGx or SNPedia, keeping the call visible whenever co-located ClinVar evidence contradicts the candidate reference base.
+- **gnomAD ODbL v1.0 attribution for rare-allele companion queries:** Recorded gnomAD in report `annotators` / `license_attributions` (JSON), the HTML footer, and VCF `##ALLELIX_Database` / `##ALLELIX_Attribution` headers whenever `RareThirdAlleles` queries `gwas_genome_af.sqlite` or `gnomad.sqlite`, including runs where `gnomad.sqlite` exomes is not installed.
+
 ## [2.11.1] - 2026-12-06
 
 ### Fixed
@@ -3511,7 +3537,7 @@ clinvar ... (run `allelix db update` to populate)").
 - **gnomAD position resolver bound 1800 SQLite parameters per
   chunk.** The position-keyed resolver added with the v2.2.2
   rsID-recovery fix batched at the full `_BULK_BATCH_SIZE`
-  constant (900) while binding two parameters per input pair
+  constant of 900 while binding two parameters per input pair
   (chrom + pos), so each chunk issued a 1800-param query. That
   was the only batched query in the codebase exceeding the
   ~999-param convention every other batched annotator
@@ -6338,6 +6364,7 @@ vocabulary drift.
 - GitHub Actions CI matrix on Python 3.11 and 3.12.
 
 
+[3.0.0]: https://github.com/allelix/allelix/compare/v2.11.1...v3.0.0
 [2.11.1]: https://github.com/allelix/allelix/compare/v2.11.0...v2.11.1
 [2.11.0]: https://github.com/allelix/allelix/compare/v2.10.0...v2.11.0
 [2.10.0]: https://github.com/allelix/allelix/compare/v2.9.0...v2.10.0

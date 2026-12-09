@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ast
 import re
+import tomllib
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -20,9 +21,16 @@ from allelix.databases import (
     alphamissense_loader,
     cadd_loader,
     gnomad_loader,
+    gwas_genome_af_loader,
     rsid_identity_loader,
     snpedia_loader,
     transcript_loader,
+)
+
+pytestmark = pytest.mark.use_real_gwas_companion_pin
+
+_HF_COMMIT_URL_RE = re.compile(
+    r"https://huggingface\.co/datasets/[^/?#]+/[^/?#]+/resolve/[0-9a-fA-F]{40}/[^/?#]+"
 )
 
 HF_CACHE_URLS = {
@@ -36,6 +44,8 @@ HF_CACHE_URLS = {
     "transcript_windows_GRCh38": transcript_loader.WINDOW_CACHE_URLS["GRCh38"],
     "transcript_windows_GRCh37": transcript_loader.WINDOW_CACHE_URLS["GRCh37"],
 }
+if gwas_genome_af_loader.is_published():
+    HF_CACHE_URLS["gwas_genome_af"] = gwas_genome_af_loader.GWAS_GENOME_AF_CACHE_URL
 
 # The transcript caches as published at allelix/allelix-transcripts (2.8):
 # each asset's SHA-256, read from the published files.
@@ -59,11 +69,9 @@ TRANSCRIPT_ASSETS = {
 def test_prebuilt_hf_cache_url_has_a_full_commit_pin(source: str) -> None:
     """Reject moving branches, tags and abbreviated commit names."""
     url = HF_CACHE_URLS[source]
-    assert re.fullmatch(
-        r"https://huggingface\.co/datasets/[^/?#]+/[^/?#]+/resolve/"
-        r"[0-9a-fA-F]{40}/[^/?#]+",
-        url,
-    ), f"{source}: expected resolve/<40-hex commit>/<asset>, got {url}"
+    assert _HF_COMMIT_URL_RE.fullmatch(url), (
+        f"{source}: expected resolve/<40-hex commit>/<asset>, got {url}"
+    )
 
 
 def test_all_hf_url_literals_are_in_the_prebuilt_cache_inventory() -> None:
@@ -124,3 +132,135 @@ def test_transcript_pins_pair_each_asset_with_its_published_digest(build: str) -
         )
         assert re.fullmatch(r"[0-9a-f]{64}", digests[build])
         assert digests[build] == TRANSCRIPT_ASSETS[asset]
+
+
+def _validate_gwas_genome_af_pin_pair(url: str, sha256: str) -> None:
+    """Assert that a populated gwas_genome_af URL/SHA-256 pair satisfies ADR-0029."""
+    assert bool(url) == bool(sha256), (
+        "GWAS_GENOME_AF_CACHE_URL and GWAS_GENOME_AF_EXPECTED_SHA256 must either "
+        "both be empty or both be populated"
+    )
+    if not url:
+        return
+    assert _HF_COMMIT_URL_RE.fullmatch(url), f"Expected 40-hex HF commit URL, got {url!r}"
+    assert urlsplit(url).path.endswith("/gwas_genome_af.v4.1.sv1.sqlite.gz"), (
+        f"Expected gwas_genome_af.v4.1.sv1.sqlite.gz asset URL, got {url!r}"
+    )
+    assert re.fullmatch(r"[0-9a-f]{64}", sha256), f"Expected 64-hex SHA-256, got {sha256!r}"
+
+
+def test_gwas_genome_af_pin_pairing_and_populated_validation() -> None:
+    """Real gwas_genome_af constants are paired cleanly and validate under ADR-0029 when set."""
+    _validate_gwas_genome_af_pin_pair(
+        gwas_genome_af_loader.GWAS_GENOME_AF_CACHE_URL,
+        gwas_genome_af_loader.GWAS_GENOME_AF_EXPECTED_SHA256,
+    )
+    if gwas_genome_af_loader.is_published():
+        assert (
+            HF_CACHE_URLS.get("gwas_genome_af") == gwas_genome_af_loader.GWAS_GENOME_AF_CACHE_URL
+        )
+
+    sample_url = (
+        "https://huggingface.co/datasets/allelix/allelix-gwas-genome-af/resolve/"
+        f"{'a' * 40}/gwas_genome_af.v4.1.sv1.sqlite.gz"
+    )
+    sample_sha = "dcc58d1476b62468c3d14d3d05ad2592f9890d540fb20d49e1babde5ca343d09"
+    _validate_gwas_genome_af_pin_pair(sample_url, sample_sha)
+
+
+def _semver_tuple(version: str) -> tuple[int, int, int]:
+    """Parse leading ``major.minor.patch`` integers from a PEP 440 version string."""
+    match = re.match(r"^(\d+)\.(\d+)\.(\d+)", version.strip())
+    assert match is not None, f"Unparseable package version: {version!r}"
+    return int(match.group(1)), int(match.group(2)), int(match.group(3))
+
+
+def _assert_release_version_gates(
+    version: str,
+    *,
+    gwas_url: str,
+    gwas_sha: str,
+    hf_urls: dict[str, str],
+    changelog_text: str,
+) -> None:
+    """Enforce v3.0.0+ companion pin publication and dated CHANGELOG release heading."""
+    _validate_gwas_genome_af_pin_pair(gwas_url, gwas_sha)
+    if _semver_tuple(version) >= (3, 0, 0):
+        assert bool(gwas_url) and bool(gwas_sha), (
+            f"Release {version} requires populated GWAS_GENOME_AF_CACHE_URL and "
+            "GWAS_GENOME_AF_EXPECTED_SHA256 pins before launch"
+        )
+        assert hf_urls.get("gwas_genome_af") == gwas_url, (
+            f"Release {version} must include gwas_genome_af in HF_CACHE_URLS"
+        )
+        heading_re = re.compile(
+            rf"^## \[{re.escape(version)}\] - \d{{4}}-\d{{2}}-\d{{2}}\b",
+            re.MULTILINE,
+        )
+        assert heading_re.search(changelog_text), (
+            f"Release {version} requires a dated '## [{version}] - YYYY-MM-DD' "
+            "section in CHANGELOG.md"
+        )
+    elif gwas_url:
+        assert hf_urls.get("gwas_genome_af") == gwas_url
+
+
+def test_v3_release_version_gate_enforces_gwas_companion_pins_and_dated_changelog() -> None:
+    """Releasing >=3.0.0 fails closed unless companion pins and dated changelog are set."""
+    repo_root = Path(__file__).resolve().parents[1]
+    pyproject = tomllib.loads((repo_root / "pyproject.toml").read_text(encoding="utf-8"))
+    version = str(pyproject["project"]["version"])
+    changelog_text = (repo_root / "CHANGELOG.md").read_text(encoding="utf-8")
+
+    # 1. Verify the live repository state (passes pre-launch <3.0.0 and enforces >=3.0.0).
+    _assert_release_version_gates(
+        version,
+        gwas_url=gwas_genome_af_loader.GWAS_GENOME_AF_CACHE_URL,
+        gwas_sha=gwas_genome_af_loader.GWAS_GENOME_AF_EXPECTED_SHA256,
+        hf_urls=HF_CACHE_URLS,
+        changelog_text=changelog_text,
+    )
+    if _semver_tuple(version) >= (3, 0, 0):
+        assert gwas_genome_af_loader.is_published() is True
+
+    # 2. Prove the gate itself fails closed for 3.0.0 with empty pins, missing inventory,
+    #    or undated CHANGELOG, and passes once all three are populated.
+    sample_url = (
+        "https://huggingface.co/datasets/allelix/allelix-gwas-genome-af/resolve/"
+        f"{'b' * 40}/gwas_genome_af.v4.1.sv1.sqlite.gz"
+    )
+    sample_sha = "dcc58d1476b62468c3d14d3d05ad2592f9890d540fb20d49e1babde5ca343d09"
+    dated_changelog = "## [Unreleased]\n\n## [3.0.0] - 2026-12-10\n- Launch\n"
+    unreleased_only = "## [Unreleased]\n- Draft\n"
+
+    with pytest.raises(AssertionError, match="requires populated GWAS_GENOME_AF_CACHE_URL"):
+        _assert_release_version_gates(
+            "3.0.0",
+            gwas_url="",
+            gwas_sha="",
+            hf_urls=dict(HF_CACHE_URLS),
+            changelog_text=dated_changelog,
+        )
+    with pytest.raises(AssertionError, match="must include gwas_genome_af"):
+        _assert_release_version_gates(
+            "3.0.0",
+            gwas_url=sample_url,
+            gwas_sha=sample_sha,
+            hf_urls={k: v for k, v in HF_CACHE_URLS.items() if k != "gwas_genome_af"},
+            changelog_text=dated_changelog,
+        )
+    with pytest.raises(AssertionError, match="requires a dated"):
+        _assert_release_version_gates(
+            "3.0.0",
+            gwas_url=sample_url,
+            gwas_sha=sample_sha,
+            hf_urls={**HF_CACHE_URLS, "gwas_genome_af": sample_url},
+            changelog_text=unreleased_only,
+        )
+    _assert_release_version_gates(
+        "3.0.0",
+        gwas_url=sample_url,
+        gwas_sha=sample_sha,
+        hf_urls={**HF_CACHE_URLS, "gwas_genome_af": sample_url},
+        changelog_text=dated_changelog,
+    )

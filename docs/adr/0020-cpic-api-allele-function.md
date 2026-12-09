@@ -1,7 +1,7 @@
 # ADR-0020: CPIC API is the structured per-allele function source
 
 - **Date:** 2026-05-13
-- **Status:** Accepted (supersedes ADR-0017 and ADR-0018; superseded as primary filter by ADR-0023)
+- **Status:** Accepted (supersedes ADR-0017 and ADR-0018; superseded as primary filter by ADR-0023; superseded in part by ADR-0076)
 
 ## Context
 

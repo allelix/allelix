@@ -137,10 +137,12 @@ def _payload_state(data, source):
             for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
             if row[0] != "database_versions" and not row[0].startswith("sqlite_")
         ]
-        rows = {
-            name: conn.execute(f'SELECT * FROM "{name}" ORDER BY rowid').fetchall()
-            for name in names
-        }
+        rows = {}
+        for name in names:
+            try:
+                rows[name] = conn.execute(f'SELECT * FROM "{name}" ORDER BY rowid').fetchall()
+            except sqlite3.OperationalError:
+                rows[name] = sorted(conn.execute(f'SELECT * FROM "{name}"').fetchall())
     stamp = _stamp(data, source)
     # Optional HTTP metadata may be learned in place. The cache itself and
     # its interpretation/version must remain; no rebuild or replacement.

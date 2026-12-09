@@ -52,8 +52,28 @@ def test_no_command_stops_on_two_records_at_one_unreadable_pos(tmp_path, bad):
             tmp_path / "o.json",
         ],
         ["extract", src, "--data-dir", data, "--build", "GRCh38", "--snps", R1],
-        ["methylation", src, "--data-dir", data, "--no-update", "--build", "GRCh38"],
-        ["pharmacogenomics", src, "--data-dir", data, "--no-update", "--build", "GRCh38"],
+        [
+            "analyze",
+            src,
+            "--panel",
+            "methylation",
+            "--data-dir",
+            data,
+            "--no-update",
+            "--build",
+            "GRCh38",
+        ],
+        [
+            "analyze",
+            src,
+            "--only",
+            "clinvar",
+            "--data-dir",
+            data,
+            "--no-update",
+            "--build",
+            "GRCh38",
+        ],
     ):
         result = invoke(args)
         assert result.exception is None or isinstance(result.exception, SystemExit), (

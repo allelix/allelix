@@ -14,6 +14,7 @@ allele frequencies (no SpliceAI or other restrictively licensed fields).
 
 from __future__ import annotations
 
+import sqlite3
 from typing import TYPE_CHECKING, ClassVar
 
 from allelix.annotators.base import Annotator, LicenseDescriptor
@@ -37,7 +38,6 @@ from allelix.databases.manager import (
 from allelix.databases.staging import owned_directory
 
 if TYPE_CHECKING:
-    import sqlite3
     from pathlib import Path
 
     from allelix.models import Annotation, Variant
@@ -104,6 +104,16 @@ class GnomadAnnotator(Annotator):
         self._db_path = data_dir / GNOMAD_DB_FILENAME
         self._conn: sqlite3.Connection | None = None
         self._joined: dict[str, tuple[str, ...]] | None = None
+        self._queried: bool = False
+
+    @property
+    def queried(self) -> bool:
+        """True when at least one non-empty query executed against this cache since reset."""
+        return self._queried
+
+    def reset_queried(self) -> None:
+        """Reset per-run query tracking before a new analysis run."""
+        self._queried = False
 
     def _joined_values(self) -> dict[str, tuple[str, ...]]:
         """Each rsID inside a joined value -> those values, so a lookup by it finds its row.
@@ -195,6 +205,7 @@ class GnomadAnnotator(Annotator):
             self._conn.close()
             self._conn = None
         self._joined = None
+        self._queried = False
 
     def fetch_remote_signal(self) -> str | None:
         """Code-driven source — no runtime freshness probe (ADR-0030)."""
@@ -224,6 +235,7 @@ class GnomadAnnotator(Annotator):
         if not rsids:
             return {}
         conn = self._connection()
+        self._queried = True
         result: dict[str, float] = {}
         values = self._values(rsids)
         value_list = list(values)
@@ -253,6 +265,7 @@ class GnomadAnnotator(Annotator):
         if not rsids:
             return {}
         conn = self._connection()
+        self._queried = True
         result: dict[str, list[tuple[str, int, str, str]]] = {}
         values = self._values(rsids)
         value_list = list(values)
@@ -300,6 +313,7 @@ class GnomadAnnotator(Annotator):
         if not positions:
             return {}
         conn = self._connection()
+        self._queried = True
         result: dict[tuple[str, int], list[tuple[str, str, str]]] = {}
         # One statement per chromosome per chunk of up to
         # ``_POSITIONS_PER_STATEMENT`` positions: ``chrom = ? AND pos IN
@@ -347,6 +361,7 @@ class GnomadAnnotator(Annotator):
         if not keys:
             return {}
         conn = self._connection()
+        self._queried = True
         result: dict[tuple[str, str], float] = {}
         # each (rsid column value, alt) to ask for -> the requested keys it answers
         asked: dict[tuple[str, str], set[tuple[str, str]]] = {}
@@ -383,6 +398,7 @@ class GnomadAnnotator(Annotator):
         if not sites:
             return result
         conn = self._connection()
+        self._queried = True
         site_list = sorted(sites)
         batch_size = _BULK_BATCH_SIZE // 3
         for i in range(0, len(site_list), batch_size):
@@ -398,30 +414,37 @@ class GnomadAnnotator(Annotator):
 
     def sites_group_frequencies(
         self, sites: set[tuple[str, int, str]]
-    ) -> dict[tuple[str, int, str], dict[str, tuple[object, ...]]]:
+    ) -> dict[tuple[str, int, str], dict[str, tuple[object, ...]]] | None:
         """Every ALT gnomAD lists at each ``(chrom, pos, ref)``, with its frequencies as stored.
 
         ``(af, af_popmax, af_afr, af_amr, af_asj, af_eas, af_fin, af_nfe,
         af_sas)`` per ALT, unchecked (a stored value may be NULL or not a
-        frequency). A site gnomAD does not list is absent; nothing is
-        returned when the cache is not ready.
+        frequency). A site gnomAD does not list is absent; returns ``None``
+        when the cache is not ready or cannot be queried, distinguishing an
+        unavailable cache from a completed lookup with zero matching sites.
         """
+        if not self.is_ready():
+            return None
         result: dict[tuple[str, int, str], dict[str, tuple[object, ...]]] = {}
-        if not sites or not self.is_ready():
+        if not sites:
             return result
-        conn = self._connection()
-        site_list = sorted(sites)
-        batch_size = _BULK_BATCH_SIZE // 3
-        for i in range(0, len(site_list), batch_size):
-            batch = site_list[i : i + batch_size]
-            clauses = " OR ".join(["(chrom = ? AND pos = ? AND ref = ?)"] * len(batch))
-            params = [v for site in batch for v in site]
-            for chrom, pos, ref, alt, *frequencies in conn.execute(
-                "SELECT chrom, pos, ref, alt, af, af_popmax, af_afr, af_amr, af_asj, "
-                f"af_eas, af_fin, af_nfe, af_sas FROM gnomad_frequencies WHERE {clauses}",
-                params,
-            ):
-                result.setdefault((chrom, pos, ref), {})[alt] = tuple(frequencies)
+        try:
+            conn = self._connection()
+            site_list = sorted(sites)
+            batch_size = _BULK_BATCH_SIZE // 3
+            for i in range(0, len(site_list), batch_size):
+                batch = site_list[i : i + batch_size]
+                clauses = " OR ".join(["(chrom = ? AND pos = ? AND ref = ?)"] * len(batch))
+                params = [v for site in batch for v in site]
+                for chrom, pos, ref, alt, *frequencies in conn.execute(
+                    "SELECT chrom, pos, ref, alt, af, af_popmax, af_afr, af_amr, af_asj, "
+                    f"af_eas, af_fin, af_nfe, af_sas FROM gnomad_frequencies WHERE {clauses}",
+                    params,
+                ):
+                    result.setdefault((chrom, pos, ref), {})[alt] = tuple(frequencies)
+        except (sqlite3.Error, FileNotFoundError):
+            return None
+        self._queried = True
         return result
 
     def bulk_lookup_by_position(
@@ -438,6 +461,7 @@ class GnomadAnnotator(Annotator):
         if not keys:
             return {}
         conn = self._connection()
+        self._queried = True
         result: dict[tuple[str, int, str, str], float] = {}
         key_list = list(keys)
         batch_size = _BULK_BATCH_SIZE // 4
@@ -467,6 +491,7 @@ class GnomadAnnotator(Annotator):
         if not keys:
             return {}
         conn = self._connection()
+        self._queried = True
         result: dict[tuple[str, int, str, str], tuple[float | None, float | None]] = {}
         key_list = list(keys)
         batch_size = _BULK_BATCH_SIZE // 4
@@ -496,6 +521,7 @@ class GnomadAnnotator(Annotator):
         if not keys:
             return {}
         conn = self._connection()
+        self._queried = True
         result: dict[
             tuple[str, int, str, str], tuple[float | None, float | None, float | None]
         ] = {}
@@ -527,6 +553,7 @@ class GnomadAnnotator(Annotator):
         if not keys:
             return {}
         conn = self._connection()
+        self._queried = True
         result: dict[tuple[str, int, str, str], float] = {}
         key_list = list(keys)
         batch_size = _BULK_BATCH_SIZE // 4
@@ -555,6 +582,7 @@ class GnomadAnnotator(Annotator):
         if not keys:
             return result
         conn = self._connection()
+        self._queried = True
         key_list = sorted(keys)
         batch_size = _BULK_BATCH_SIZE // 4
         for i in range(0, len(key_list), batch_size):

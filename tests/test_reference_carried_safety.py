@@ -77,7 +77,7 @@ def _row(
     info: str = ".",
     chrom: str = "2",
 ) -> str:
-    return f"{chrom}\t{pos}\t.\t{ref}\t{alt}\t.\tPASS\t{info}\tGT:GQ\t{gt}:99"
+    return f"{chrom}\t{pos}\t.\t{ref}\t{alt}\t.\tPASS\t{info}\tGT:GQ:DP\t{gt}:99:20"
 
 
 @pytest.mark.parametrize("container", ["plain", "gz", "zip"])
@@ -126,9 +126,12 @@ def test_symbolic_spans_never_reconstruct_reference_calls(
 def test_real_reference_blocks_keep_their_source_ploidy(
     data: Path, tmp_path: Path, alt: str, gt: str
 ) -> None:
-    # The block anchor is a different base from the reference-carried site.
+    # The block anchor is a different base from the reference-carried site;
+    # ADR-0075 requires effective-build SNV identity evidence for gVCF blocks.
+    _identity_rows(data, ["T"], same_id=True)
     path = _write(tmp_path / "block.vcf", [_row(1990, "A", alt, gt, "END=2010")])
-    result = run_analysis(path, VcfParser(), [ClinVarAnnotator(data)])
+    with RsidIdentityAnnotator(data) as identity:
+        result = run_analysis(path, VcfParser(), [ClinVarAnnotator(data)], identity=identity)
     assert result.vcf_quality is not None and result.vcf_quality.is_gvcf
     assert len(result.annotations) == 1
     row = result.annotations[0]
@@ -181,7 +184,7 @@ def test_reference_only_cli_and_stats(data: Path, tmp_path: Path, container: str
         quality["hom_ref_calls"],
         quality["non_reference_calls"],
     ) == (1, 1, 0)
-    assert payload["schema_version"] == SCHEMA_VERSION == "18"
+    assert payload["schema_version"] == SCHEMA_VERSION == "19"
     html = tmp_path / "report.html"
     rendered = CliRunner().invoke(
         main, ["analyze", str(path), "--data-dir", str(data), "--no-update", "--output", str(html)]
@@ -328,7 +331,7 @@ def test_same_build_palindromic_reference_is_usable(
 def test_block_interior_uses_its_own_reference_sources(
     data: Path, tmp_path: Path, ref: str, kept: bool
 ) -> None:
-    _identity_rows(data, [ref])
+    _identity_rows(data, [ref], same_id=True)
     path = _write(tmp_path / "interior.vcf", [_row(1990, "A", "<NON_REF>", info="END=2010")])
     with RsidIdentityAnnotator(data) as identity:
         result = run_analysis(path, VcfParser(), [ClinVarAnnotator(data)], identity=identity)
@@ -405,7 +408,7 @@ def test_rendered_reference_report_is_a_supported_diff_baseline(
     baseline = tmp_path / "baseline.json"
     render_json(analysis, output_path=baseline)
     payload = json.loads(baseline.read_text())
-    assert payload["schema_version"] == SCHEMA_VERSION == "18"
+    assert payload["schema_version"] == SCHEMA_VERSION == "19"
     assert load_previous_report(baseline) == payload
 
 
@@ -420,7 +423,7 @@ def test_cli_current_report_round_trips_through_diff(data: Path, tmp_path: Path)
     second = runner.invoke(main, [*args, "--diff", str(baseline), "--output", str(output)])
     assert second.exit_code == 0, second.output
     payload = json.loads(output.read_text())
-    assert payload["schema_version"] == SCHEMA_VERSION == "18"
+    assert payload["schema_version"] == SCHEMA_VERSION == "19"
     assert payload["diff"]["new"] == []
     assert payload["diff"]["removed"] == []
     assert payload["diff"]["changed"] == []
@@ -434,7 +437,7 @@ def test_all_previous_report_schemas_remain_supported(tmp_path: Path, version: s
     assert load_previous_report(baseline) == payload
 
 
-@pytest.mark.parametrize("version", ["19", "99"])
+@pytest.mark.parametrize("version", ["20", "99"])
 def test_future_report_schema_is_not_assumed_compatible(tmp_path: Path, version: str) -> None:
     baseline = tmp_path / "future.json"
     baseline.write_text(json.dumps({"schema_version": version, "annotations": []}))
@@ -450,7 +453,9 @@ def test_contradictory_reference_ploidy_abstains_independent_of_order(
     data: Path, tmp_path: Path, reverse: bool, block: str, aliases: bool, repeats: int
 ) -> None:
     if aliases:
-        _identity_rows(data, ["T", "T", "T"])
+        _identity_rows(data, ["T", "T", "T"], same_id=True)
+    elif block != "explicit":
+        _identity_rows(data, ["T"], same_id=True)
     rows = [
         (
             _row(gt="0")
@@ -482,7 +487,7 @@ def test_contradictory_reference_ploidy_abstains_independent_of_order(
     output = tmp_path / "ploidy.json"
     render_json(result, output_path=output)
     payload = json.loads(output.read_text())
-    assert payload["schema_version"] == SCHEMA_VERSION == "18"
+    assert payload["schema_version"] == SCHEMA_VERSION == "19"
     assert payload["input"]["vcf_quality"]["reference_ploidy_conflicts"] == 3 * repeats
 
 

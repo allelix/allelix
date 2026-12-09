@@ -1,14 +1,13 @@
-"""The GWAS direction vote counts an allele and its complement as one candidate (2.8).
+"""Runtime GWAS direction consensus sums plus-strand and complement-strand votes (ADR-0074).
 
-At a biallelic site that is not A/T or C/G, an allele and its complement are
-the same forward allele written on the two strands, so the vote between the
-classes {A, T} and {C, G} is the vote between the site's forward alleles,
-with no identity table at build time. A/T and C/G sites, unknown rsIDs and
-sites whose strand both readings fit still abstain when the rows are read.
-At annotation, a vote group whose kept odds-raising rows read as two
-different forward alleles is left out whatever the genotype, and counted as
-``strand_abstentions.gwas.forward_conflict``, apart from the release's
-``direction_conflict``.
+At build time (`cv:8`), ``gwas_loader`` persists per-``(rsid, group_kind,
+group_value, risk_allele)`` odds-raising (``OR > 1``) source counts in
+``gwas_direction_votes``. At annotation, after strand reading and rare
+third-allele pruning, a resolved biallelic site combines plus-strand and
+complement-strand votes onto each forward allele: minority rows and tied
+groups abstain regardless of genotype and are counted under
+``strand_abstentions.gwas.forward_conflict``. A/T and C/G sites, unknown
+rsIDs, and sites where both readings fit still abstain on strand.
 
 Synthetic sources only.
 """
@@ -77,45 +76,59 @@ def build(root: Path, rows) -> tuple[set, dict]:
     return {k for k in kept if k[0] == RS}, skipped
 
 
-# ---- the vote at build time ----
+# ---- runtime strand-aware voting (cv:8, ADR-0074) ----
 
 
 @pytest.mark.parametrize(
-    "alleles,kept,dropped",
+    "alleles,expected_alleles,conflicts",
     [
-        ("AT", "AT", 0),  # one allele on both strands: no conflict
-        ("AAT", "AAT", 0),  # the reverse-strand row agrees, so it stays
-        ("ATC", "AT", 1),  # {A,T} 2 against {C,G} 1
-        ("GCA", "GC", 1),  # {C,G} 2 against {A,T} 1
-        ("AC", "", 2),  # A against C, G written on the other strand: a tie
-        ("AG", "", 2),  # A against G: a tie
-        ("TTCG", "", 4),  # 2 against 2
+        ("AT", {"A"}, 0),  # A and complement T both resolve to A on G/A site
+        ("AAT", {"A"}, 0),
+        ("ATC", {"A"}, 1),  # {A,T} 2 vs C(->G) 1 -> A wins, C abstains
+        ("GCA", {"G"}, 1),  # {G,C} 2 vs A 1 -> G wins, A abstains
+        ("AC", set(), 2),  # A vs C(->G): 1-vs-1 tie -> both abstain
+        ("AG", set(), 2),  # A vs G: 1-vs-1 tie -> both abstain
+        ("TTCG", set(), 4),  # 2 vs 2 tie -> all 4 abstain
     ],
 )
 @pytest.mark.parametrize("reverse", [False, True])
-def test_complementary_letters_vote_as_one_candidate(tmp_path, alleles, kept, dropped, reverse):
+def test_complementary_letters_vote_as_one_candidate(
+    tmp_path: Path, alleles: str, expected_alleles: set[str], conflicts: int, reverse: bool
+) -> None:
+    root = tmp_path / "data"
     rows = [row(a, f"{a}-{i}") for i, a in enumerate(alleles)]
-    got, skipped = build(tmp_path, [*(reversed(rows) if reverse else rows), sentinel()])
-    assert got == {(RS, a, f"{a}-{i}") for i, a in enumerate(alleles) if a in kept}
-    assert skipped.get("direction_conflict") == dropped
+    got, skipped = build(root, [*(reversed(rows) if reverse else rows), sentinel()])
+    assert got == {(RS, a, f"{a}-{i}") for i, a in enumerate(alleles)}
+    assert "direction_conflict" not in skipped
+    identity(root, [("G", "A")])
+    report = analyze_chip(tmp_path, root, "AG")
+    assert {a for r, a in gwas(report) if r == RS} == expected_alleles
+    assert report["strand_abstentions"]["gwas"]["forward_conflict"] == conflicts
 
 
 @pytest.mark.parametrize("field", [f"{RS}-AT", f"{RS}-?", f"{RS}-N", f"{RS}-X"])
-def test_a_risk_field_that_is_not_one_base_never_votes(tmp_path, field):
+def test_a_risk_field_that_is_not_one_base_never_votes(tmp_path: Path, field: str) -> None:
+    root = tmp_path / "data"
     rows = [row("A", "a"), row("G", "g-0"), row("G", "g-1")]
     rows[0]["STRONGEST SNP-RISK ALLELE"] = field
-    got, skipped = build(tmp_path, [*rows, sentinel()])
-    # The riskless row stays; the two G rows have no one to disagree with.
+    got, skipped = build(root, [*rows, sentinel()])
     assert got == {(RS, None, "a"), (RS, "G", "g-0"), (RS, "G", "g-1")}
-    assert skipped.get("direction_conflict") == 0
+    assert "direction_conflict" not in skipped
+    identity(root, [("G", "A")])
+    report = analyze_chip(tmp_path, root, "AG")
+    assert report["strand_abstentions"]["gwas"]["forward_conflict"] == 0
 
 
 @pytest.mark.parametrize("effect,ci", [("0.50", "[0.40-0.60]"), ("0.2", "[0.1-0.3] unit")])
-def test_rows_that_do_not_raise_the_odds_never_vote(tmp_path, effect, ci):
+def test_rows_that_do_not_raise_the_odds_never_vote(tmp_path: Path, effect: str, ci: str) -> None:
+    root = tmp_path / "data"
     rows = [row("A", "raising"), row("G", "control-0", effect=effect, ci=ci)]
-    got, skipped = build(tmp_path, [*rows, sentinel()])
+    got, skipped = build(root, [*rows, sentinel()])
     assert got == {(RS, "A", "raising"), (RS, "G", "control-0")}
-    assert skipped.get("direction_conflict") == 0
+    assert "direction_conflict" not in skipped
+    identity(root, [("G", "A")])
+    report = analyze_chip(tmp_path, root, "AG")
+    assert report["strand_abstentions"]["gwas"]["forward_conflict"] == 0
 
 
 # ---- the rows read at annotation ----
@@ -257,7 +270,8 @@ def test_the_guard_note_is_shown_apart_from_the_release_count(tmp_path):
     assert result.exit_code == 0, result.output
     text = " ".join(result.output.split())
     assert (
-        "2 GWAS Catalog rows were not assessed: rows for the same variant and trait name "
-        "different alleles on the forward strand."
+        "2 GWAS Catalog rows were excluded: rows for the same variant and trait name "
+        "different alleles on the forward strand (when a majority allele exists, its "
+        "rows are kept and only minority rows are excluded)."
     ) in text
     assert "rows were left out: other rows" not in text  # the release count is 0 here

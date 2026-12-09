@@ -28,6 +28,9 @@ PATHOGENIC_SIGNIFICANCES: frozenset[str] = frozenset(
 # ADR-0052: the row note of a zero-star P/LP submission on a common allele.
 COMMON_ALLELE_NOTE = "zero-star; common in gnomAD"
 
+# ADR-0076: calibration cue for 1-star single-submitter P/LP rows on common alleles.
+SINGLE_SUBMITTER_COMMON_NOTE = "1-star single submitter · common in gnomAD (FAF95 >= 5%)"
+
 _SHORT_AGGREGATE = {"conflicting classifications of pathogenicity": "conflicting"}
 
 
@@ -52,17 +55,26 @@ def short_aggregate(ann: Annotation) -> str:
 
 
 def terminal_note(ann: Annotation) -> str:
-    """The note after a scored-down or outranked row's significance, or ""."""
-    if not (ann.aggregate_capped or ann.outside_aggregate or ann.common_allele_capped):
+    """The note after a scored-down, outranked, or calibrated row's significance, or ""."""
+    if not (
+        ann.aggregate_capped
+        or ann.outside_aggregate
+        or ann.common_allele_capped
+        or ann.single_submitter_common_allele
+    ):
         return ""
     parts = []
-    if ann.submitters_total is not None:
+    if ann.submitters_total is not None and (
+        ann.aggregate_capped or ann.outside_aggregate or ann.common_allele_capped
+    ):
         parts.append(f"{ann.submitters_same} of {ann.submitters_total}")
     if ann.aggregate_capped or ann.outside_aggregate:
         where = "outranked; ClinVar" if ann.outside_aggregate else "ClinVar"
         parts.append(f"{where}: {short_aggregate(ann)}")
     if ann.common_allele_capped:
         parts.append(COMMON_ALLELE_NOTE)
+    if ann.single_submitter_common_allele:
+        parts.append(SINGLE_SUBMITTER_COMMON_NOTE)
     return f" ({'; '.join(parts)})"
 
 
@@ -94,6 +106,9 @@ def detail_fields(ann: Annotation) -> list[tuple[str, str]]:
                 f"with a gnomAD FAF95 of {af:.3f}, 5% or more",
             )
         )
+    if ann.single_submitter_common_allele:
+        af_part = f" (gnomAD FAF95 {ann.gnomad_faf95:.3f})" if ann.gnomad_faf95 is not None else ""
+        fields.append(("Calibration", f"{SINGLE_SUBMITTER_COMMON_NOTE}{af_part}"))
     return fields
 
 

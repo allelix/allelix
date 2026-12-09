@@ -54,10 +54,13 @@ def _built(tmp_path, kind):
 
 
 def _snapshot(data):
+    from allelix.databases.staging import CACHE_LOCK_FILENAME
+
+    ignored = {CACHE_LOCK_FILENAME}
     return {
         p.name: (p.stat().st_mtime_ns, hashlib.sha256(p.read_bytes()).hexdigest())
         for p in data.iterdir()
-        if p.is_file()
+        if p.is_file() and p.name not in ignored
     }
 
 

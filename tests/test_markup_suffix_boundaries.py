@@ -42,7 +42,10 @@ def test_clean_no_owned_files_preserves_path_at_optional_suffix(
         assert (data / "unrelated.txt").read_bytes() == b"keep me\n"
         assert "Kept 1 item(s) allelix did not create: unrelated.txt." in result.output
     else:
-        assert list(data.iterdir()) == []
+        from allelix.databases.staging import CACHE_LOCK_FILENAME
+
+        ignored = {CACHE_LOCK_FILENAME}
+        assert [p.name for p in data.iterdir() if p.name not in ignored] == []
 
 
 @pytest.mark.parametrize("slashes", [1, 2, 3, 4])

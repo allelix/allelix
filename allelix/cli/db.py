@@ -20,12 +20,22 @@ from allelix.cli._options import _DATA_DIR_OPT, _PROGRESS_JSON_OPT
 from allelix.databases import resolve_data_dir
 from allelix.databases.cache_state import CacheState
 from allelix.databases.manager import compare_signals
+from allelix.databases.staging import (
+    CACHE_LOCK_FILENAME,
+    STAGING_MARKER_FILENAME,
+    CacheLockError,
+    cache_exclusive_lock,
+    cache_update_lock,
+    is_marked_staging_directory,
+    staging_file_target,
+)
 from allelix.utils.markup import literal
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from allelix.annotators.base import Annotator
+    from allelix.config import AllelixConfig
 
 
 @main.group()
@@ -63,12 +73,6 @@ def _source_skip_lines(annotator: Annotator) -> list[str]:
         f"is not the row's own SNP's: other_snp {counts['other_snp']:,}, "
         f"unattributed {counts['unattributed']:,} (not in the record count)"
     ]
-    # Counted since cv:5; a cache built before has none.
-    if "direction_conflict" in counts:
-        lines.append(
-            f"direction_conflict: {counts['direction_conflict']:,} rows (odds-raising rows "
-            "naming a different allele from most rows for the same variant and trait)"
-        )
     return lines
 
 
@@ -198,8 +202,7 @@ def db_update(
         when its tabix files are in place and readable, otherwise the
         update fails naming the file (db update cannot fetch them)
       - cache + remote signal matches cache → skip
-      - cache + remote signal differs (or legacy v0.4.1 cache with no
-        stored signal) → download
+      - cache + remote signal differs (or cache with no stored signal) → download
       - cache + remote sends a different freshness header than the one
         stored (ETag or Last-Modified) → keep with notice (use --force)
       - cache + remote signal can't be fetched → skip with notice (use
@@ -245,13 +248,58 @@ def _db_update_inner(
     resolved = resolve_data_dir(data_dir)
     console.print(f"Data directory: [cyan]{literal(str(resolved))}[/cyan]")
 
-    from allelix.config import load_config
+    import contextlib
 
+    from allelix.config import load_config
+    from allelix.databases.cache_state import directory_writable
+
+    # Validate config.toml before touching the data directory (including lock creation).
     cfg = load_config(resolved)
 
+    lock_cm = (
+        cache_update_lock(resolved, on_exclusive=lambda: _sweep_dead_staging(resolved))
+        if directory_writable(resolved)
+        else contextlib.nullcontext()
+    )
+    with lock_cm:
+        _db_update_locked(
+            resolved=resolved,
+            cfg=cfg,
+            force=force,
+            no_gnomad=no_gnomad,
+            no_alphamissense=no_alphamissense,
+            include_cadd=include_cadd,
+            build=build,
+            only_source=only_source,
+            allow_clinvar_shrink=allow_clinvar_shrink,
+            accept_cadd_license=accept_cadd_license,
+        )
+
+
+def _db_update_locked(
+    *,
+    resolved: Path,
+    cfg: AllelixConfig,
+    force: bool,
+    no_gnomad: bool,
+    no_alphamissense: bool,
+    include_cadd: bool,
+    build: str,
+    only_source: str | None,
+    allow_clinvar_shrink: bool,
+    accept_cadd_license: bool = False,
+) -> None:
     clinvar_builds = _helpers._resolve_clinvar_builds(build)
     failed: list[str] = []
-    annotators = get_annotators(resolved, clinvar_builds=clinvar_builds, cadd_full=cfg.cadd_full)
+    update_switched_off: set[str] = set()
+    if no_gnomad or not cfg.is_enabled("gnomad"):
+        update_switched_off.add("gnomad")
+    annotators = get_annotators(
+        resolved,
+        clinvar_builds=clinvar_builds,
+        cadd_full=cfg.cadd_full,
+        switched_off=update_switched_off,
+    )
     # ADR-0048: convert WAL caches and bring outdated ones up to date from
     # local data before deciding what to download.
     _helpers._prepare_caches(
@@ -301,7 +349,8 @@ def _db_update_inner(
 
             # ADR-0048: a cache still in WAL mode after the update step
             # could not be converted. It is not downloaded again (including under --force).
-            status = annotator.cache_status()
+            status_fn = getattr(annotator, "update_cache_status", annotator.cache_status)
+            status = status_fn()
             if status.state in (CacheState.WAL, CacheState.READONLY_WAL):
                 wal_msg = (
                     f"{annotator.name}: {status.path} is still in WAL "
@@ -347,6 +396,8 @@ def _db_update_inner(
 
             # getattr: a source without the hook (an older plug-in or test double) is published.
             update_ready = getattr(annotator, "is_update_ready", annotator.is_ready)()
+            needs_companion = bool(getattr(annotator, "needs_companion_update", lambda: False)())
+            companion_only_gap = annotator.is_ready() and needs_companion
             if not getattr(annotator, "published", lambda: True)() and not update_ready:
                 # No cache is pinned in this build of allelix yet: nothing to fetch.
                 console.print(
@@ -355,7 +406,7 @@ def _db_update_inner(
                 )
                 continue
 
-            if not update_ready:
+            if not update_ready and not companion_only_gap:
                 console.print(f"  [bold]{annotator.name}[/bold]: downloading…")
                 _check_setup_destinations(annotator, resolved, force=force)
                 if _helpers._run_setup(annotator, force=force):
@@ -380,10 +431,13 @@ def _db_update_inner(
             # Code-driven sources (commit-pinned HF caches) are updated
             # only via code changes — no runtime freshness probe needed.
             if not annotator.server_driven_freshness:
-                console.print(
-                    f"  [dim]{annotator.name}: already current "
-                    f"(version {literal(annotator.version() or '(unknown)')})[/dim]"
-                )
+                if needs_companion:
+                    _repair_companion(annotator, resolved, failed)
+                else:
+                    console.print(
+                        f"  [dim]{annotator.name}: already current "
+                        f"(version {literal(annotator.version() or '(unknown)')})[/dim]"
+                    )
                 continue
 
             from allelix.cli._progress import get_active_progress
@@ -400,25 +454,40 @@ def _db_update_inner(
                     if annotator.name == "clinvar"
                     else ". Pass --force to refresh anyway."
                 )
+                raw_why = getattr(annotator, "last_freshness_error", None)
+                why = (
+                    raw_why
+                    if isinstance(raw_why, str) and raw_why
+                    else "network error or no signal"
+                )
                 msg = (
                     f"{annotator.name}: cache present, but remote "
-                    f"freshness can't be verified (network error or no signal){advice}"
+                    f"freshness can't be verified ({why}){advice}"
                 )
-                console.print(f"  [yellow]{msg}[/yellow]")
+                console.print(f"  [yellow]{literal(msg)}[/yellow]")
                 if emitter is not None:
                     emitter.done("db_download", f"Warning: {msg}")
+                if needs_companion:
+                    _repair_companion(annotator, resolved, failed)
                 _print_source_skips(annotator)
                 continue
 
             cached = annotator.cached_remote_signal()
             verdict = compare_signals(cached, remote) if cached is not None else "changed"
             if verdict == "same":
-                console.print(
-                    f"  [dim]{annotator.name}: already current "
-                    f"(version {literal(annotator.version() or '(unknown)')})[/dim]"
-                )
-                if emitter is not None:
-                    emitter.done("db_download", f"{annotator.name}: already current")
+                if needs_companion:
+                    if emitter is not None:
+                        emitter.done(
+                            "db_download", f"{annotator.name}: installing companion cache"
+                        )
+                    _repair_companion(annotator, resolved, failed)
+                else:
+                    console.print(
+                        f"  [dim]{annotator.name}: already current "
+                        f"(version {literal(annotator.version() or '(unknown)')})[/dim]"
+                    )
+                    if emitter is not None:
+                        emitter.done("db_download", f"{annotator.name}: already current")
                 _print_source_skips(annotator)
                 continue
             if verdict == "unknown":
@@ -427,9 +496,11 @@ def _db_update_inner(
                     "freshness fields than the cache recorded, so a change cannot be "
                     "verified. Pass --force to refresh anyway."
                 )
-                console.print(f"  [yellow]{msg}[/yellow]")
+                console.print(f"  [yellow]{literal(msg)}[/yellow]")
                 if emitter is not None:
                     emitter.done("db_download", f"Warning: {msg}")
+                if needs_companion:
+                    _repair_companion(annotator, resolved, failed)
                 _print_source_skips(annotator)
                 continue
             if emitter is not None:
@@ -488,6 +559,7 @@ def _owned_cache_names() -> tuple[str, ...]:
     from allelix.databases.alphamissense_loader import ALPHAMISSENSE_DB_FILENAME
     from allelix.databases.cadd_loader import CADD_DB_FILENAME
     from allelix.databases.gnomad_loader import GNOMAD_DB_FILENAME
+    from allelix.databases.gwas_genome_af_loader import GWAS_GENOME_AF_DB_FILENAME
     from allelix.databases.gwas_loader import GWAS_DB_FILENAME
     from allelix.databases.pharmgkb_loader import PHARMGKB_DB_FILENAME
     from allelix.databases.rsid_identity_loader import RSID_IDENTITY_DB_FILENAME
@@ -501,6 +573,7 @@ def _owned_cache_names() -> tuple[str, ...]:
 
     prebuilt = (
         GNOMAD_DB_FILENAME,
+        GWAS_GENOME_AF_DB_FILENAME,
         ALPHAMISSENSE_DB_FILENAME,
         CADD_DB_FILENAME,
         SNPEDIA_DB_FILENAME,
@@ -568,7 +641,13 @@ _STAGING_DOWNLOADS_BY_PREFIX: dict[str, frozenset[str]] = {
     "cadd": frozenset({"cadd.sqlite.gz"}),
     "clinvar": frozenset({"variant_summary.txt.gz", "submission_summary.txt.gz"}),
     "gnomad": frozenset({"gnomad.sqlite.gz"}),
-    "gwas": frozenset({"gwas_catalog_associations.zip", "gwas_catalog_associations.tsv"}),
+    "gwas": frozenset(
+        {
+            "gwas_catalog_associations.zip",
+            "gwas_catalog_associations.tsv",
+            "gwas_genome_af.sqlite.gz",
+        }
+    ),
     "pharmgkb": frozenset({"clinicalAnnotations.zip"}),
     "rsid_identity": frozenset({"rsid_identity.sqlite.gz"}),
     "snpedia": frozenset({"snpedia.sqlite.gz"}),
@@ -613,6 +692,7 @@ _INTEGRITY_STAGING_RE = re.compile(r"\.(?P<cache>.+)\.integrity\.[0-9a-f]{16}\.t
 
 def _no_legacy_shared_names() -> frozenset[str]:
     """Cache names introduced after randomized staging, never written with legacy root suffixes."""
+    from allelix.databases.gwas_genome_af_loader import GWAS_GENOME_AF_DB_FILENAME
     from allelix.databases.sidecar import SUFFIX as SIDECAR_SUFFIX
     from allelix.databases.transcript_loader import (
         BUILDS as TRANSCRIPT_BUILDS,
@@ -623,6 +703,7 @@ def _no_legacy_shared_names() -> frozenset[str]:
     )
 
     names = (
+        GWAS_GENOME_AF_DB_FILENAME,
         *(transcript_filename(build) for build in TRANSCRIPT_BUILDS),
         *(window_filename(build) for build in TRANSCRIPT_BUILDS),
     )
@@ -655,13 +736,16 @@ def _owned_base(name: str, finals: frozenset[str]) -> str | None:
     return None
 
 
-def _is_staging_download(entry: Path, prefix: str) -> bool:
+def _is_staging_download(entry: Path, prefix: str, *, marked: bool = False) -> bool:
     """An exact name allelix writes inside a ``.<prefix>-<8 chars>/`` staging directory.
 
     A download for ``prefix``, a partial file of one of ``prefix``'s downloads
-    or caches, or an empty ``extracted/`` for zip-extracting sources. A
-    non-empty ``extracted/`` holds a table whose name comes from EBI's zip, so
-    it cannot be told from a user's file; a directory holding one is kept.
+    or caches, or an empty ``extracted/`` for zip-extracting sources. Inside a
+    positively marked staging directory (carrying ``STAGING_MARKER_FILENAME``),
+    plain candidate cache filenames (and their SQLite side files) staged before
+    atomic publication are also recognized. A non-empty ``extracted/`` holds a
+    table whose name comes from EBI's zip, so it cannot be told from a user's
+    file; a directory holding one is kept.
     """
     from allelix.databases.staging import staging_file_target
 
@@ -674,10 +758,25 @@ def _is_staging_download(entry: Path, prefix: str) -> bool:
             and not any(entry.iterdir())
         )
     name = entry.name
+    if name == STAGING_MARKER_FILENAME:
+        return True
     target = staging_file_target(name)
     downloads = _STAGING_DOWNLOADS_BY_PREFIX.get(prefix, frozenset())
     caches = _STAGING_CACHE_TARGETS_BY_PREFIX.get(prefix, frozenset())
-    return name in downloads or target in downloads or target in caches
+    if name in downloads or target in downloads or target in caches:
+        return True
+    if marked:
+        integrity_match = _INTEGRITY_STAGING_RE.fullmatch(name)
+        if integrity_match is not None and integrity_match.group("cache") in caches:
+            return True
+        base = name
+        for suffix in _SIDE_SUFFIXES:
+            if base.endswith(suffix):
+                base = base.removesuffix(suffix)
+                break
+        if base in caches:
+            return True
+    return False
 
 
 def _has_staging_shape(entry: Path) -> bool:
@@ -702,8 +801,9 @@ def _is_owned_staging_directory(entry: Path) -> bool:
     prefix = staging_directory_prefix(entry.name)
     if prefix not in _STAGING_DIRECTORY_PREFIXES or not entry.is_dir() or entry.is_symlink():
         return False
+    marked = is_marked_staging_directory(entry)
     try:
-        return all(_is_staging_download(child, prefix) for child in entry.iterdir())
+        return all(_is_staging_download(child, prefix, marked=marked) for child in entry.iterdir())
     except OSError:
         return False
 
@@ -724,20 +824,55 @@ def _is_cadd_name(entry: Path, base: str | None) -> bool:
     }
 
 
+def _repair_companion(annotator: Annotator, resolved: Path, failed: list[str]) -> None:
+    """Install a missing or outdated companion cache without re-downloading the primary cache."""
+    from allelix.cli._progress import get_active_progress
+
+    console.print(f"  [bold]{annotator.name}[/bold]: downloading companion cache…")
+    dests_fn = getattr(annotator, "companion_write_destinations", None)
+    destinations = dests_fn() if callable(dests_fn) else None
+    _check_setup_destinations(annotator, resolved, destinations=destinations)
+    emitter = get_active_progress()
+    if emitter is not None:
+        emitter.start("db_build", f"Building {annotator.name} companion cache")
+    try:
+        annotator.setup_companion()  # type: ignore[attr-defined]
+    except Exception as exc:
+        if hasattr(exc, "close"):
+            exc.close()
+        if emitter is not None:
+            emitter.error(f"{annotator.name}: {exc}")
+        console.print(f"  [red]{annotator.name}: {literal(str(exc))}[/red]")
+        failed.append(annotator.name)
+        return
+    if emitter is not None:
+        emitter.done("db_build", f"{annotator.name} companion ready")
+    console.print(
+        f"  [green]✓ {annotator.name} ready[/green] "
+        f"(version {literal(annotator.version() or '(unknown)')})"
+    )
+
+
 def _check_setup_destinations(
-    annotator: Annotator, resolved: Path, *, force: bool = False
+    annotator: Annotator,
+    resolved: Path,
+    *,
+    force: bool = False,
+    destinations: tuple[Path, ...] | None = None,
 ) -> None:
     """Stop before a download whose results could not be written (2.5.2)."""
-    import os
-
+    from allelix.databases.cache_state import directory_writable
     from allelix.reports import UnwritableDestinationError, check_writable
 
-    dests_fn = getattr(annotator, "setup_write_destinations", None)
-    destinations = dests_fn(force=force) if callable(dests_fn) else annotator.setup_destinations()
+    if destinations is None:
+        dests_fn = getattr(annotator, "setup_write_destinations", None)
+        destinations = (
+            dests_fn(force=force) if callable(dests_fn) else annotator.setup_destinations()
+        )
     try:
         for path in destinations:
             check_writable(path)
-        if not os.access(resolved, os.W_OK | os.X_OK):
+        if not directory_writable(resolved):
             msg = f"Cannot write to the data directory {resolved}: it is not writable."
             raise UnwritableDestinationError(msg)
     except OSError as exc:
@@ -750,6 +885,38 @@ def _human_bytes(n: int) -> str:
             return f"{n:,.1f} {unit}" if unit != "B" else f"{n:,} {unit}"
         n /= 1024  # type: ignore[assignment]
     return f"{n:,.1f} TB"
+
+
+def _sweep_dead_staging(resolved: Path) -> int:
+    """Remove leftover staging files/directories from crashed updates (exclusive lock held)."""
+    import shutil
+
+    finals = _owned_final_names()
+    owned_caches = frozenset(_owned_cache_names())
+    swept = 0
+    for entry in sorted(resolved.iterdir()):
+        if entry.name == CACHE_LOCK_FILENAME:
+            continue
+        is_file_like = entry.is_symlink() or not entry.is_dir()
+        if is_file_like:
+            target = staging_file_target(entry.name)
+            integrity_match = _INTEGRITY_STAGING_RE.fullmatch(entry.name)
+            is_dead_staging = (target is not None and target in finals) or (
+                integrity_match is not None and integrity_match.group("cache") in owned_caches
+            )
+            if is_dead_staging:
+                try:
+                    entry.unlink(missing_ok=True)
+                    swept += 1
+                except OSError:
+                    pass
+        elif is_marked_staging_directory(entry) and _is_owned_staging_directory(entry):
+            try:
+                shutil.rmtree(entry)
+                swept += 1
+            except OSError:
+                pass
+    return swept
 
 
 def _clean_plan(resolved: Path, *, keep_cadd: bool) -> tuple[list[Path], list[Path]]:
@@ -771,6 +938,8 @@ def _clean_plan(resolved: Path, *, keep_cadd: bool) -> tuple[list[Path], list[Pa
     remove: list[Path] = []
     keep: list[Path] = []
     for entry in sorted(resolved.iterdir()):
+        if entry.name == CACHE_LOCK_FILENAME:
+            continue
         is_file_like = entry.is_symlink() or not entry.is_dir()
         base = _owned_base(entry.name, finals) if is_file_like else None
         owned = base is not None or _is_owned_staging_directory(entry)
@@ -845,9 +1014,10 @@ def db_clean(
     reports kept there, a directory under a cache's name. Your config.toml
     (license assertions, source toggles) is always kept, and is not listed.
 
-    Do not run db clean while a database update is running in the same data
-    directory, including an analyze without --no-update, whose refresh can
-    build a cache there: it would remove that update's staging files.
+    `db clean` acquires a non-blocking exclusive cache lock (`cache_exclusive_lock`)
+    and refuses to run if a database update or refreshing `analyze` is currently
+    active in the same data directory, preventing concurrent deletion of live
+    staging files.
 
     `allelix db update` downloads and builds the caches again. The ClinVar
     build log (clinvar-build.log, the sources and counts of past builds)
@@ -858,13 +1028,42 @@ def db_clean(
     deletion without acting. Pass `--yes` to skip the confirmation prompt
     for scripted use.
     """
-    import os
-    import shutil
+    import contextlib
+
+    from allelix.databases.cache_state import directory_writable
 
     del force  # no guard to bypass: nothing allelix did not create is removed
     # resolve_data_dir creates the dir if missing — existence is guaranteed
     # but the dir may be empty (matched as a no-op below).
     resolved = resolve_data_dir(data_dir)
+    if not dry_run and directory_writable(resolved):
+        lock_ctx: contextlib.AbstractContextManager[None] = cache_exclusive_lock(resolved)
+    else:
+        lock_ctx = contextlib.nullcontext()
+    try:
+        with lock_ctx:
+            _db_clean_locked(
+                resolved=resolved,
+                dry_run=dry_run,
+                keep_cadd=keep_cadd,
+                skip_confirm=skip_confirm,
+            )
+    except CacheLockError as exc:
+        raise click.ClickException(
+            f"Cannot run db clean while another database update or clean is active in "
+            f"{resolved}. Wait for it to finish and try again."
+        ) from exc
+
+
+def _db_clean_locked(
+    *,
+    resolved: Path,
+    dry_run: bool,
+    keep_cadd: bool,
+    skip_confirm: bool,
+) -> None:
+    import shutil
+
     entries, kept = _clean_plan(resolved, keep_cadd=keep_cadd)
     kept_note = ""
     # A staging-shaped folder that is kept may be an interrupted update's, or
@@ -873,7 +1072,7 @@ def db_clean(
     others = [entry for entry in kept if entry not in staging_kept]
     notes = []
     if others:
-        shown = ", ".join(literal(entry.name) for entry in others[:6])
+        shown = literal(", ".join(entry.name for entry in others[:6]))
         more = f" and {len(others) - 6} more" if len(others) > 6 else ""
         notes.append(f"Kept {len(others)} item(s) allelix did not create: {shown}{more}.")
     for entry in staging_kept:
@@ -925,7 +1124,9 @@ def db_clean(
         return
 
     # Nothing is deleted from a directory that cannot be changed (2.5.2).
-    if not os.access(resolved, os.W_OK | os.X_OK):
+    from allelix.databases.cache_state import directory_writable
+
+    if not directory_writable(resolved):
         raise click.ClickException(
             f"Cannot delete from the data directory {resolved}: it is not writable."
         )

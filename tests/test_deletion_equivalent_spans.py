@@ -194,7 +194,18 @@ def test_cli_json_and_vcf_do_not_publish_reference_findings_inside_the_span(
 def test_a_reference_block_does_not_override_the_equivalent_deletion(tmp_path, build, kind):
     data = tmp_path / "data"
     pos = reference_effect(data, build)
-    block = ["1", str(pos - 2), ".", "G", "<NON_REF>", ".", "PASS", f"END={pos + 2}", "GT", "0/0"]
+    block = [
+        "1",
+        str(pos - 2),
+        ".",
+        "G",
+        "<NON_REF>",
+        ".",
+        "PASS",
+        f"END={pos + 2}",
+        "GT:GQ:DP",
+        "0/0:50:20",
+    ]
     alone = analyze(data, _write(tmp_path / "alone.vcf", build, [block]), build, SOURCES)
     assert {a.source for a in alone.annotations} == set(SOURCES)
     result = analyze(

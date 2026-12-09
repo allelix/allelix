@@ -1,6 +1,6 @@
 # ADR-0064: An explicit VCF reference call reaches the sources that read a reference genotype
 
-**Status:** Accepted
+**Status:** Superseded in part by ADR-0075 (passing gVCF SNV reference blocks are expanded for ref-actionable SNV targets)
 **Date:** 2026-10-29
 
 ## Context

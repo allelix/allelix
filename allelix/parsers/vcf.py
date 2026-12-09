@@ -132,6 +132,12 @@ def _reference_block_alts(alt: str) -> bool:
 
 
 @lru_cache(maxsize=1024)
+def _symbolic_ref_block_alts(alt: str) -> bool:
+    """True when ALT consists solely of gVCF symbolic placeholders (``<NON_REF>``, ``<*>``)."""
+    return bool(alt) and alt != "." and all(a in _REFERENCE_BLOCK_ALTS for a in alt.split(","))
+
+
+@lru_cache(maxsize=1024)
 def _structural_kind(alt: str) -> str | None:
     """The structural-variant kind of an all-symbolic ALT column, or None.
 
@@ -231,6 +237,8 @@ class ReferenceCall:
     ref: str | None
     haploid: bool
     rsid: str = ""
+    from_block: bool = False
+    represented_positions: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -382,9 +390,14 @@ class VcfQualityStats:
     # upper-case REF, and the state of reference blocks covering it.
     start_states: dict[Locus, dict[str, LocusState]] = field(default_factory=dict)
     block_states: dict[Locus, LocusState] = field(default_factory=dict)
+    non_block_states: dict[Locus, LocusState] = field(default_factory=dict)
+    non_block_rsid_states: dict[str, LocusState] = field(default_factory=dict)
     # Passing allele-specific hom-ref observations (normalized chrom, pos, ref, alt)
     # from explicit non-block records, used to detect phase/zygosity contradictions.
     hom_ref_alleles: set[tuple[str, int, str, str]] = field(default_factory=set)
+    # Watched-target SNV counters for gVCF reference blocks (ADR-0075, ADR-0077).
+    gvcf_block_target_calls: int = 0
+    gvcf_block_low_quality_targets: int = 0
 
 
 # ``extract`` (2.5.2): placements to watch, by normalized chromosome, as
@@ -459,9 +472,21 @@ def extract_reference_candidates(
     chrom = normalize_chromosome(cols[0])
     par = is_par_code(cols[0])
     as_read = numeric_chromosome_code(cols[0])
-    end = _info_end(cols) if _reference_block_alts(cols[4]) else None
+    malformed_block = False
+    end: int | None = None
+    if _reference_block_alts(cols[4]) and (
+        _symbolic_ref_block_alts(cols[4]) or _info_end_text(cols) is not None
+    ):
+        block_end = _gvcf_block_end(cols, cols[4], pos)
+        if block_end is None:
+            malformed_block = True
+            state = (NO_CALL, REASON_LOW_GQ_BLOCK)
+        elif _info_end_text(cols) is not None:
+            end = block_end
     other_rsid = any(x not in rsids for x in own)
-    stands_at = record_positions(pos, cols[3], cols[4]) if end is None else {}
+    stands_at = (
+        record_positions(pos, cols[3], cols[4]) if (end is None and not malformed_block) else {}
+    )
     haploid = state[0] == REFERENCE and _gt_is_haploid_ref(cols, sample_idx)
 
     def call(rsid: str, at: int, base: str) -> Variant:
@@ -513,10 +538,14 @@ def _extract_hit(cols: list[str], rsids: frozenset[str], loci: ExtractLoci) -> b
         pos = parse_position(cols[1])
     except ValueError:
         return False
-    end = _info_end(cols) if _reference_block_alts(cols[4]) else None
-    if end is None:
-        return any(at in record_positions(pos, cols[3], cols[4]) for at, _ref in places)
-    return any(pos <= at <= end for at, _ref in places)
+    if _reference_block_alts(cols[4]) and (
+        _symbolic_ref_block_alts(cols[4]) or _info_end_text(cols) is not None
+    ):
+        end = _gvcf_block_end(cols, cols[4], pos)
+        if end is None:
+            return False
+        return any(pos <= at <= end for at, _ref in places)
+    return any(at in record_positions(pos, cols[3], cols[4]) for at, _ref in places)
 
 
 def is_data_line(stripped: str) -> bool:
@@ -659,6 +688,9 @@ class VcfParser(GenotypeParser):
         self._panel_placements: Placements = {}
         self._panel_loci: dict[Locus, frozenset[str]] = {}
         self._panel_skip_mt = False
+        self._panel_snv_by_locus: dict[Locus, list[tuple[str, str]]] = {}
+        self._panel_non_snv_by_locus: dict[Locus, list[str]] = {}
+        self._panel_block_loci: dict[str, array[int]] = {}
         self.panel_observations: dict[str, PanelObservation] = {}
         # ``extract`` only (2.5.2): requested rsIDs and placements whose
         # reference and rejected records become calls, and the header's
@@ -667,10 +699,13 @@ class VcfParser(GenotypeParser):
         self._extract_loci: ExtractLoci = {}
         self.extract_candidates: list[ExtractCandidate] = []
         self._reference_targets: Mapping[str, Sequence[int]] = {}
+        self._block_reference_targets: dict[str, array[int]] = {}
         self._reference_rsids: Sequence[int] = ()
         self._ploidy_loci: frozenset[Locus] = frozenset()
         self.reference_target_calls: list[ReferenceTargetCall] = []
         self.reference_target_blocked: set[Locus] = set()
+        self.gvcf_block_hits: dict[str, array[int]] = {}
+        self.gvcf_block_hits_wide: list[tuple[str, int, str | None, bool]] = []
         # The (first, last) positions a symbolic deletion the selected sample
         # carries or may carry would remove, by chromosome: kept as spans, not
         # one entry per base.
@@ -744,22 +779,53 @@ class VcfParser(GenotypeParser):
         placements: Placements | None = None,
         *,
         skip_mt: bool = False,
+        snv_placements: Placements | None = None,
     ) -> None:
-        """Observe explicit panel rows only; never infer genotypes inside a block.
+        """Observe explicit panel rows and gVCF SNV reference blocks (ADR-0055, ADR-0075).
 
         ``placements`` (``allelix.attribution``) must be on the already-decided
         build. A record counts for an rsID by the shared attribution predicate:
         at one of its placements with that placement's REF, or by ID when the
-        rsID has none. State, genotype and reason are kept together. The first
-        observation wins, except that a usable call or reference record
-        replaces an earlier no-call (filtered, low quality, missing).
-        Results reset on every parse and contain at most the requested rsIDs.
-        Empty rsIDs remove the observer without erasing the last parse's results.
+        rsID has none. Passing, unblocked gVCF reference blocks covering an SNV
+        placement in ``snv_placements`` establish ``REFERENCE`` coverage
+        (buffered until EOF so overlapping variants or deletions override
+        earlier blocks); blocks covering non-SNV placements record
+        ``NO_CALL`` (``reference_block_or_symbolic``). Results reset on every
+        parse and contain at most the requested rsIDs. Empty rsIDs remove the
+        observer without erasing the last parse's results.
         """
         self._panel_rsids = rsids
         self._panel_placements = placements or {}
         self._panel_loci = placement_index(self._panel_placements)
         self._panel_skip_mt = skip_mt
+        snv_by_locus: dict[Locus, list[tuple[str, str]]] = {}
+        non_snv_by_locus: dict[Locus, list[str]] = {}
+        by_chrom: dict[str, set[int]] = {}
+        if rsids and self._panel_placements:
+            for rsid, places in self._panel_placements.items():
+                if rsid not in rsids:
+                    continue
+                snv_set = (
+                    snv_placements.get(rsid, frozenset()) if snv_placements is not None else None
+                )
+                for chrom, pos, ref in places:
+                    norm = normalize_chromosome(chrom)
+                    locus = (norm, pos)
+                    by_chrom.setdefault(norm, set()).add(pos)
+                    is_snv = (
+                        (chrom, pos, ref) in snv_set
+                        if snv_set is not None
+                        else (len(ref) == 1 and ref.upper() in _SINGLE_BASES)
+                    )
+                    if is_snv:
+                        snv_by_locus.setdefault(locus, []).append((rsid, ref.upper()))
+                    else:
+                        non_snv_by_locus.setdefault(locus, []).append(rsid)
+        self._panel_snv_by_locus = snv_by_locus
+        self._panel_non_snv_by_locus = non_snv_by_locus
+        self._panel_block_loci = {
+            chrom: array("q", sorted(positions)) for chrom, positions in by_chrom.items()
+        }
 
     def watch_extract(self, rsids: frozenset[str], loci: ExtractLoci | None = None) -> None:
         """For ``extract``: keep the calls of reference and rejected records too.
@@ -777,26 +843,30 @@ class VcfParser(GenotypeParser):
         rsids: Sequence[int] = (),
         *,
         ploidy_loci: frozenset[Locus] = frozenset(),
+        block_loci: Mapping[str, array[int] | Sequence[int]] | None = None,
     ) -> None:
-        """Keep confident explicit reference calls at these sites (ADR-0064).
+        """Keep confident explicit and gVCF-block reference calls (ADR-0064, ADR-0075).
 
         ``loci`` maps a normalized chromosome to its sorted positions, and
-        ``rsids`` holds the sorted rsID numbers (``rs123`` is 123). An explicit
-        record (not a reference block) whose call is homozygous reference,
-        or haploid reference, and passes the quality gate gives one
-        ``ReferenceTargetCall`` for each watched position its REF covers.
-        A single-base record that names one of ``rsids`` gives one at its
-        own position too, whether or not the position is watched. Calls go
-        in ``reference_target_calls`` (reset on every parse), and the
-        positions of their records another record changes in
-        ``reference_target_blocked``. Only a reference record at one of
-        these sites, a record naming one of ``rsids`` or a record covering
-        one of ``ploidy_loci`` (ClinVar's reference-carried sites) is
-        reported to ``on_reference_record``; nothing is kept for any other.
+        ``rsids`` holds the sorted rsID numbers (``rs123`` is 123). ``block_loci``
+        holds sorted ref-actionable SNV target positions watched inside gVCF
+        reference blocks (compact ``array('q')`` per chromosome). Calls go in
+        ``reference_target_calls`` / ``gvcf_block_hits`` (reset on every parse),
+        and positions changed by another record go in ``reference_target_blocked``.
         """
         self._reference_targets = loci
         self._reference_rsids = rsids
         self._ploidy_loci = ploidy_loci
+        if block_loci:
+            self._block_reference_targets = {
+                normalize_chromosome(chrom): (
+                    pos_list if isinstance(pos_list, array) else array("q", sorted(set(pos_list)))
+                )
+                for chrom, pos_list in block_loci.items()
+                if pos_list
+            }
+        else:
+            self._block_reference_targets = {}
 
     # ── Public API ──────────────────────────────────────────────
 
@@ -935,15 +1005,130 @@ class VcfParser(GenotypeParser):
             extract_rsids, extract_loci = self._extract_rsids, self._extract_loci
             self.reference_target_calls = []
             self.reference_target_blocked = set()
+            self.gvcf_block_hits = {}
+            self.gvcf_block_hits_wide = []
             self._deleted_spans = {}
             targets = self._reference_targets
+            block_targets = self._block_reference_targets
             reference_rsids = self._reference_rsids
-            watch_references = bool(targets or len(reference_rsids))
+            has_panel = bool(self._panel_rsids)
+            watch_references = bool(targets or block_targets or len(reference_rsids))
+            track_changed = watch_references or has_panel
             on_reference = self.on_reference_record
-            note_records = watch_references or on_reference is not None
+            note_records = track_changed or on_reference is not None
             # Positions each non-reference record changes, by chromosome.
             changed: dict[str, array[int] | list[int]] = {}
             chrom_names: dict[str, str] = {}
+            bt_sweep = _BlockTargetSweep(block_targets) if block_targets else None
+            panel_sweep = (
+                _BlockTargetSweep(self._panel_block_loci) if self._panel_block_loci else None
+            )
+            raw_block_hits: dict[str, array[int]] = {}
+            raw_block_hits_wide: list[tuple[str, int, str | None, bool]] = []
+            panel_block_passing: list[tuple[str, int, str, str, bool]] = []
+            panel_block_nocalls: dict[str, PanelObservation] = {}
+            panel_ref_loci: dict[str, set[Locus]] = {}
+            panel_snv_by_locus = self._panel_snv_by_locus
+            panel_non_snv_by_locus = self._panel_non_snv_by_locus
+            panel_skip_mt = self._panel_skip_mt
+            anchor_codes = _ANCHOR_CODE
+
+            def record_block_targets(
+                cols_: list[str],
+                chrom_: str,
+                pos_: int,
+                arr_: Sequence[int],
+                j_start_: int,
+                j_end_: int,
+                haploid_: bool,
+                filtered_: bool,
+                low_: bool,
+            ) -> None:
+                if drop_mito and is_ucsc_mito_name(cols_[0]) and cols_[0] not in keep_mito:
+                    return
+                if filtered_:
+                    return
+                if low_:
+                    stats.gvcf_block_low_quality_targets += j_end_ - j_start_
+                    return
+                hits_arr = raw_block_hits.get(chrom_)
+                if hits_arr is None:
+                    hits_arr = raw_block_hits[chrom_] = array("q")
+                hap_bit = 1 if haploid_ else 0
+                for k_ in range(j_start_, j_end_):
+                    tpos = arr_[k_]
+                    if tpos == pos_:
+                        b0 = cols_[3][0].upper() if cols_[3] else ""
+                        acode = anchor_codes.get(b0, 0)
+                        if acode == 0:
+                            # Unusable anchor REF base at target == POS: abstain.
+                            continue
+                    else:
+                        acode = 0
+                    if tpos <= _MAX_PACKED_BLOCK_POS:
+                        hits_arr.append((tpos << 4) | (acode << 1) | hap_bit)
+                    else:
+                        raw_block_hits_wide.append((chrom_, tpos, _CODE_ANCHOR[acode], haploid_))
+
+            def record_panel_block(
+                cols_: list[str],
+                chrom_: str,
+                pos_: int,
+                arr_: Sequence[int],
+                j_start_: int,
+                j_end_: int,
+                haploid_: bool,
+                filtered_: bool,
+                low_: bool,
+            ) -> None:
+                excl_mt = panel_skip_mt and chrom_ == "MT"
+                excl_ucsc = drop_mito and is_ucsc_mito_name(cols_[0]) and cols_[0] not in keep_mito
+                for k_ in range(j_start_, j_end_):
+                    tpos = arr_[k_]
+                    locus_ = (chrom_, tpos)
+                    snv_entries = panel_snv_by_locus.get(locus_)
+                    if snv_entries:
+                        for prsid, pref in snv_entries:
+                            if excl_mt:
+                                panel_block_nocalls.setdefault(
+                                    prsid, PanelObservation(NO_CALL, None, "excluded_mt")
+                                )
+                                continue
+                            if excl_ucsc:
+                                panel_block_nocalls.setdefault(
+                                    prsid, PanelObservation(NO_CALL, None, "excluded_ucsc_mito")
+                                )
+                                continue
+                            if tpos == pos_:
+                                b0 = cols_[3][0].upper() if cols_[3] else ""
+                                if b0 != pref:
+                                    continue
+                            if filtered_:
+                                panel_block_nocalls.setdefault(
+                                    prsid, PanelObservation(NO_CALL, None, REASON_FILTERED)
+                                )
+                            elif low_:
+                                panel_block_nocalls.setdefault(
+                                    prsid, PanelObservation(NO_CALL, None, REASON_LOW_GQ_BLOCK)
+                                )
+                            else:
+                                panel_block_passing.append((chrom_, tpos, prsid, pref, haploid_))
+                    non_snv_entries = panel_non_snv_by_locus.get(locus_)
+                    if non_snv_entries:
+                        for prsid in non_snv_entries:
+                            if excl_mt:
+                                panel_block_nocalls.setdefault(
+                                    prsid, PanelObservation(NO_CALL, None, "excluded_mt")
+                                )
+                            elif excl_ucsc:
+                                panel_block_nocalls.setdefault(
+                                    prsid, PanelObservation(NO_CALL, None, "excluded_ucsc_mito")
+                                )
+                            else:
+                                panel_block_nocalls.setdefault(
+                                    prsid,
+                                    PanelObservation(NO_CALL, None, "reference_block_or_symbolic"),
+                                )
 
             def record(covering: list[tuple[list[str], list[Locus]]]) -> None:
                 for row, loci in covering:
@@ -970,13 +1155,33 @@ class VcfParser(GenotypeParser):
                         merged = strongest_state(stats.locus_states.get(locus), state)
                         stats.locus_states[locus] = merged or state
                         if block:
-                            stats.block_states[locus] = (
-                                strongest_state(stats.block_states.get(locus), state) or state
+                            prev_block = stats.block_states.get(locus)
+                            if (
+                                prev_block is not None
+                                and prev_block[0] == REFERENCE
+                                and state[0] == NO_CALL
+                            ):
+                                pass
+                            elif (
+                                prev_block is not None
+                                and prev_block[0] == NO_CALL
+                                and state[0] == REFERENCE
+                            ):
+                                stats.block_states[locus] = state
+                            else:
+                                stats.block_states[locus] = (
+                                    strongest_state(prev_block, state) or state
+                                )
+                        else:
+                            stats.non_block_states[locus] = (
+                                strongest_state(stats.non_block_states.get(locus), state) or state
                             )
-                        elif start == locus[1]:
-                            by_ref = stats.start_states.setdefault(locus, {})
-                            ref_key = row[3].upper()
-                            by_ref[ref_key] = strongest_state(by_ref.get(ref_key), state) or state
+                            if start == locus[1]:
+                                by_ref = stats.start_states.setdefault(locus, {})
+                                ref_key = row[3].upper()
+                                by_ref[ref_key] = (
+                                    strongest_state(by_ref.get(ref_key), state) or state
+                                )
                         if state[0] == REFERENCE and not excluded_mito:
                             offset = locus[1] - int(row[1])
                             base = row[3][offset].upper() if offset < len(row[3]) else None
@@ -986,16 +1191,26 @@ class VcfParser(GenotypeParser):
                                 base = ""
                             gt = _sample_fields(row, sample_idx)["GT"]
                             named = ""
-                            if not block and offset == 0 and len(row[3]) == 1:
+                            rep_positions: tuple[int, ...] = ()
+                            if not block:
                                 record_id = _canonical_rsid(row[2])
-                                named = record_id if is_rsid(record_id) else ""
-                            source = ReferenceCall(base, "/" not in gt and "|" not in gt, named)
+                                if is_rsid(record_id):
+                                    if offset == 0 and len(row[3]) == 1:
+                                        named = record_id
+                                    elif len(row[3]) > 1:
+                                        rec_pos_map = record_positions(start, row[3], row[4])
+                                        if locus[1] in rec_pos_map:
+                                            named = record_id
+                                            rep_positions = tuple(sorted(rec_pos_map))
+                            source = ReferenceCall(
+                                base, "/" not in gt and "|" not in gt, named, block, rep_positions
+                            )
                             stats.reference_calls.setdefault(locus, Counter())[source] += 1
                             number = watcher.record_number(row) if watcher is not None else -1
                             if not block and number >= 0:
                                 # The first explicit reference record there (ADR-0062).
                                 stats.reference_record_index.setdefault((locus, source), number)
-                            if watch_rows and base and not _is_reference_block(row, sample_idx):
+                            if watch_rows and base and not block:
                                 key = reference_row_key(row)
                                 stats.reference_rows.setdefault(key, set()).add(locus)
 
@@ -1016,7 +1231,6 @@ class VcfParser(GenotypeParser):
                 # only this parse's sites
                 self.decided_sites.clear()
             self._sample_idx = sample_idx
-            has_panel = bool(self._panel_rsids)
             has_extract = bool(extract_rsids or extract_loci)
             hom_ref_watch = self._hom_ref_watch_loci
             position_first = combine and self._POSITION_FIRST
@@ -1024,6 +1238,7 @@ class VcfParser(GenotypeParser):
             unfiltered = _UNFILTERED
             ref_gt_prefixes = _REFERENCE_GT_PREFIXES
             fast_block_alts = _FAST_REF_BLOCK_ALTS
+            min_gq = stats.min_gq
             for line in handle:
                 stripped = line.rstrip("\r\n")
                 if not stripped or stripped[0] == "#":
@@ -1034,27 +1249,39 @@ class VcfParser(GenotypeParser):
                 if n_cols >= 10:
                     alt0 = cols[4]
                     # Fast path for plain gVCF reference blocks (most rows of a
-                    # whole-genome gVCF): single END=<n>, PASS/., hom-ref GT, no
-                    # FT, no written rsID, no panel/extract filter, new locus.
+                    # whole-genome gVCF): END=<n> (bare or multi-tag INFO),
+                    # PASS/., hom-ref GT, no FT, no written rsID, no extract, new locus.
                     if (
                         alt0 in fast_block_alts
                         and 0 <= sample_idx < n_cols - 9
                         and cols[2] == "."
                         and cols[6] in unfiltered
-                        and not has_panel
                         and not has_extract
                     ):
                         info0 = cols[7]
+                        end_str: str | None
+                        if info0.startswith("END="):
+                            semi = info0.find(";")
+                            if semi < 0:
+                                end_str = info0[4:]
+                            elif source_field not in info0 and "END" not in info0[semi + 1 :]:
+                                end_str = info0[4:semi]
+                            elif source_field not in info0:
+                                end_str = _info_end_text(cols)
+                            else:
+                                end_str = None
+                        elif "END=" in info0 and source_field not in info0:
+                            end_str = _info_end_text(cols)
+                        else:
+                            end_str = None
                         if (
-                            info0.startswith("END=")
-                            and ";" not in info0
+                            end_str is not None
                             and cols[8].startswith("GT:")
                             and ":GT" not in cols[8]
                             and "FT" not in cols[8]
                             and cols[9 + sample_idx].startswith(ref_gt_prefixes)
                         ):
                             pos_str = cols[1]
-                            end_str = info0[4:]
                             if (
                                 1 <= len(pos_str) <= 18
                                 and pos_str.isascii()
@@ -1082,6 +1309,109 @@ class VcfParser(GenotypeParser):
                                         stats.is_gvcf = True
                                     stats.genotype_records += 1
                                     stats.hom_ref_calls += 1
+                                    block_low_cached: bool | None = None
+                                    if bt_sweep is not None:
+                                        if (
+                                            bt_sweep._sorted
+                                            and cols[0] == bt_sweep._raw_chrom
+                                            and pos >= bt_sweep._last_start
+                                        ):
+                                            bt_sweep._last_start = pos
+                                            b_arr = bt_sweep._arr
+                                            b_n = bt_sweep._n
+                                            b_idx = bt_sweep._idx
+                                            while b_idx < b_n and b_arr[b_idx] < pos:
+                                                b_idx += 1
+                                            bt_sweep._idx = b_idx
+                                            if b_idx < b_n and b_arr[b_idx] <= end:
+                                                b_end = b_idx + 1
+                                                while b_end < b_n and b_arr[b_end] <= end:
+                                                    b_end += 1
+                                                block_low_cached = _block_low_confidence_fast(
+                                                    cols, sample_idx, min_gq
+                                                )
+                                                record_block_targets(
+                                                    cols,
+                                                    bt_sweep._chrom,
+                                                    pos,
+                                                    b_arr,
+                                                    b_idx,
+                                                    b_end,
+                                                    cols[9 + sample_idx][1] == ":",
+                                                    False,
+                                                    block_low_cached,
+                                                )
+                                        else:
+                                            b_chrom, b_arr, b_idx, b_end = bt_sweep.find_range(
+                                                cols[0], pos, end
+                                            )
+                                            if b_idx < b_end:
+                                                block_low_cached = _block_low_confidence_fast(
+                                                    cols, sample_idx, min_gq
+                                                )
+                                                record_block_targets(
+                                                    cols,
+                                                    b_chrom,
+                                                    pos,
+                                                    b_arr,
+                                                    b_idx,
+                                                    b_end,
+                                                    cols[9 + sample_idx][1] == ":",
+                                                    False,
+                                                    block_low_cached,
+                                                )
+                                    if panel_sweep is not None:
+                                        if (
+                                            panel_sweep._sorted
+                                            and cols[0] == panel_sweep._raw_chrom
+                                            and pos >= panel_sweep._last_start
+                                        ):
+                                            panel_sweep._last_start = pos
+                                            p_arr = panel_sweep._arr
+                                            p_n = panel_sweep._n
+                                            p_idx = panel_sweep._idx
+                                            while p_idx < p_n and p_arr[p_idx] < pos:
+                                                p_idx += 1
+                                            panel_sweep._idx = p_idx
+                                            if p_idx < p_n and p_arr[p_idx] <= end:
+                                                p_end = p_idx + 1
+                                                while p_end < p_n and p_arr[p_end] <= end:
+                                                    p_end += 1
+                                                if block_low_cached is None:
+                                                    block_low_cached = _block_low_confidence_fast(
+                                                        cols, sample_idx, min_gq
+                                                    )
+                                                record_panel_block(
+                                                    cols,
+                                                    panel_sweep._chrom,
+                                                    pos,
+                                                    p_arr,
+                                                    p_idx,
+                                                    p_end,
+                                                    cols[9 + sample_idx][1] == ":",
+                                                    False,
+                                                    block_low_cached,
+                                                )
+                                        else:
+                                            p_chrom, p_arr, p_idx, p_end = panel_sweep.find_range(
+                                                cols[0], pos, end
+                                            )
+                                            if p_idx < p_end:
+                                                if block_low_cached is None:
+                                                    block_low_cached = _block_low_confidence_fast(
+                                                        cols, sample_idx, min_gq
+                                                    )
+                                                record_panel_block(
+                                                    cols,
+                                                    p_chrom,
+                                                    pos,
+                                                    p_arr,
+                                                    p_idx,
+                                                    p_end,
+                                                    cols[9 + sample_idx][1] == ":",
+                                                    False,
+                                                    block_low_cached,
+                                                )
                                     if watcher is not None:
                                         if (
                                             watcher._sorted
@@ -1258,17 +1588,128 @@ class VcfParser(GenotypeParser):
                         )
                     )
                 if panel_ids:
-                    observation = self._panel_observation(cols, variant, state, sample_idx)
-                    if observation is not None:
-                        for panel_id in panel_ids:
-                            earlier = self.panel_observations.get(panel_id)
-                            if earlier is None or (
-                                earlier.state == NO_CALL and observation.state != NO_CALL
-                            ):
-                                self.panel_observations[panel_id] = observation
+                    is_block_for_panel = False
+                    if (
+                        n_cols >= 10
+                        and 0 <= sample_idx < n_cols - 9
+                        and _reference_block_alts(cols[4])
+                    ):
+                        bp = parsed_pos if parsed_pos is not None else readable_int(cols[1])
+                        if bp is not None and bp >= 1 and _hom_ref_gt_info(cols, sample_idx)[0]:
+                            is_block_for_panel = _gvcf_block_end(cols, cols[4], bp) is not None
+                    explicit_panel_ids = (
+                        [pid for pid in panel_ids if pid not in self._panel_placements]
+                        if is_block_for_panel
+                        else panel_ids
+                    )
+                    if explicit_panel_ids:
+                        observation = self._panel_observation(cols, variant, state, sample_idx)
+                        if observation is not None:
+                            obs_pos = (
+                                parsed_pos if parsed_pos is not None else readable_int(cols[1])
+                            )
+                            obs_chrom = _chrom_meta(cols[0])[0] if obs_pos is not None else ""
+                            obs_sites: tuple[Locus, ...] = (
+                                ()
+                                if obs_pos is None
+                                else (
+                                    ((obs_chrom, obs_pos),)
+                                    if len(cols[3]) == 1
+                                    else tuple(
+                                        (obs_chrom, p)
+                                        for p in range(obs_pos, obs_pos + len(cols[3]))
+                                    )
+                                )
+                            )
+                            for panel_id in explicit_panel_ids:
+                                earlier = self.panel_observations.get(panel_id)
+                                if earlier is None or (
+                                    earlier.state == NO_CALL and observation.state != NO_CALL
+                                ):
+                                    self.panel_observations[panel_id] = observation
+                                    if observation.state == REFERENCE and obs_sites:
+                                        panel_ref_loci.setdefault(panel_id, set()).update(
+                                            obs_sites
+                                        )
+                                    else:
+                                        panel_ref_loci.pop(panel_id, None)
+                                elif (
+                                    earlier.state == REFERENCE
+                                    and observation.state == REFERENCE
+                                    and obs_sites
+                                ):
+                                    panel_ref_loci.setdefault(panel_id, set()).update(obs_sites)
+                if (
+                    (bt_sweep is not None or panel_sweep is not None)
+                    and n_cols >= 10
+                    and 0 <= sample_idx < n_cols - 9
+                    and _reference_block_alts(cols[4])
+                ):
+                    bpos = parsed_pos if parsed_pos is not None else readable_int(cols[1])
+                    if bpos is not None and bpos >= 1:
+                        is_href, bhaploid = _hom_ref_gt_info(cols, sample_idx)
+                        if is_href:
+                            bend = _gvcf_block_end(cols, cols[4], bpos)
+                            if bend is not None:
+                                bt_hit = (
+                                    bt_sweep.find_range(cols[0], bpos, bend)
+                                    if bt_sweep is not None
+                                    else ("", (), 0, 0)
+                                )
+                                p_hit = (
+                                    panel_sweep.find_range(cols[0], bpos, bend)
+                                    if panel_sweep is not None
+                                    else ("", (), 0, 0)
+                                )
+                                if bt_hit[2] < bt_hit[3] or p_hit[2] < p_hit[3]:
+                                    bstate = (
+                                        state
+                                        if state is not None
+                                        else _parse_record(
+                                            cols, "", sample_idx, scratch, want_state=True
+                                        )[1]
+                                    )
+                                    if bstate is not None:
+                                        b_filtered = bstate == (NO_CALL, REASON_FILTERED)
+                                        b_low = bstate == (NO_CALL, REASON_LOW_GQ_BLOCK)
+                                        if b_filtered or b_low or bstate[0] == REFERENCE:
+                                            if bt_hit[2] < bt_hit[3]:
+                                                record_block_targets(
+                                                    cols,
+                                                    bt_hit[0],
+                                                    bpos,
+                                                    bt_hit[1],
+                                                    bt_hit[2],
+                                                    bt_hit[3],
+                                                    bhaploid,
+                                                    b_filtered,
+                                                    b_low,
+                                                )
+                                            if p_hit[2] < p_hit[3]:
+                                                record_panel_block(
+                                                    cols,
+                                                    p_hit[0],
+                                                    bpos,
+                                                    p_hit[1],
+                                                    p_hit[2],
+                                                    p_hit[3],
+                                                    bhaploid,
+                                                    b_filtered,
+                                                    b_low,
+                                                )
                 if rsid and state is not None:
                     merged = strongest_state(stats.rsid_states.get(rsid), state)
                     stats.rsid_states[rsid] = merged or state
+                    is_block_like = (
+                        n_cols >= 10
+                        and 0 <= sample_idx < n_cols - 9
+                        and _reference_block_alts(cols[4])
+                        and (_symbolic_ref_block_alts(cols[4]) or _info_end_text(cols) is not None)
+                        and _hom_ref_gt_info(cols, sample_idx)[0]
+                    )
+                    if not is_block_like:
+                        nb_merged = strongest_state(stats.non_block_rsid_states.get(rsid), state)
+                        stats.non_block_rsid_states[rsid] = nb_merged or state
                 if watcher is not None:
                     if (
                         n_cols >= 8
@@ -1310,7 +1751,7 @@ class VcfParser(GenotypeParser):
                         and cols[9 + sample_idx].startswith(ref_gt_prefixes)
                         and cols[8].startswith("GT")
                         and _reference_block_alts(cols[4])
-                        and _block_passed_over(cols)
+                        and (_symbolic_ref_block_alts(cols[4]) or _block_passed_over(cols))
                     )
                 ):
                     chrom = chrom_names.get(cols[0])
@@ -1322,7 +1763,7 @@ class VcfParser(GenotypeParser):
                         sample_idx,
                         index,
                         scratch,
-                        changed if watch_references else None,
+                        changed if track_changed else None,
                         variant,
                         state,
                     )
@@ -1414,8 +1855,72 @@ class VcfParser(GenotypeParser):
                 yield from self._split_site_calls(site, sample_idx)
             if watcher is not None:
                 record(watcher.finish())
-            if self.reference_target_calls and (changed or self._deleted_spans):
-                self._block_changed_sites(changed)
+            if (
+                self.reference_target_calls
+                or raw_block_hits
+                or raw_block_hits_wide
+                or panel_block_passing
+            ) and (changed or self._deleted_spans):
+                self._block_changed_sites(
+                    changed, raw_block_hits, raw_block_hits_wide, panel_block_passing
+                )
+            if raw_block_hits or raw_block_hits_wide:
+                blocked = self.reference_target_blocked
+                unique_loci = 0
+                for bchrom, packed_arr in raw_block_hits.items():
+                    filtered_arr = array("q")
+                    seen_packed_hits: set[int] = set()
+                    seen_pos_hits: set[int] = set()
+                    for packed in packed_arr:
+                        tpos = packed >> 4
+                        if (bchrom, tpos) in blocked:
+                            continue
+                        if packed not in seen_packed_hits:
+                            seen_packed_hits.add(packed)
+                            filtered_arr.append(packed)
+                        seen_pos_hits.add(tpos)
+                    if filtered_arr:
+                        self.gvcf_block_hits[bchrom] = filtered_arr
+                    unique_loci += len(seen_pos_hits)
+                seen_wide: set[tuple[str, int, str | None, bool]] = set()
+                seen_wide_loci: set[Locus] = set()
+                for entry in raw_block_hits_wide:
+                    wchrom, wpos, _wbase, _whap = entry
+                    if (wchrom, wpos) in blocked:
+                        continue
+                    if entry not in seen_wide:
+                        seen_wide.add(entry)
+                        self.gvcf_block_hits_wide.append(entry)
+                    seen_wide_loci.add((wchrom, wpos))
+                stats.gvcf_block_target_calls = unique_loci + len(seen_wide_loci)
+            if panel_ref_loci and self._deleted_spans:
+                for prsid, obs_loci in panel_ref_loci.items():
+                    current_obs = self.panel_observations.get(prsid)
+                    if current_obs is None or current_obs.state != REFERENCE:
+                        continue
+                    for lchrom, lpos in obs_loci:
+                        spans = self._deleted_spans.get(lchrom)
+                        if spans and _within_spans({lpos}, spans):
+                            self.panel_observations[prsid] = PanelObservation(
+                                NO_CALL, None, "reference_block_or_symbolic"
+                            )
+                            break
+            if panel_block_passing or panel_block_nocalls:
+                blocked = self.reference_target_blocked
+                for pchrom, ppos, prsid, pref, phaploid in panel_block_passing:
+                    if (pchrom, ppos) in blocked:
+                        panel_block_nocalls.setdefault(
+                            prsid,
+                            PanelObservation(NO_CALL, None, "reference_block_or_symbolic"),
+                        )
+                        continue
+                    obs = PanelObservation(REFERENCE, pref if phaploid else f"{pref}/{pref}", None)
+                    earlier = self.panel_observations.get(prsid)
+                    if earlier is None or earlier.state == NO_CALL:
+                        self.panel_observations[prsid] = obs
+                for prsid, nocall_obs in panel_block_nocalls.items():
+                    if prsid not in self.panel_observations:
+                        self.panel_observations[prsid] = nocall_obs
 
     def _component(
         self, cols: list[str], sample_idx: int, drop_mito: bool, keep_mito: frozenset[str]
@@ -1569,13 +2074,19 @@ class VcfParser(GenotypeParser):
                         # The quality gate's no-call: any ALT is possible (ADR-0064).
                         alleles = ["."]
                 _add_changed(changed, chrom, _changed_positions(pos, ref, alt_field, alleles))
+                if len(ref) > 1 or "*" in alt_field:
+                    for dspan in _sequence_deletion_spans(pos, ref, alt_field, alleles):
+                        self._deleted_spans.setdefault(chrom, []).append(dspan)
             return
-        if len(alleles) <= 2 and _reference_block_alts(cols[4]):
-            # A reference block (``_is_reference_block``; the GT is already
-            # known to be reference): not expanded.
-            end = _info_end(cols)
-            if end is not None and end >= pos:
-                return
+        if (
+            len(alleles) <= 2
+            and _reference_block_alts(cols[4])
+            and (_symbolic_ref_block_alts(cols[4]) or _info_end_text(cols) is not None)
+        ):
+            # A reference block (``<NON_REF>``/``<*>`` or ``ALT=.`` with ``END=``):
+            # valid blocks are handled by the gVCF block sweep; blocks with corrupt
+            # or inverted ``END=`` fail closed and never emit explicit targets.
+            return
         if state is _UNCLASSIFIED:
             state = _parse_record(cols, "", sample_idx, scratch, want_state=True)[1]
         if state is None:
@@ -1584,11 +2095,14 @@ class VcfParser(GenotypeParser):
             # The quality gate's no-call: its alleles are unknown (ADR-0064).
             if changed is not None:
                 _add_changed(changed, chrom, _changed_positions(pos, ref, alt_field, ["."]))
+                if len(ref) > 1 or "*" in alt_field:
+                    for dspan in _sequence_deletion_spans(pos, ref, alt_field, ["."]):
+                        self._deleted_spans.setdefault(chrom, []).append(dspan)
             return
         haploid = len(alleles) == 1
         hits: list[int] = []
         rsid = ""
-        if changed is not None:
+        if changed is not None and (self._reference_targets or len(self._reference_rsids)):
             at = self._reference_targets.get(chrom, ())
             start = bisect_left(at, pos)
             while start < len(at) and at[start] < pos + len(ref):
@@ -1596,8 +2110,16 @@ class VcfParser(GenotypeParser):
                 start += 1
             record_id = _canonical_rsid(cols[2])
             rsid = record_id if is_rsid(record_id) else ""
-            if not hits and len(ref) == 1 and rsid and _sorted_has(self._reference_rsids, rsid):
-                hits = [0]
+            if not hits and rsid and _sorted_has(self._reference_rsids, rsid):
+                if len(ref) == 1:
+                    hits = [0]
+                else:
+                    trimmed_offsets = [
+                        at_pos - pos
+                        for at_pos in record_positions(pos, ref, alt_field)
+                        if at_pos != pos and 0 <= at_pos - pos < len(ref)
+                    ]
+                    hits = [trimmed_offsets[0]] if trimmed_offsets else [0]
         if self.on_reference_record is not None and (
             hits or any((chrom, site) in self._ploidy_loci for site in range(pos, pos + len(ref)))
         ):
@@ -1625,16 +2147,16 @@ class VcfParser(GenotypeParser):
         """Whether a reference record covers a target site or a ploidy site.
 
         The sites ``_note_record`` keeps a reference record at: a watched
-        placement within REF, or a single-base record naming a source rsID
+        placement within REF, or a record naming a source rsID
         (when ``watched``), or a ploidy site within REF.
         """
         size = len(cols[3])
-        if watched:
+        if watched and (self._reference_targets or len(self._reference_rsids)):
             at = self._reference_targets.get(chrom, ())
             start = bisect_left(at, pos)
             if start < len(at) and at[start] < pos + size:
                 return True
-            record_id = _canonical_rsid(cols[2]) if size == 1 and cols[2] != "." else ""
+            record_id = _canonical_rsid(cols[2]) if cols[2] != "." else ""
             if is_rsid(record_id) and _sorted_has(self._reference_rsids, record_id):
                 return True
         if self.on_reference_record is None:
@@ -1643,8 +2165,14 @@ class VcfParser(GenotypeParser):
             return (chrom, pos) in self._ploidy_loci
         return any((chrom, site) in self._ploidy_loci for site in range(pos, pos + size))
 
-    def _block_changed_sites(self, changed: dict[str, array[int] | list[int]]) -> None:
-        """Block each position of a reference call's record that another record changes.
+    def _block_changed_sites(
+        self,
+        changed: dict[str, array[int] | list[int]],
+        raw_block_hits: Mapping[str, array[int]] | None = None,
+        raw_block_hits_wide: Sequence[tuple[str, int, str | None, bool]] = (),
+        panel_block_passing: Sequence[tuple[str, int, str, str, bool]] = (),
+    ) -> None:
+        """Block each position of a reference call or block hit that another record changes.
 
         A position changes when a record's genotype changes its base
         (``changed``), or when it lies in the span a symbolic deletion the
@@ -1658,6 +2186,14 @@ class VcfParser(GenotypeParser):
             at.add(call.locus[1])
             if len(ref) > 1:
                 at.update(range(start, start + len(ref)))
+        if raw_block_hits:
+            for bchrom, packed_arr in raw_block_hits.items():
+                at = wanted.setdefault(bchrom, set())
+                at.update(packed >> 4 for packed in packed_arr)
+        for wchrom, wpos, _wbase, _whap in raw_block_hits_wide:
+            wanted.setdefault(wchrom, set()).add(wpos)
+        for pchrom, ppos, _prsid, _pref, _phap in panel_block_passing:
+            wanted.setdefault(pchrom, set()).add(ppos)
         for chrom, positions in wanted.items():
             sites = changed.get(chrom)
             if sites:
@@ -1693,9 +2229,14 @@ class VcfParser(GenotypeParser):
             return PanelObservation(NO_CALL, None, "unusable_record")
         if state[0] == REFERENCE:
             # A block's REF describes its start, not the requested interior bases.
-            # Structural/symbolic rows do not establish an ordinary typed SNP.
+            # Structural/symbolic rows and blocks with corrupt/inverted END do not
+            # establish an ordinary typed SNP.
             if cols[4] not in (".", "") and _cannot_yield_call(cols[4]):
                 return PanelObservation(NO_CALL, None, "reference_block_or_symbolic")
+            if cols[4] == "." and _info_end_text(cols) is not None:
+                obs_p = readable_int(cols[1])
+                if obs_p is None or _gvcf_block_end(cols, cols[4], obs_p) is None:
+                    return PanelObservation(NO_CALL, None, "reference_block_or_symbolic")
             ref = cols[3].upper()
             if not ref or ref == ".":
                 return PanelObservation(NO_CALL, None, "unusable_record")
@@ -1962,7 +2503,7 @@ def _absorb_meta_line(line: str, header: _VcfHeader) -> None:
     if line.startswith(GENES_FOR_GOOD_LINE):
         header.genes_for_good = True
         return
-    if line.startswith(f"##INFO=<ID={source_id.FIELD},"):
+    if source_id.info_header_id(line) == source_id.FIELD:
         header.source_id_v1 = source_id.is_v1(line) and header.source_id_v1 is not False
         return
     for prefix, ids in (("##INFO=", IMPUTATION_INFO_IDS), ("##FORMAT=", IMPUTATION_FORMAT_IDS)):
@@ -2071,7 +2612,9 @@ def _sorted_has(numbers: Sequence[int], rsid: str) -> bool:
     return at < len(numbers) and numbers[at] == number
 
 
-def _add_changed(changed: dict[str, array[int] | list[int]], chrom: str, sites: list[int]) -> None:
+def _add_changed(
+    changed: dict[str, array[int] | list[int]], chrom: str, sites: Sequence[int]
+) -> None:
     if not sites:
         return
     store = changed.get(chrom)
@@ -2079,7 +2622,15 @@ def _add_changed(changed: dict[str, array[int] | list[int]], chrom: str, sites: 
         # Four bytes a position; a larger one falls back to plain ints.
         store = changed[chrom] = array("i")
     try:
-        store.extend(sites)
+        if (
+            isinstance(store, array)
+            and isinstance(sites, array)
+            and store.typecode != sites.typecode
+        ):
+            for site in sites:
+                store.append(site)
+        else:
+            store.extend(sites)
     except OverflowError:
         # A position past the compact range keeps plain ints.
         changed[chrom] = [*store, *sites]
@@ -2418,6 +2969,38 @@ def _ploidy_site(pos: int, ref: str, alt_field: str) -> int:
     return sites.pop() if len(sites) == 1 else pos
 
 
+def _sequence_deletion_spans(
+    pos: int, ref: str, alt_field: str, alleles: list[str]
+) -> list[tuple[int, int]]:
+    """Inclusive deleted spans ``(first, last)`` for carried sequence deletions (``CGA>C``)."""
+    alts = alt_field.split(",")
+    if "." in alleles:
+        carried = alts
+    else:
+        carried = []
+        for allele in alleles:
+            index = readable_int(allele)
+            if index is not None and 0 < index <= len(alts):
+                carried.append(alts[index - 1])
+    spans: list[tuple[int, int]] = []
+    ref_ok = set(ref) <= _VCF_BASES
+    for alt in carried:
+        if alt == _SPANNING_DELETION:
+            spans.append((pos, pos + max(len(ref), 1) - 1))
+            continue
+        if not ref_ok or not alt or len(alt) >= len(ref) or not set(alt) <= _VCF_BASES:
+            continue
+        start = 0
+        while start < len(alt) and ref[start] == alt[start]:
+            start += 1
+        end = 0
+        while end < len(alt) - start and ref[-1 - end] == alt[-1 - end]:
+            end += 1
+        if start < len(ref) - end:
+            spans.append((pos + start, pos + len(ref) - end - 1))
+    return spans
+
+
 def _changed_positions(pos: int, ref: str, alt_field: str, alleles: list[str]) -> list[int]:
     """The reference positions a record's genotype changes (ADR-0064).
 
@@ -2574,14 +3157,11 @@ def _site_phase_set(cols: list[str], sample_idx: int) -> str:
 
 
 def _parse_int_raw(raw: str) -> int | None:
-    """Parse an integer FORMAT value without constructing a dict or raising on ``.``."""
+    """Parse a numeric FORMAT/INFO token as int; long/non-ASCII tokens use finite float."""
     if not raw or raw == ".":
         return None
-    if raw.isascii() and raw.isdigit():
-        try:
-            return int(raw)
-        except ValueError:
-            return None
+    if len(raw) <= 18 and raw.isascii() and raw.isdigit():
+        return int(raw)
     try:
         value = float(raw)
     except ValueError:
@@ -2748,6 +3328,7 @@ def _parse_record(
                     phase_set=phase_set,
                 )
                 variant.star_half = False
+                variant.info_typed = _info_is_typed(cols[7])
                 variant.listed_rsids = listed
                 variant.source_id_tokens = vendor_tokens
                 return variant, fstate
@@ -2850,12 +3431,19 @@ def _parse_record(
         else:
             stats.no_genotype_rows += 1
         return None, None
-    low = _low_confidence(fields, stats.min_gq)
-
     if shape.hom_ref if shape is not None else all(i == "0" for i in gt):
-        # Homozygous reference: a reference block (gVCF), a reference-only
-        # record, or a hom-ref call at a variant site. Nothing to annotate.
+        # Homozygous reference: symbolic reference blocks (<NON_REF>, <*>) and
+        # ALT=. rows with END= must pass the fail-closed block bound & quality
+        # gates (ADR-0075); malformed/inverted END= fails closed, never falling
+        # through to the non-block gate.
+        if _symbolic_ref_block_alts(alt) or (alt == "." and _info_end_text(cols) is not None):
+            if _gvcf_block_end(cols, alt, position) is None:
+                return None, (NO_CALL, REASON_LOW_GQ_BLOCK)
+            low = _block_low_confidence(fields, stats.min_gq, cols[7])
+        else:
+            low = _low_confidence(fields, stats.min_gq)
         return None, ((NO_CALL, REASON_LOW_GQ_BLOCK) if low else (REFERENCE, ""))
+    low = _low_confidence(fields, stats.min_gq)
 
     symbolic = _alt_symbolic(alt)
     star_half = False
@@ -2916,19 +3504,21 @@ def _parse_record(
         # trustworthy. Report it as a no-call, not as the genotype.
         stats.low_quality_calls += 1
         a1 = a2 = NO_CALL_MARKER
+        star_half = False
         state = (NO_CALL, REASON_LOW_GQ_CALL)
     elif half:
-        # ADR-0047: one allele called, the other missing (./1). Yielded
-        # with the called allele; the position stays a no-call. Where the
-        # missing copy is a spanning deletion's '*', that is its reason.
-        stats.half_calls += 1
+        # ADR-0047 / ADR-0076: one allele called, the other missing (./1) or a
+        # spanning deletion's '*' (star_half). Spanning deletions are already
+        # counted in ``spanning_deletion_calls`` and not double-counted here.
+        if not star_half:
+            stats.half_calls += 1
         state = (NO_CALL, REASON_SPANNING_DELETION if star_half else REASON_CALLER_NO_CALL)
 
     # A one-index GT (``1`` on a male X, Y or MT): the file declares one
     # copy. ``_resolve_genotype`` doubles it for matching (ADR-0050).
     gt_field = fields.get("GT", "")
     haploid = "/" not in gt_field and "|" not in gt_field and NO_CALL_MARKER not in (a1, a2)
-    raw_phased = "|" in gt_field and NO_CALL_MARKER not in (a1, a2) and not haploid
+    raw_phased = "|" in gt_field and not haploid and (NO_CALL_MARKER not in (a1, a2) or star_half)
     if raw_phased:
         phase_set, ps_ambiguous = _sample_ps(cols, sample_idx)
         phased = not ps_ambiguous
@@ -2953,6 +3543,7 @@ def _parse_record(
         phase_set=phase_set,
     )
     variant.star_half = star_half
+    variant.info_typed = _info_is_typed(cols[7])
     variant.listed_rsids = () if rsid == "." or not rsid else _listed_rsids(rsid, alt)
     variant.source_id_tokens = () if rsid == "." or not rsid else _exact_vendor_tokens(rsid)
     return variant, state
@@ -2964,7 +3555,7 @@ def _reference_half_call(alt: str, gt: list[str] | None, cols: list[str]) -> boo
         alt in (".", "")
         and gt is not None
         and sorted(gt) == [".", "0"]
-        and _info_end(cols) is None
+        and _info_end_text(cols) is None
     )
 
 
@@ -3114,20 +3705,26 @@ def _info_end(cols: list[str]) -> int | None:
 def _info_end_text(cols: list[str]) -> str | None:
     """The INFO ``END`` value as written, or None when INFO has no ``END``.
 
-    Located with ``str.find`` rather than splitting INFO: it runs on every
-    reference block of a gVCF while high-value positions are watched.
+    Returns ``""`` (malformed sentinel) for bare ``END`` (flag without ``=``)
+    or duplicate ``END`` tags (e.g. ``END=110;END=abc``) so block parsing fails
+    closed rather than ignoring malformed tags.
     """
     if len(cols) < 8:
         return None
     info = cols[7]
-    at = info.find("END=")
-    while at > 0 and info[at - 1] != ";":
-        # A key that merely ends in "END" (e.g. "BLEND="); look further on.
-        at = info.find("END=", at + 4)
-    if at < 0:
+    if info == "." or not info or "END" not in info:
         return None
-    stop = info.find(";", at)
-    return info[at + 4 : stop if stop >= 0 else len(info)]
+    if info.startswith("END=") and ";" not in info:
+        return info[4:]
+    found: str | None = None
+    for token in info.split(";"):
+        if token == "END":
+            return ""
+        if token.startswith("END="):
+            if found is not None:
+                return ""
+            found = token[4:]
+    return found
 
 
 def _row_stop(cols: list[str], start: int) -> int:
@@ -3138,7 +3735,11 @@ def _row_stop(cols: list[str], start: int) -> int:
     carry it (``_deletion_span_for``).
     """
     if _reference_block_alts(cols[4]):
-        end = _info_end(cols)
+        end_text = _info_end_text(cols)
+        if end_text is not None:
+            end = _gvcf_block_end(cols, cols[4], start)
+            return end if end is not None else start - 1
+        end = _gvcf_block_end(cols, cols[4], start)
     elif _has_deletion_symbol(cols[4]):
         alts = cols[4].upper().split(",")
         end = _deletion_end(
@@ -3173,22 +3774,26 @@ def _has_deletion_symbol(alt_field: str) -> bool:
 def _deletion_end(cols: list[str], pos: int, alleles: Sequence[int]) -> int | None:
     """The last base the deletion ALTs ``alleles`` (1-based) span, if after POS.
 
-    INFO ``END`` when the record has one; otherwise POS plus the longest
-    absolute ``SVLEN`` among those ALTs (``SVLEN`` holds one value per ALT).
-    None without either, or for no ALT.
+    Takes the conservative maximum across numeric INFO ``END`` values and POS
+    plus the longest absolute ``SVLEN`` among ``alleles`` (``SVLEN`` holds one
+    value per ALT). None without either, or for no ALT.
     """
-    if not alleles:
+    if not alleles or len(cols) < 8:
         return None
-    end = _info_end(cols)
-    if end is None:
-        lengths = (_info_value(cols, "SVLEN") or "").split(",")
-        spans = []
-        for i in alleles:
-            text = lengths[i - 1].strip() if i <= len(lengths) else ""
-            length = _plain_int(text)
-            if length is not None:
-                spans.append(abs(length))
-        end = pos + max(spans) if spans else None
+    ends: list[int] = []
+    for token in cols[7].split(";"):
+        if token.startswith("END="):
+            val = _plain_int(token[4:])
+            if val is not None:
+                ends.append(val)
+        elif token.startswith("SVLEN="):
+            lengths = token[6:].split(",")
+            for i in alleles:
+                text = lengths[i - 1].strip() if i <= len(lengths) else ""
+                length = _plain_int(text)
+                if length is not None:
+                    ends.append(pos + abs(length))
+    end = max(ends) if ends else None
     return end if end is not None and end > pos else None
 
 
@@ -3208,6 +3813,13 @@ def _plain_int(text: str) -> int | None:
         return None
 
 
+def _info_is_typed(info: str) -> bool:
+    """True when VCF INFO carries exact flag ``TYPED`` or ``TYPED_ONLY`` (ADR-0076)."""
+    if "TYPED" not in info:
+        return False
+    return any(token in ("TYPED", "TYPED_ONLY") for token in info.split(";"))
+
+
 def _info_value(cols: list[str], key: str) -> str | None:
     """The value of INFO ``key`` (``KEY=value``), or None."""
     if len(cols) < 8:
@@ -3220,14 +3832,14 @@ def _info_value(cols: list[str], key: str) -> str | None:
 
 
 def _is_reference_block(cols: list[str], sample_idx: int) -> bool:
-    """A reference-block ALT, valid span, and hom-ref GT for the selected sample."""
+    """Canonical hom-ref gVCF reference-block classifier (ADR-0075)."""
     if len(cols) < 8 or not _reference_block_alts(cols[4]):
         return False
-    end = _info_end(cols)
     try:
-        if end is None or end < int(cols[1]):
-            return False
+        pos = int(cols[1])
     except ValueError:
+        return False
+    if not _is_gvcf_ref_block(cols, cols[4], pos):
         return False
     gt = _gt_indices(_sample_fields(cols, sample_idx))
     return gt is not None and all(i == "0" for i in gt)
@@ -3503,17 +4115,238 @@ def _sample_filter_labels(fields: dict[str, str]) -> list[str]:
 
 
 def _int_field(fields: dict[str, str], key: str) -> int | None:
-    """An integer FORMAT value, or None when absent, ``.`` or not a number.
+    """An integer FORMAT value, or None when absent, ``.``, non-numeric, or non-finite."""
+    return _parse_int_raw(fields.get(key, "."))
 
-    A non-finite value (``inf``, ``nan``, an exponent too large for a float)
-    is unusable like an absent one: neither zero nor a high quality (2.7.0).
+
+_ANCHOR_CODE: dict[str, int] = {"A": 1, "C": 2, "G": 3, "T": 4}
+_CODE_ANCHOR: tuple[str | None, ...] = (None, "A", "C", "G", "T")
+_MAX_PACKED_BLOCK_POS = (1 << 58) - 1
+
+# FORMAT string -> (gq_idx, gqx_idx, min_dp_idx, dp_idx), each -1 when absent;
+# None if any of GT/GQ/GQX/MIN_DP/DP repeats in the FORMAT string.
+_BLOCK_FORMAT_LAYOUT: dict[str, tuple[int, int, int, int] | None] = {}
+_BLOCK_FORMAT_LAYOUT_MAX = 1024
+
+
+def _block_format_layout(fmt: str) -> tuple[int, int, int, int] | None:
+    """Column indices of GQ, GQX, MIN_DP, DP within ``fmt``, or None on duplicates."""
+    if fmt in _BLOCK_FORMAT_LAYOUT:
+        return _BLOCK_FORMAT_LAYOUT[fmt]
+    gt_seen = False
+    gq_i = gqx_i = mdp_i = dp_i = -1
+    dup = False
+    for i, key in enumerate(fmt.split(":")):
+        if key == "GT":
+            if gt_seen:
+                dup = True
+            gt_seen = True
+        elif key == "GQ":
+            if gq_i >= 0:
+                dup = True
+            gq_i = i
+        elif key == "GQX":
+            if gqx_i >= 0:
+                dup = True
+            gqx_i = i
+        elif key == "MIN_DP":
+            if mdp_i >= 0:
+                dup = True
+            mdp_i = i
+        elif key == "DP":
+            if dp_i >= 0:
+                dup = True
+            dp_i = i
+    layout: tuple[int, int, int, int] | None = None if dup else (gq_i, gqx_i, mdp_i, dp_i)
+    if len(_BLOCK_FORMAT_LAYOUT) < _BLOCK_FORMAT_LAYOUT_MAX:
+        _BLOCK_FORMAT_LAYOUT[fmt] = layout
+    return layout
+
+
+def _gvcf_block_end(cols: list[str], alt: str, pos: int) -> int | None:
+    """Validated inclusive ``END`` for a gVCF reference block, or ``None`` if invalid (ADR-0075).
+
+    Symbolic blocks (``<NON_REF>`` / ``<*>``) default to ``pos`` only when
+    INFO omits ``END=``; corrupt ``END=`` (e.g. ``END=abc``) or ``END < pos``
+    fails closed. ``ALT=.`` blocks require a valid ``END >= pos``.
     """
-    raw = fields.get(key, ".")
-    try:
-        value = float(raw)
-    except ValueError:
+    is_sym = alt in ("<NON_REF>", "<*>") or _symbolic_ref_block_alts(alt)
+    if not is_sym and alt != ".":
         return None
-    return int(value) if math.isfinite(value) else None
+    info = cols[7] if len(cols) >= 8 else ""
+    end_text = info[4:] if info.startswith("END=") and ";" not in info else _info_end_text(cols)
+    if end_text is None:
+        return pos if is_sym else None
+    if end_text.isascii() and len(end_text) <= 18 and end_text.isdigit():
+        end: int | None = int(end_text)
+    else:
+        end = readable_int(end_text)
+    return end if end is not None and end >= pos else None
+
+
+def _is_gvcf_ref_block(cols: list[str], alt: str, pos: int) -> bool:
+    """True when a hom-ref record is a gVCF reference block (ADR-0075)."""
+    return _gvcf_block_end(cols, alt, pos) is not None
+
+
+def _hom_ref_gt_info(cols: list[str], sample_idx: int) -> tuple[bool, bool]:
+    """Return ``(is_hom_ref, haploid)`` for the bound sample, avoiding dict lookup if GT leads."""
+    if cols[8] == "GT" or (cols[8].startswith("GT:") and ":GT" not in cols[8]):
+        raw_gt = cols[9 + sample_idx].split(":", 1)[0]
+    else:
+        raw_gt = _sample_fields(cols, sample_idx).get("GT", "")
+    if raw_gt in ("0/0", "0|0"):
+        return True, False
+    if raw_gt == "0":
+        return True, True
+    return False, False
+
+
+def _info_min_dp(info: str) -> int | None:
+    """Parse bcftools gVCF ``INFO/MinDP`` integer; fail closed on missing/malformed/duplicate."""
+    if "MinDP" not in info:
+        return None
+    found: str | None = None
+    for tok in info.split(";"):
+        if tok == "MinDP":
+            return None
+        if tok.startswith("MinDP="):
+            if found is not None:
+                return None
+            found = tok[6:]
+    return _parse_int_raw(found) if found is not None else None
+
+
+def _block_low_confidence(fields: dict[str, str], min_gq: int, info: str = "") -> bool:
+    """Fail-closed quality gate for gVCF reference blocks (ADR-0075).
+
+    ``effective_gq = min(GQ, GQX)`` when both are present and finite, else
+    whichever is present; missing or below ``min_gq`` fails closed when
+    ``min_gq > 0``. Depth uses ``FORMAT/MIN_DP``, falling back to ``FORMAT/DP``,
+    then bcftools ``INFO/MinDP``; missing all three or ``<= 0`` fails closed.
+    """
+    if min_gq > 0:
+        gq = _int_field(fields, "GQ")
+        gqx = _int_field(fields, "GQX")
+        if gq is not None and gqx is not None:
+            effective_gq: int | None = gq if gq <= gqx else gqx
+        else:
+            effective_gq = gq if gq is not None else gqx
+        if effective_gq is None or effective_gq < min_gq:
+            return True
+    if "MIN_DP" in fields and fields["MIN_DP"] != ".":
+        dp = _parse_int_raw(fields["MIN_DP"])
+    elif "DP" in fields and fields["DP"] != ".":
+        dp = _parse_int_raw(fields["DP"])
+    else:
+        dp = _info_min_dp(info)
+    return dp is None or dp <= 0
+
+
+def _block_low_confidence_fast(cols: list[str], sample_idx: int, min_gq: int) -> bool:
+    """Fast-path equivalent of ``_block_low_confidence`` using cached FORMAT indices."""
+    layout = _block_format_layout(cols[8])
+    if layout is None:
+        return _block_low_confidence(_sample_fields(cols, sample_idx), min_gq, cols[7])
+    gq_i, gqx_i, mdp_i, dp_i = layout
+    svals = cols[9 + sample_idx].split(":")
+    n_svals = len(svals)
+    if min_gq > 0:
+        gq = _parse_int_raw(svals[gq_i]) if 0 <= gq_i < n_svals else None
+        gqx = _parse_int_raw(svals[gqx_i]) if 0 <= gqx_i < n_svals else None
+        if gq is not None and gqx is not None:
+            effective_gq: int | None = gq if gq <= gqx else gqx
+        else:
+            effective_gq = gq if gq is not None else gqx
+        if effective_gq is None or effective_gq < min_gq:
+            return True
+    if 0 <= mdp_i < n_svals and svals[mdp_i] != ".":
+        dp = _parse_int_raw(svals[mdp_i])
+    elif 0 <= dp_i < n_svals and svals[dp_i] != ".":
+        dp = _parse_int_raw(svals[dp_i])
+    else:
+        dp = _info_min_dp(cols[7])
+    return dp is None or dp <= 0
+
+
+class _BlockTargetSweep:
+    """O(1) amortized sorted-cursor sweep of gVCF blocks against per-chrom target arrays.
+
+    Falls back to ``bisect_left`` when blocks arrive out of position order or a
+    chromosome reappears, keeping sorted and unsorted gVCFs identical.
+    """
+
+    __slots__ = (
+        "_arr",
+        "_chrom",
+        "_idx",
+        "_last_start",
+        "_n",
+        "_names",
+        "_raw_chrom",
+        "_seen",
+        "_sorted",
+        "_targets",
+    )
+
+    def __init__(self, targets: Mapping[str, array[int]]) -> None:
+        self._targets = targets
+        self._names: dict[str, str] = {}
+        self._raw_chrom: str | None = None
+        self._chrom = ""
+        self._arr: Sequence[int] = ()
+        self._n = 0
+        self._idx = 0
+        self._last_start = 0
+        self._seen: set[str] = set()
+        self._sorted = True
+
+    def _enter(self, raw_chrom: str) -> None:
+        chrom = self._names.get(raw_chrom)
+        if chrom is None:
+            chrom = self._names[raw_chrom] = _chrom_meta(raw_chrom)[0]
+        if chrom in self._seen:
+            self._sorted = False
+        self._seen.add(chrom)
+        self._raw_chrom = raw_chrom
+        self._chrom = chrom
+        arr = self._targets.get(chrom)
+        self._arr = arr if arr is not None else ()
+        self._n = len(self._arr)
+        self._idx = 0
+        self._last_start = 0
+
+    def find_range(
+        self, raw_chrom: str, pos: int, end: int
+    ) -> tuple[str, Sequence[int], int, int]:
+        """Return ``(chrom, arr, start_idx, end_idx)`` for targets inside ``[pos, end]``."""
+        if raw_chrom != self._raw_chrom:
+            self._enter(raw_chrom)
+        n = self._n
+        if n == 0:
+            return self._chrom, self._arr, 0, 0
+        arr = self._arr
+        if self._sorted:
+            if pos >= self._last_start:
+                self._last_start = pos
+                idx = self._idx
+                while idx < n and arr[idx] < pos:
+                    idx += 1
+                self._idx = idx
+                if idx >= n or arr[idx] > end:
+                    return self._chrom, arr, 0, 0
+                j = idx + 1
+                while j < n and arr[j] <= end:
+                    j += 1
+                return self._chrom, arr, idx, j
+            self._sorted = False
+        j_start = bisect_left(arr, pos)
+        if j_start >= n or arr[j_start] > end:
+            return self._chrom, arr, 0, 0
+        j_end = j_start + 1
+        while j_end < n and arr[j_end] <= end:
+            j_end += 1
+        return self._chrom, arr, j_start, j_end
 
 
 def _low_confidence(fields: dict[str, str], min_gq: int) -> bool:

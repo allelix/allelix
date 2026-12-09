@@ -68,8 +68,8 @@ def test_votes_and_reporting_have_separate_strand_contracts(
             )
         )
         skips = source_skip_counts(con)
-    assert actual == sorted(kept)
-    assert skips.get("direction_conflict", 0) == conflicts
+    assert actual == sorted(votes)
+    assert "direction_conflict" not in skips
     report = analyze(
         data,
         vcf(tmp_path / "in.vcf", [(pos, R1, ref, alt, "0/1")]),
@@ -79,6 +79,8 @@ def test_votes_and_reporting_have_separate_strand_contracts(
     expected = {(R1, reported, "heterozygous")} if identity_known and reported else set()
     assert found(report, "gwas") == expected
     assert len({a["alt"] for a in report["annotations"] if a["source"] == "gwas"}) <= 1
+    expected_fc = conflicts if identity_known else 0
+    assert report["strand_abstentions"]["gwas"].get("forward_conflict", 0) == expected_fc
 
 
 @pytest.mark.parametrize("allele", ["AT", "?", "N", "Z"])
@@ -127,10 +129,12 @@ def test_runtime_conflict_is_independent_of_the_carried_allele(tmp_path, build, 
 
 @pytest.mark.parametrize("build,pos", [("GRCh37", P37), ("GRCh38", P38)])
 def test_current_cache_tag_requires_the_new_vote(tmp_path, build, pos):
-    from allelix.databases.gwas_loader import _CATEGORIZER_VERSION, schema_is_current
+    from allelix.annotators.gwas import GWASCatalogAnnotator
+    from allelix.databases.gwas_loader import _CATEGORIZER_VERSION
 
     data = caches(tmp_path / "data", gwas=[(R1, "A")])
-    assert _CATEGORIZER_VERSION == 7
+    assert _CATEGORIZER_VERSION == 8
     with contextlib.closing(sqlite3.connect(data / "gwas.sqlite")) as con, con:
         con.execute("UPDATE database_versions SET local_version_tag='cv:5' WHERE name='gwas'")
-    assert not schema_is_current(data / "gwas.sqlite")
+    with GWASCatalogAnnotator(data) as ann:
+        assert not ann.cache_status().ready

@@ -67,9 +67,11 @@ def _reads(monkeypatch):
 
 
 def _answer(method, carried, current):
+    if not current:
+        return None
     if method == "normal_allele_for":
-        return "C" if carried and current else None
-    return ("C" if current else "T") if carried else "A"
+        return "C" if carried else None
+    return "C" if carried else "A"
 
 
 @pytest.mark.parametrize("build", BUILDS)
@@ -93,9 +95,9 @@ def test_distinct_loci_do_not_reopen_metadata_per_call(
 @pytest.mark.parametrize("current_build", BUILDS)
 def test_build_tags_are_independent_when_lookups_interleave(tmp_path, monkeypatch, current_build):
     for build in BUILDS:
-        # A flagged normal-allele REF==ALT row is deliberately excluded on a
-        # current cache; an old interpreter retains its REF for compatibility.
-        rows = [(*_cv(f"rs399950{i:04d}", "1", 1000 + i, "T", "T")[:-1], 1) for i in range(N)]
+        # Ordinary SNV rows answer only on the build whose cache tag is current;
+        # the outdated build abstains (None) so stale data never suppresses calls.
+        rows = [_cv(f"rs399950{i:04d}", "1", 1000 + i, "A", "G") for i in range(N)]
         _write_clinvar(tmp_path, build, rows)
         _tag(tmp_path, build, CURRENT if build == current_build else OLD)
     counts = _reads(monkeypatch)
@@ -103,7 +105,7 @@ def test_build_tags_are_independent_when_lookups_interleave(tmp_path, monkeypatc
         for i in range(N):
             for build in BUILDS:
                 assert ann.reference_at(f"rs399950{i:04d}", build, ("1", 1000 + i)) == (
-                    None if build == current_build else "T"
+                    "A" if build == current_build else None
                 )
         assert max(counts.values(), default=0) <= 1, dict(counts)
 
@@ -131,10 +133,10 @@ def test_close_reopens_changed_tag_and_clears_derived_answers(
 
 
 @pytest.mark.parametrize("build", BUILDS)
-def test_prepare_cache_does_not_leave_a_cached_outdated_decision(tmp_path, build):
+def test_prepare_cache_does_not_promote_retired_legacy_baked_tag(tmp_path, build):
     _pair(tmp_path, build, carried=True)
     _tag(tmp_path, build, None, baked=True)
     with ClinVarAnnotator(tmp_path) as ann:
-        assert ann.reference_at("rs3999490000", build, ("1", 1000)) == "T"
-        assert ann.prepare_cache() is True
-        assert ann.reference_at("rs3999490000", build, ("1", 1000)) == "C"
+        assert ann.reference_at("rs3999490000", build, ("1", 1000)) is None
+        assert ann.prepare_cache() is False
+        assert ann.reference_at("rs3999490000", build, ("1", 1000)) is None

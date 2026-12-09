@@ -84,11 +84,10 @@ from allelix.cli import main
 main(args=args, prog_name="allelix")
 """
 
-WRITERS = [
-    (command, kind)
-    for command in ("analyze", "methylation", "pharmacogenomics")
-    for kind in ("json", "html")
-] + [("export plink", "plink"), ("config set", "config")]
+WRITERS = [("analyze", kind) for kind in ("json", "html")] + [
+    ("export plink", "plink"),
+    ("config set", "config"),
+]
 
 
 def _interrupted(case, args, directory):

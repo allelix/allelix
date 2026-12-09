@@ -57,7 +57,13 @@ _CHILD = textwrap.dedent(
 
 
 def _staging(data: Path) -> list[str]:
-    return sorted(entry.name for entry in data.iterdir() if entry.name.startswith("."))
+    from allelix.databases.staging import CACHE_LOCK_FILENAME
+
+    return sorted(
+        entry.name
+        for entry in data.iterdir()
+        if entry.name.startswith(".") and entry.name != CACHE_LOCK_FILENAME
+    )
 
 
 class _Update:
@@ -149,8 +155,12 @@ def test_db_clean_after_sigkill_empties_the_data_directory(update):
 
     result = CliRunner().invoke(main, ["db", "clean", "--data-dir", str(data), "--yes"])
 
+    from allelix.databases.staging import CACHE_LOCK_FILENAME
+
     assert result.exit_code == 0, result.output
-    assert sorted(entry.name for entry in data.iterdir()) == ["config.toml"]
+    assert sorted(entry.name for entry in data.iterdir() if entry.name != CACHE_LOCK_FILENAME) == [
+        "config.toml"
+    ]
 
 
 def test_termination_restores_a_caller_owned_other_signal_handler():

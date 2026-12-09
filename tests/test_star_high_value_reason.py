@@ -32,7 +32,8 @@ def test_reason_describes_the_missing_copy(tmp_path, build, pos, ids, alts, gt, 
     reasons = {x["rsid"]: x["reason"] for x in report.get("high_value_no_calls", [])}
     assert reasons.get(HV) == reason
     if half:
-        assert (HV, "A", "half_call") in found(report, "clinvar")
-        assert (HV, "A", "half_call") in found(report, "gwas")
+        expected_zyg = "hemizygous_deletion" if reason == "spanning_deletion" else "half_call"
+        assert (HV, "A", expected_zyg) in found(report, "clinvar")
+        assert (HV, "A", expected_zyg) in found(report, "gwas")
     if gt == "2/2":
         assert not report["annotations"]

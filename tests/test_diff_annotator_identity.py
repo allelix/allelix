@@ -277,13 +277,11 @@ def _args(command, source, data, build="GRCh37"):
         "--min-magnitude",
         "0",
     ]
-    # Keep the diff coverage on pharmacogenomics using only its supported options.
-    if command != "pharmacogenomics":
-        args += ["--gwas-min-magnitude", "0", "--snpedia-min-magnitude", "0"]
+    args += ["--gwas-min-magnitude", "0", "--snpedia-min-magnitude", "0"]
     return args
 
 
-@pytest.mark.parametrize("command", ["analyze", "methylation", "pharmacogenomics"])
+@pytest.mark.parametrize("command", ["analyze"])
 @pytest.mark.parametrize("output_kind", ["json", "html", "terminal"])
 @pytest.mark.parametrize("same_input", [False, True], ids=["different-input", "same-input"])
 def test_cli_diff_discloses_a_different_baseline_input(tmp_path, command, output_kind, same_input):

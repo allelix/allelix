@@ -65,6 +65,7 @@ from allelix import __version__
 from allelix.models import annotation_to_public_dict
 from allelix.reports import REGULATORY_NOTICE, atomic_write_text, display_filename
 from allelix.reports._pipeline import rollup_gwas_duplicates
+from allelix.reports._sources import ONLY_CANONICAL_SOURCES
 from allelix.reports.clinvar_text import scored_down_variant_dict
 from allelix.utils.allele import STRAND_ABSTAIN_REASONS, STRAND_FORWARD_CONFLICT
 
@@ -77,7 +78,13 @@ if TYPE_CHECKING:
     from allelix.reports.diff import DiffResult
 
 
-SCHEMA_VERSION = "18"
+SCHEMA_VERSION = "19"
+# v18 -> v19 (3.0, one bump for every 3.0 report field): adds watched-target
+# gVCF reference-block counters (``gvcf_block_target_calls``,
+# ``gvcf_block_low_quality_targets``) to ``input.vcf_quality`` (ADR-0075,
+# ADR-0077), ``input.unplaced_contig_calls``, ``hemizygous_deletion`` zygosity,
+# ``single_submitter_common_allele``, and ``imputed_rare_call`` on every
+# annotation (ADR-0076, ADR-0077).
 # v17 -> v18 (2.11, one bump for every 2.11 report field): adds top-level
 # ``same_gene_het_groups`` (genes with >= 2 distinct qualifying heterozygous
 # ClinVar P/LP findings and explicit cis/trans/unknown phase status) and
@@ -109,9 +116,9 @@ SCHEMA_VERSION = "18"
 # variant's aggregate classification (variant_summary ReviewStatus), from
 # which the HTML panel's stars come; ``review_status`` stays the submission's
 # own review status. Empty on non-ClinVar rows. ``strand_abstentions.gwas``
-# gains ``forward_conflict``: this run's cached odds-raising GWAS rows left
-# out because the kept rows for one variant and trait read as two different
-# forward-strand alleles (apart from the release's ``direction_conflict``).
+# gains ``forward_conflict``: this run's cached odds-raising GWAS rows excluded
+# because rows for one variant and trait read as two different forward-strand
+# alleles (minority or tied rows excluded at runtime under ADR-0074).
 # v14 -> v15 (2.7.1, one bump for every 2.7.1 report field):
 # ``input.vcf_quality.split_site_half_calls`` (the alleles given as
 # ``ALT/.`` from split sites whose records agree but are not one exact pair;
@@ -270,6 +277,8 @@ def _vcf_quality_dict(result: AnalysisResult) -> dict | None:
         "genotype_records": stats.genotype_records,
         "hom_ref_calls": stats.hom_ref_calls,
         "non_reference_calls": stats.non_reference_calls,
+        "gvcf_block_target_calls": stats.gvcf_block_target_calls,
+        "gvcf_block_low_quality_targets": stats.gvcf_block_low_quality_targets,
     }
 
 
@@ -349,12 +358,28 @@ def render_json(
     high_value_no_calls: list[dict[str, str]] | None = None,
     high_value_unchecked: list[dict[str, object]] | None = None,
     panel_info: dict[str, object] | None = None,
+    only_sources: Iterable[str] | None = None,
 ) -> int:
     """Write a JSON report to `output_path`. Returns the number of annotations included."""
     from allelix.reports.same_gene_hets import (
         compute_same_gene_het_groups,
         same_gene_het_groups_to_dicts,
     )
+
+    only_filter: list[str] | None = None
+    if only_sources is not None:
+        raw_only = list(only_sources)
+        if not raw_only:
+            msg = "only_sources must not be empty; pass None for unrestricted scope"
+            raise ValueError(msg)
+        for src in raw_only:
+            if not isinstance(src, str) or src not in ONLY_CANONICAL_SOURCES:
+                msg = (
+                    f"Invalid only_sources entry {src!r}; "
+                    f"expected canonical source in {sorted(ONLY_CANONICAL_SOURCES)}"
+                )
+                raise ValueError(msg)
+        only_filter = sorted(set(raw_only))
 
     gene_filter = tuple(genes) if genes is not None else None
     rsid_filter = tuple(rsids) if rsids is not None else None
@@ -388,6 +413,7 @@ def render_json(
             "build_evidence": diag.evidence() if diag is not None else None,
             "total_variants": result.total_variants,
             "skipped_lines": result.skipped_count,
+            "unplaced_contig_calls": result.unplaced_contig_calls,
             "gvcf": result.vcf_quality is not None and result.vcf_quality.is_gvcf,
             "vcf_quality": _vcf_quality_dict(result),
             "array_quality": _array_quality_dict(result),
@@ -410,6 +436,7 @@ def render_json(
             "genes": sorted(gene_filter) if gene_filter is not None else None,
             "rsids": sorted(rsid_filter) if rsid_filter is not None else None,
             "panel": panel_info,
+            "only": only_filter,
         },
         "clinvar": {
             "pathogenic_rows_scored_down": result.clinvar_scored_down,

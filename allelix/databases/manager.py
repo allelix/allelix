@@ -12,6 +12,7 @@ import logging
 import os
 import re
 import sqlite3
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -123,11 +124,93 @@ def open_url(
     return _HTTPS_OPENER.open(request, timeout=timeout)
 
 
-def _probe_failed(url: str, exc: Exception) -> None:
-    """Close an HTTP error's response and log why the probe failed, keeping its type."""
+def _probe_failed(url: str, exc: Exception, *, timeout: float | None = None) -> None:
+    """Close an HTTP error's response, log, and record a short user-facing reason."""
     if hasattr(exc, "close"):
         exc.close()
-    logger.debug("Freshness probe of %s failed: %s: %s", url, type(exc).__name__, exc)
+    reason = describe_probe_error(exc, timeout=timeout)
+    set_probe_failure_reason(reason)
+    logger.debug("Freshness probe of %s failed (%s): %s: %s", url, reason, type(exc).__name__, exc)
+
+
+_PROBE_STATE = threading.local()
+
+
+def set_probe_failure_reason(reason: str | None) -> None:
+    """Record the last probe failure reason on the current thread."""
+    _PROBE_STATE.last_failure_reason = reason
+
+
+def last_probe_failure_reason() -> str | None:
+    """Return the short user-facing reason from the most recent failed probe, or None."""
+    return getattr(_PROBE_STATE, "last_failure_reason", None)
+
+
+def _format_timeout_reason(timeout: float | None) -> str:
+    if timeout is None or timeout <= 0:
+        return "timed out"
+    secs = int(timeout) if float(timeout).is_integer() else timeout
+    return f"timed out after {secs} s"
+
+
+def describe_probe_error(exc: Exception, *, timeout: float | None = None) -> str:
+    """Classify a network/HTTP probe exception into a concise user-facing reason."""
+    import socket
+    import ssl
+
+    if isinstance(exc, urllib.error.HTTPError):
+        return f"HTTP {exc.code}"
+    if isinstance(exc, urllib.error.URLError):
+        is_url_error = True
+        target: object = exc.reason
+    else:
+        is_url_error = False
+        target = exc
+    if isinstance(target, ssl.SSLCertVerificationError) or (
+        isinstance(target, ssl.SSLError) and "certificate" in str(target).lower()
+    ):
+        return "TLS certificate not verified"
+    if isinstance(target, ssl.SSLError):
+        return "TLS handshake failed"
+    if isinstance(target, socket.gaierror):
+        return "DNS lookup failed"
+    if isinstance(target, (TimeoutError, socket.timeout)):
+        return _format_timeout_reason(timeout)
+    if isinstance(target, ConnectionRefusedError):
+        return "connection refused"
+    if isinstance(
+        target,
+        (
+            ConnectionResetError,
+            ConnectionAbortedError,
+            BrokenPipeError,
+            http.client.IncompleteRead,
+            http.client.BadStatusLine,
+            http.client.RemoteDisconnected,
+        ),
+    ):
+        return "connection reset"
+    if isinstance(target, str):
+        text = target.strip()
+        if "non-https" in text.lower():
+            return "refused redirect to non-HTTPS"
+        return text or "network error"
+    lowered = str(target).lower()
+    if "timed out" in lowered:
+        return _format_timeout_reason(timeout)
+    if "name or service not known" in lowered or "nodename nor servname" in lowered:
+        return "DNS lookup failed"
+    if "connection refused" in lowered:
+        return "connection refused"
+    if "connection reset" in lowered:
+        return "connection reset"
+    if "network is unreachable" in lowered:
+        return "network unreachable"
+    if "no route to host" in lowered:
+        return "no route to host"
+    if is_url_error:
+        return str(target) or "network error"
+    return "network error"
 
 
 def fetch_remote_text(
@@ -139,15 +222,17 @@ def fetch_remote_text(
     `None` as "can't verify" and falls through to a "skip with notice".
     Never raises.
     """
+    set_probe_failure_reason(None)
     try:
         request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         with open_url(request, timeout=timeout) as response:
             body = response.read() if max_bytes is None else response.read(max_bytes + 1)
             if max_bytes is not None and len(body) > max_bytes:
+                set_probe_failure_reason("response too large")
                 return None
             return body.decode("utf-8", errors="replace")
     except PROBE_ERRORS as exc:
-        _probe_failed(url, exc)
+        _probe_failed(url, exc, timeout=timeout)
         return None
 
 
@@ -160,12 +245,13 @@ def head_request_headers(
     and servers and CDNs spell them differently (``ETag``, ``etag``;
     ADR-0012). Returns None on any failure. Never raises.
     """
+    set_probe_failure_reason(None)
     try:
         request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT}, method="HEAD")
         with open_url(request, timeout=timeout) as response:
             return {name.lower(): value for name, value in response.headers.items()}
     except PROBE_ERRORS as exc:
-        _probe_failed(url, exc)
+        _probe_failed(url, exc, timeout=timeout)
         return None
 
 
@@ -1652,11 +1738,10 @@ def _write_clinvar_cache(
 def get_database_info(db_path: Path, name: str) -> DatabaseInfo | None:
     """Return version metadata for a cached database, or None if not present.
 
-    Tolerates older caches that lack ``remote_signal`` or
-    ``local_version_tag`` columns by falling back to progressively
-    simpler SELECTs.  Missing columns report as None; the next
-    ``db update`` self-heals via the annotator's migration path. The
-    file is opened read-only and never changed (ADR-0048). A cache in
+    Requires the current six-column ``database_versions`` schema (including
+    ``remote_signal`` and ``local_version_tag``); older pre-v1.5.0 layouts
+    without those columns return None so ``db update`` rebuilds them cleanly.
+    The file is opened read-only and never changed (ADR-0048). A cache in
     WAL mode is not opened at all, and reads as not present until the
     update step converts it.
     """
@@ -1664,8 +1749,6 @@ def get_database_info(db_path: Path, name: str) -> DatabaseInfo | None:
         return None
     try:
         with contextlib.closing(connect_readonly(db_path)) as conn:
-            remote_signal: str | None = None
-            local_version_tag: str | None = None
             try:
                 row = conn.execute(
                     "SELECT source_url, version, downloaded_at, record_count, "
@@ -1673,43 +1756,18 @@ def get_database_info(db_path: Path, name: str) -> DatabaseInfo | None:
                     "FROM database_versions WHERE name = ?",
                     (name,),
                 ).fetchone()
-                if row is None:
-                    return None
-                (
-                    source_url,
-                    version,
-                    downloaded_at,
-                    record_count,
-                    remote_signal,
-                    local_version_tag,
-                ) = row
-            except sqlite3.OperationalError:
-                try:
-                    row = conn.execute(
-                        "SELECT source_url, version, downloaded_at, record_count, "
-                        "remote_signal FROM database_versions WHERE name = ?",
-                        (name,),
-                    ).fetchone()
-                except sqlite3.OperationalError:
-                    try:
-                        row = conn.execute(
-                            "SELECT source_url, version, downloaded_at, record_count "
-                            "FROM database_versions WHERE name = ?",
-                            (name,),
-                        ).fetchone()
-                    except sqlite3.DatabaseError:
-                        return None
-                    if row is None:
-                        return None
-                    source_url, version, downloaded_at, record_count = row
-                except sqlite3.DatabaseError:
-                    return None
-                else:
-                    if row is None:
-                        return None
-                    source_url, version, downloaded_at, record_count, remote_signal = row
             except sqlite3.DatabaseError:
                 return None
+            if row is None:
+                return None
+            (
+                source_url,
+                version,
+                downloaded_at,
+                record_count,
+                remote_signal,
+                local_version_tag,
+            ) = row
             return DatabaseInfo(
                 source_url=source_url,
                 version=version,
@@ -1720,6 +1778,28 @@ def get_database_info(db_path: Path, name: str) -> DatabaseInfo | None:
             )
     except sqlite3.DatabaseError:
         return None
+
+
+def get_database_record_count(db_path: Path, name: str) -> int | None:
+    """Read ``record_count`` for ``name`` from ``database_versions`` (read-only).
+
+    Narrow helper for ADR-0053 refresh shrink-guards so pre-v1.5.0 caches
+    missing newer metadata columns still enforce the relative floor during
+    ``db update`` without weakening ``get_database_info()`` for runtime reads.
+    """
+    if not db_path.exists() or is_wal(db_path):
+        return None
+    try:
+        with contextlib.closing(connect_readonly(db_path)) as conn:
+            row = conn.execute(
+                "SELECT record_count FROM database_versions WHERE name = ?",
+                (name,),
+            ).fetchone()
+    except sqlite3.DatabaseError:
+        return None
+    if row is None or type(row[0]) is not int:
+        return None
+    return row[0]
 
 
 def _ensure_local_version_tag_column(conn: sqlite3.Connection) -> None:
@@ -1756,117 +1836,3 @@ def stamp_remote_signal(
         " ON CONFLICT(name) DO UPDATE SET remote_signal = excluded.remote_signal",
         (name, source_url, remote_signal),
     )
-
-
-def stamp_existing_clinvar_cache(db_path: Path) -> bool:
-    """One-shot migration: self-heal a ClinVar cache up to the current iv tag.
-
-    Self-heal is allowed ONLY when there is positive evidence the cache
-    was built by the current interpreter version. Absent that evidence
-    the function returns False and ``ClinVarAnnotator.is_ready()`` lets
-    ``db update`` reingest from upstream. Silent promotion of an
-    unknown-version cache is the failure mode this exists to prevent —
-    serving pre-format-change data labeled as fresh would be worse than
-    paying the redownload cost.
-
-    Decision matrix (for each ``database_versions`` row matching
-    ``clinvar%``):
-
-    +-----------------------+---------------------------+-------------------+
-    | local_version_tag     | remote_signal `|iv:N`     | Action            |
-    +=======================+===========================+===================+
-    | == CURRENT            | (any)                     | noop, return True |
-    +-----------------------+---------------------------+-------------------+
-    | != CURRENT (some N)   | (any)                     | return False      |
-    +-----------------------+---------------------------+-------------------+
-    | NULL                  | baked N == CURRENT        | self-heal: move   |
-    |                       |                           | tag to column,    |
-    |                       |                           | strip `|iv:`      |
-    +-----------------------+---------------------------+-------------------+
-    | NULL                  | baked N != CURRENT        | return False      |
-    +-----------------------+---------------------------+-------------------+
-    | NULL                  | no `|iv:` marker          | return False      |
-    +-----------------------+---------------------------+-------------------+
-
-    The bottom-right case is the v2.2 safety hole: a
-    pre-v2.0.1 cache (iv:1-era, NULL tag, no baked marker) skipping
-    straight to v2.2 used to get stamped as iv:CURRENT unconditionally —
-    serving old single-row VCF data labeled as fresh per-SCV TSV data.
-    Bumping to iv:3 made that promotion newly catastrophic because the
-    interpreter changed the data shape, not just the emit rules. NULL
-    tag with no marker is now treated as unknown legacy and reingests.
-
-    Returns True only when every clinvar row in the cache now carries
-    the current tag.
-    """
-    if not db_path.exists():
-        return False
-    import contextlib
-
-    from allelix.databases._versions import CLINVAR_INTERPRETER_VERSION
-
-    tag = f"iv:{CLINVAR_INTERPRETER_VERSION}"
-    with contextlib.closing(sqlite3.connect(db_path)) as conn:
-        _ensure_local_version_tag_column(conn)
-        try:
-            rows = conn.execute(
-                "SELECT name, remote_signal, local_version_tag "
-                "FROM database_versions WHERE name LIKE 'clinvar%'"
-            ).fetchall()
-        except sqlite3.OperationalError:
-            return False
-        if not rows:
-            return False
-        stamped = False
-        for name, sig, existing_tag in rows:
-            if existing_tag == tag:
-                continue
-            if existing_tag is not None:
-                # iv:N != iv:CURRENT — interpreter changed, reingest.
-                return False
-            # NULL tag: self-heal only if remote_signal carries a baked
-            # `|iv:N` marker matching CURRENT. No marker or mismatched
-            # N → unknown / wrong-version legacy → reingest.
-            baked = _parse_baked_iv(sig)
-            if baked != CLINVAR_INTERPRETER_VERSION:
-                return False
-            clean_signal = (sig or "").split("|iv:")[0]
-            conn.execute(
-                "UPDATE database_versions "
-                "SET remote_signal = ?, local_version_tag = ? WHERE name = ?",
-                (clean_signal, tag, name),
-            )
-            stamped = True
-        if stamped:
-            conn.commit()
-        return True
-
-
-def _parse_baked_iv(remote_signal: str | None) -> int | None:
-    """Extract the ``|iv:N`` suffix from a legacy ``remote_signal``, or None.
-
-    Pre-v2.0.1 caches baked the interpreter version into the
-    ``remote_signal`` column as ``"<sig>|iv:N"`` before
-    ``local_version_tag`` existed. This helper recovers ``N`` so the
-    caller can decide between self-heal and reingest. Returns None for
-    missing or malformed markers (caller treats as unknown).
-    """
-    return parse_baked_version(remote_signal, "iv")
-
-
-def parse_baked_version(remote_signal: str | None, kind: str) -> int | None:
-    """Extract ``N`` from a legacy ``|<kind>:N`` suffix in ``remote_signal``, or None.
-
-    Caches written before ``local_version_tag`` existed baked their
-    version into ``remote_signal`` (``|iv:N`` for ClinVar and ClinPGx,
-    ``|cv:N`` for the GWAS Catalog). None means no marker or a malformed
-    one: the cache's version is unknown.
-    """
-    marker = f"|{kind}:"
-    if not remote_signal or marker not in remote_signal:
-        return None
-    _, _, after = remote_signal.partition(marker)
-    head = after.split("|", 1)[0].strip()
-    if not head.isdigit():
-        return None
-    return int(head)

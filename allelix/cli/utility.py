@@ -40,7 +40,7 @@ from allelix.utils.build_detect import (
     BuildDecisionError,
     detect_build,
 )
-from allelix.utils.markup import literal
+from allelix.utils.markup import literal, warning_mark
 from allelix.utils.numbers import readable_int
 
 if TYPE_CHECKING:
@@ -203,8 +203,9 @@ def _stats_inner(
     _helpers._emit_build_notices(diag, banner=False)
 
     if hv_warnings:
+        mark = warning_mark(console)
         for line in format_warnings(hv_warnings):
-            console.print(f"  [red]⚠[/red] {literal(line)}")
+            console.print(f"  [red]{mark}[/red] {literal(line)}")
     if emitter is not None and counter.input_notices:
         for _code, message in counter.input_notices:
             console.print(f"[bold yellow]Warning:[/bold yellow] {literal(message)}")
@@ -1412,16 +1413,17 @@ def _maybe_print_vcf_index_hint(file_path: Path) -> None:
 def _shown_genotype(variant: Variant) -> str:
     """The genotype cell extract shows for ``variant``.
 
-    A real ALT beside a spanning deletion's ``*`` shows its known allele
-    first (``A/-``), in either ALT order and whichever GT slot holds it,
-    phased or not, as its split form's half call does. A file-declared
-    haploid call shows its single allele (``G``, not ``G/G``).
+    A real ALT beside a spanning deletion's ``*`` shows ``<ALT>/del``
+    (ADR-0076), in either ALT order and whichever GT slot holds it, phased or
+    not. A file-declared haploid call shows its single allele (``G``, not
+    ``G/G``).
     """
+    from allelix.models import DELETION_ALLELE_DISPLAY
+
     if variant.haploid and not variant.is_no_call:
         return variant.allele1
-    known, sep, other = variant.genotype.partition("/")
-    if variant.star_half and sep and known == "-" and other != "-":
-        return f"{other}/-"
+    if variant.star_half and variant.is_half_call:
+        return f"{variant.carried_pair[0]}/{DELETION_ALLELE_DISPLAY}"
     return variant.genotype
 
 
@@ -1967,6 +1969,9 @@ def export_plink_cmd(
     # table gives that rsID, which is the other ALT's, so a called heterozygote is never missing.
     for key in plink_names.own_alleles if plink_names is not None else ():
         record_alleles.pop(key, None)
+        if identity_map:
+            identity_map.pop(key, None)
+        gnomad_map.pop(key, None)
 
     try:
         counts = export_plink(
@@ -2074,7 +2079,7 @@ def schema_cmd(progress_events: bool) -> None:
     """Print the packaged JSON Schema for Allelix reports (stdout, read-only)."""
     from importlib import resources
 
-    filename = "progress_events_schema_v1.json" if progress_events else "report_schema_v18.json"
+    filename = "progress_events_schema_v1.json" if progress_events else "report_schema_v19.json"
     resource = resources.files("allelix.data").joinpath(filename)
     with resources.as_file(resource) as path:
         click.echo(path.read_text(encoding="utf-8"), nl=False)
