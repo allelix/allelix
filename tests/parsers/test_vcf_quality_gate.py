@@ -647,7 +647,7 @@ class TestGvcfHighValueStates:
             rsid: reason for rsid, (state, reason) in _EXPECTED_GVCF.items() if state == "no_call"
         }
         line = next(ln for ln in format_warnings(warnings) if ln.startswith("rs900720001"))
-        assert "[reference call with low genotype quality or no reads]" in line
+        assert "[reference call with low or missing genotype quality or no reads]" in line
 
     def test_a_variant_call_beats_a_no_call(self) -> None:
         from allelix.reports.high_value import HighValueSNP, scan_no_calls

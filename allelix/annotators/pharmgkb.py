@@ -643,104 +643,112 @@ class PharmGKBAnnotator(Annotator):
         relevant = [v for v in variants if not v.is_no_call and v.rsid in known_rsids]
         if not relevant:
             return
-        if self._reference_prefetch is not None:
-            self._reference_prefetch(relevant)
-        # Pre-filter per-variant: only candidates whose genotype is normalizable
-        # and that pass the ClinVar REF homref check.
-        candidates: list[tuple[Variant, str]] = []
-        for variant in relevant:
-            user_geno = _normalize_genotype(variant.allele1 + variant.allele2)
-            if user_geno is None:
-                continue
-            if is_clinvar_homref(variant, self._clinvar_ref_provider):
-                continue
-            candidates.append((variant, user_geno))
-
-        if not candidates:
-            return
-        rsids = sorted({v.rsid for v, _ in candidates})
-        palindromic_set: set[str] = set()
-        if self._palindromic_provider is not None:
-            palindromic_set = self._palindromic_provider(set(rsids))
-        site_genotypes = self._site_genotypes(rsids)
-        readings = self._site_readings([v for v, _ in candidates], site_genotypes)
-
-        conn = self._connection()
-        rows_by_rsid: dict[str, list[tuple]] = {}
-        for start in range(0, len(rsids), _BATCH_CHUNK):
-            chunk = rsids[start : start + _BATCH_CHUNK]
-            placeholders = ",".join("?" * len(chunk))
-            cursor = conn.execute(
-                f"SELECT rsid, genotype, gene, drugs, phenotype, phenotype_category, "
-                f"annotation_text, level_of_evidence, score, pgkb_annotation_id "
-                f"FROM pharmgkb_annotations "
-                f"WHERE rsid IN ({placeholders}) AND is_nonfinding = 0",
-                chunk,
-            )
-            for row in cursor:
-                rows_by_rsid.setdefault(row[0], []).append(row[1:])
-
-        for (variant, _user_geno), reading in zip(candidates, readings, strict=True):
-            rows = rows_by_rsid.get(variant.rsid)
-            if not rows:
-                continue
-            met = _genotypes_met(
-                variant,
-                site_genotypes.get(variant.rsid, []),
-                site_palindromic=variant.rsid in palindromic_set,
-                site_reading=reading,
-            )
-            if met is None:
-                self._ambiguous_strand_calls += 1
-                continue
-            user_diploid = diploid_label(variant)
-            for row in rows:
-                (
-                    geno,
-                    gene,
-                    drugs,
-                    phenotype,
-                    _phenotype_category,
-                    annotation_text,
-                    level_of_evidence,
-                    _score,
-                    pgkb_annotation_id,
-                ) = row
-                # ADR-0035: the genotypes this call meets by its one reading
-                # (``_genotypes_met``; see annotate()).
-                if geno.upper() not in met:
+        ref_owner = getattr(self._reference_prefetch, "__self__", None)
+        batch_scope = getattr(ref_owner, "batch_scope", None)
+        scope_ctx = batch_scope() if callable(batch_scope) else contextlib.nullcontext()
+        out: list[Annotation] = []
+        with scope_ctx:
+            if self._reference_prefetch is not None:
+                self._reference_prefetch(relevant)
+            # Pre-filter per-variant: only candidates whose genotype is normalizable
+            # and that pass the ClinVar REF homref check.
+            candidates: list[tuple[Variant, str]] = []
+            for variant in relevant:
+                user_geno = _normalize_genotype(variant.allele1 + variant.allele2)
+                if user_geno is None:
                     continue
-                sig_label = level_of_evidence.strip().lower() or "unknown"
-                description_parts = [f"ClinPGx: {drugs}"] if drugs else ["ClinPGx"]
-                if phenotype:
-                    description_parts.append(phenotype)
-                if annotation_text:
-                    description_parts.append(annotation_text)
-                description = " — ".join(description_parts)
-                references = (
-                    [f"pharmgkb:annotation/{pgkb_annotation_id}"] if pgkb_annotation_id else []
+                if is_clinvar_homref(variant, self._clinvar_ref_provider):
+                    continue
+                candidates.append((variant, user_geno))
+
+            if not candidates:
+                return
+            rsids = sorted({v.rsid for v, _ in candidates})
+            palindromic_set: set[str] = set()
+            if self._palindromic_provider is not None:
+                palindromic_set = self._palindromic_provider(set(rsids))
+            site_genotypes = self._site_genotypes(rsids)
+            readings = self._site_readings([v for v, _ in candidates], site_genotypes)
+
+            conn = self._connection()
+            rows_by_rsid: dict[str, list[tuple]] = {}
+            for start in range(0, len(rsids), _BATCH_CHUNK):
+                chunk = rsids[start : start + _BATCH_CHUNK]
+                placeholders = ",".join("?" * len(chunk))
+                cursor = conn.execute(
+                    f"SELECT rsid, genotype, gene, drugs, phenotype, phenotype_category, "
+                    f"annotation_text, level_of_evidence, score, pgkb_annotation_id "
+                    f"FROM pharmgkb_annotations "
+                    f"WHERE rsid IN ({placeholders}) AND is_nonfinding = 0",
+                    chunk,
                 )
-                alt, reference_carries_alt = carried_alt(
-                    variant, variant.allele1, variant.allele2, self._normal_allele_provider
+                for row in cursor:
+                    rows_by_rsid.setdefault(row[0], []).append(row[1:])
+
+            for (variant, _user_geno), reading in zip(candidates, readings, strict=True):
+                rows = rows_by_rsid.get(variant.rsid)
+                if not rows:
+                    continue
+                met = _genotypes_met(
+                    variant,
+                    site_genotypes.get(variant.rsid, []),
+                    site_palindromic=variant.rsid in palindromic_set,
+                    site_reading=reading,
                 )
-                yield Annotation(
-                    source=self.name,
-                    rsid=variant.rsid,
-                    significance=f"pharmgkb_loe_{sig_label}",
-                    category="pharma",
-                    magnitude=_magnitude(level_of_evidence),
-                    description=description,
-                    attribution=self.attribution,
-                    genotype_match=user_diploid,
-                    references=references,
-                    condition=phenotype or "",
-                    gene=gene or "",
-                    alt=alt,
-                    locus_ref=variant.ref,
-                    reference_carries_alt=reference_carries_alt,
-                    carried_alleles=(variant.allele1, variant.allele2),
-                    locus=variant_locus(variant),
-                )
+                if met is None:
+                    self._ambiguous_strand_calls += 1
+                    continue
+                user_diploid = diploid_label(variant)
+                for row in rows:
+                    (
+                        geno,
+                        gene,
+                        drugs,
+                        phenotype,
+                        _phenotype_category,
+                        annotation_text,
+                        level_of_evidence,
+                        _score,
+                        pgkb_annotation_id,
+                    ) = row
+                    # ADR-0035: the genotypes this call meets by its one reading
+                    # (``_genotypes_met``; see annotate()).
+                    if geno.upper() not in met:
+                        continue
+                    sig_label = level_of_evidence.strip().lower() or "unknown"
+                    description_parts = [f"ClinPGx: {drugs}"] if drugs else ["ClinPGx"]
+                    if phenotype:
+                        description_parts.append(phenotype)
+                    if annotation_text:
+                        description_parts.append(annotation_text)
+                    description = " — ".join(description_parts)
+                    references = (
+                        [f"pharmgkb:annotation/{pgkb_annotation_id}"] if pgkb_annotation_id else []
+                    )
+                    alt, reference_carries_alt = carried_alt(
+                        variant, variant.allele1, variant.allele2, self._normal_allele_provider
+                    )
+                    out.append(
+                        Annotation(
+                            source=self.name,
+                            rsid=variant.rsid,
+                            significance=f"pharmgkb_loe_{sig_label}",
+                            category="pharma",
+                            magnitude=_magnitude(level_of_evidence),
+                            description=description,
+                            attribution=self.attribution,
+                            genotype_match=user_diploid,
+                            references=references,
+                            condition=phenotype or "",
+                            gene=gene or "",
+                            alt=alt,
+                            locus_ref=variant.ref,
+                            reference_carries_alt=reference_carries_alt,
+                            carried_alleles=(variant.allele1, variant.allele2),
+                            locus=variant_locus(variant),
+                        )
+                    )
+        yield from out
 
 
 def _genotypes_met(

@@ -42,11 +42,9 @@ def test_clean_no_owned_files_preserves_path_at_optional_suffix(
         assert (data / "unrelated.txt").read_bytes() == b"keep me\n"
         assert "Kept 1 item(s) allelix did not create: unrelated.txt." in result.output
     else:
-        import sys
+        from allelix.databases.staging import CACHE_LOCK_FILENAME
 
-        from allelix.databases.staging import WIN32_LOCK_FILENAME
-
-        ignored = {WIN32_LOCK_FILENAME} if sys.platform == "win32" else set()
+        ignored = {CACHE_LOCK_FILENAME}
         assert [p.name for p in data.iterdir() if p.name not in ignored] == []
 
 

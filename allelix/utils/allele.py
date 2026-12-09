@@ -408,9 +408,8 @@ STRAND_ABSTAIN_REASONS: tuple[str, ...] = (
     STRAND_BOTH_FIT,
     STRAND_NO_FIT,
 )
-# GWAS only (2.8): odds-raising rows of one variant and trait whose kept rows
-# read as two different forward alleles, so none is assessed. Counts cache
-# rows in this run, apart from the release's source-row ``direction_conflict``.
+# GWAS only: odds-raising rows of one variant and trait excluded at runtime
+# because studies read as different forward alleles (minority or tied rows).
 STRAND_FORWARD_CONFLICT = "forward_conflict"
 _BASES = frozenset("ACGT")
 

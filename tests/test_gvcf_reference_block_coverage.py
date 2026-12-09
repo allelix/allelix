@@ -1386,3 +1386,75 @@ def test_vcf_out_valid_padded_row_keeps_clinvar_ref_beside_foreign_single_base_s
     assert "ALLELIX_CLINVAR_REF=" in written[0][7]
     assert "ALLELIX_CLINVAR_REF=" not in written[1][7]
     assert "ALLELIX_CLINVAR_REF=" not in written[2][7]
+
+
+@pytest.mark.parametrize(
+    ("info_val", "fmt_fast", "sample_fast", "fmt_slow", "sample_slow", "min_gq", "expect_low"),
+    [
+        # Positive INFO/MinDP with GQ >= min_gq passes on both paths.
+        ("END=110;MinDP=12", "GT:GQ", "0/0:40", "GQ:GT", "40:0/0", 20, False),
+        # INFO/MinDP=0 fails closed.
+        ("END=110;MinDP=0", "GT:GQ", "0/0:40", "GQ:GT", "40:0/0", 20, True),
+        # FORMAT/MIN_DP takes precedence over INFO/MinDP (0 fails closed even with MinDP=12).
+        (
+            "END=110;MinDP=12",
+            "GT:GQ:MIN_DP",
+            "0/0:40:0",
+            "GQ:GT:MIN_DP",
+            "40:0/0:0",
+            20,
+            True,
+        ),
+        # FORMAT/DP takes precedence over INFO/MinDP (0 fails closed even with MinDP=12).
+        ("END=110;MinDP=12", "GT:GQ:DP", "0/0:40:0", "GQ:GT:DP", "40:0/0:0", 20, True),
+        # FORMAT/DP='.' falls through to INFO/MinDP=12 -> passes.
+        ("END=110;MinDP=12", "GT:GQ:DP", "0/0:40:.", "GQ:GT:DP", "40:0/0:.", 20, False),
+        # GQ-less bcftools block fails closed at default --min-gq 20, passes at --min-gq 0.
+        ("END=110;MinDP=12", "GT", "0/0", "FT:GT", "PASS:0/0", 20, True),
+        ("END=110;MinDP=12", "GT", "0/0", "FT:GT", "PASS:0/0", 0, False),
+        # Malformed, bare, duplicate, prefixed, and dot INFO/MinDP tokens all fail closed.
+        ("END=110;MinDP=abc", "GT:GQ", "0/0:40", "GQ:GT", "40:0/0", 20, True),
+        ("END=110;MinDP", "GT:GQ", "0/0:40", "GQ:GT", "40:0/0", 20, True),
+        ("END=110;MinDP=12;MinDP=15", "GT:GQ", "0/0:40", "GQ:GT", "40:0/0", 20, True),
+        ("END=110;XMinDP=12", "GT:GQ", "0/0:40", "GQ:GT", "40:0/0", 20, True),
+        ("END=110;MinDP=.", "GT:GQ", "0/0:40", "GQ:GT", "40:0/0", 20, True),
+    ],
+)
+def test_gvcf_info_mindp_fallback_fast_and_slow_parity(
+    tmp_path: Path,
+    info_val: str,
+    fmt_fast: str,
+    sample_fast: str,
+    fmt_slow: str,
+    sample_slow: str,
+    min_gq: int,
+    expect_low: bool,
+) -> None:
+    """INFO/MinDP fallback matches identically across fast and slow gVCF block quality gates."""
+    from array import array
+
+    from allelix.parsers.vcf import _block_low_confidence, _block_low_confidence_fast
+
+    cols_fast = ["1", "100", ".", "A", "<*>", ".", "PASS", info_val, fmt_fast, sample_fast]
+    cols_slow = ["1", "100", ".", "A", "<*>", ".", "PASS", info_val, fmt_slow, sample_slow]
+    slow_fields = dict(zip(fmt_slow.split(":"), sample_slow.split(":"), strict=True))
+    assert _block_low_confidence(slow_fields, min_gq, info_val) is expect_low
+    assert _block_low_confidence_fast(cols_fast, 0, min_gq) is expect_low
+    assert _block_low_confidence_fast(cols_slow, 0, min_gq) is expect_low
+
+    p_fast = _write_gvcf(tmp_path / "mindp_fast.g.vcf", "GRCh37", ["\t".join(cols_fast)])
+    p_slow = _write_gvcf(tmp_path / "mindp_slow.g.vcf", "GRCh37", ["\t".join(cols_slow)])
+    pf = VcfParser(min_gq=min_gq)
+    ps = VcfParser(min_gq=min_gq)
+    for p in (pf, ps):
+        p.watch({("1", 105)}, set())
+        p.watch_reference_targets({}, block_loci={"1": array("q", [105])})
+    assert list(pf.parse(p_fast)) == list(ps.parse(p_slow)) == []
+    sf, ss = pf.quality_stats, ps.quality_stats
+    assert sf.gvcf_block_target_calls == ss.gvcf_block_target_calls == (0 if expect_low else 1)
+    assert (
+        sf.gvcf_block_low_quality_targets
+        == ss.gvcf_block_low_quality_targets
+        == (1 if expect_low else 0)
+    )
+    assert pf.gvcf_block_hits == ps.gvcf_block_hits

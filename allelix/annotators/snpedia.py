@@ -540,48 +540,61 @@ class SNPediaAnnotator(Annotator):
         relevant = [v for v in variants if not v.is_no_call and v.rsid.lower() in known_rsids]
         if not relevant:
             return
-        if self._reference_prefetch is not None:
-            self._reference_prefetch(relevant)
-        candidates: list[tuple[Variant, str, str, tuple[str, str]]] = []
-        for variant in relevant:
-            candidate = self._candidate(variant)
-            if candidate is not None:
-                candidates.append((variant, *candidate))
+        ref_owner = getattr(self._reference_prefetch, "__self__", None)
+        batch_scope = getattr(ref_owner, "batch_scope", None)
+        scope_ctx = batch_scope() if callable(batch_scope) else contextlib.nullcontext()
+        out: list[Annotation] = []
+        with scope_ctx:
+            if self._reference_prefetch is not None:
+                self._reference_prefetch(relevant)
+            candidates: list[tuple[Variant, str, str, tuple[str, str]]] = []
+            for variant in relevant:
+                candidate = self._candidate(variant)
+                if candidate is not None:
+                    candidates.append((variant, *candidate))
 
-        if not candidates:
-            return
-        rsids = list({snp_id for _, snp_id, _, _ in candidates})
+            if not candidates:
+                return
+            rsids = list({snp_id for _, snp_id, _, _ in candidates})
 
-        conn = self._connection()
-        rows_by_rsid: dict[str, list[tuple]] = {}
-        for start in range(0, len(rsids), _BATCH_CHUNK):
-            chunk = rsids[start : start + _BATCH_CHUNK]
-            placeholders = ",".join("?" * len(chunk))
-            cursor = conn.execute(
-                f"SELECT rsid, allele1, allele2, magnitude, repute, summary, gene, "
-                f"orientation "
-                f"FROM snpedia_genotypes WHERE rsid IN ({placeholders})",
-                chunk,
-            )
-            for row in cursor:
-                rows_by_rsid.setdefault(row[0], []).append(row[1:])
+            conn = self._connection()
+            rows_by_rsid: dict[str, list[tuple]] = {}
+            for start in range(0, len(rsids), _BATCH_CHUNK):
+                chunk = rsids[start : start + _BATCH_CHUNK]
+                placeholders = ",".join("?" * len(chunk))
+                cursor = conn.execute(
+                    f"SELECT rsid, allele1, allele2, magnitude, repute, summary, gene, "
+                    f"orientation "
+                    f"FROM snpedia_genotypes WHERE rsid IN ({placeholders})",
+                    chunk,
+                )
+                for row in cursor:
+                    rows_by_rsid.setdefault(row[0], []).append(row[1:])
 
-        sites_by_build: dict[str, dict[str, ForwardSite] | None] = {}
-        for build in {variant.build for variant, *_ in candidates}:
-            wanted = {
-                snp_id
-                for variant, snp_id, _, _ in candidates
-                if variant.build == build and snp_id in rows_by_rsid
-            }
-            sites_by_build[build] = self._forward_sites(wanted, build)
+            sites_by_build: dict[str, dict[str, ForwardSite] | None] = {}
+            for build in {variant.build for variant, *_ in candidates}:
+                wanted = {
+                    snp_id
+                    for variant, snp_id, _, _ in candidates
+                    if variant.build == build and snp_id in rows_by_rsid
+                }
+                sites_by_build[build] = self._forward_sites(wanted, build)
 
-        for variant, snp_id, snp_url_path, sorted_alleles in candidates:
-            rows = rows_by_rsid.get(snp_id)
-            if not rows:
-                continue
-            yield from self._annotations_for(
-                variant, snp_id, snp_url_path, sorted_alleles, rows, sites_by_build[variant.build]
-            )
+            for variant, snp_id, snp_url_path, sorted_alleles in candidates:
+                rows = rows_by_rsid.get(snp_id)
+                if not rows:
+                    continue
+                out.extend(
+                    self._annotations_for(
+                        variant,
+                        snp_id,
+                        snp_url_path,
+                        sorted_alleles,
+                        rows,
+                        sites_by_build[variant.build],
+                    )
+                )
+        yield from out
 
     def _annotations_for(
         self,

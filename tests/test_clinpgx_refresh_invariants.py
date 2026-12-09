@@ -54,11 +54,9 @@ def _built(tmp_path, kind):
 
 
 def _snapshot(data):
-    import sys
+    from allelix.databases.staging import CACHE_LOCK_FILENAME
 
-    from allelix.databases.staging import WIN32_LOCK_FILENAME
-
-    ignored = {WIN32_LOCK_FILENAME} if sys.platform == "win32" else set()
+    ignored = {CACHE_LOCK_FILENAME}
     return {
         p.name: (p.stat().st_mtime_ns, hashlib.sha256(p.read_bytes()).hexdigest())
         for p in data.iterdir()

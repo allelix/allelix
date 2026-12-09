@@ -1209,7 +1209,6 @@ def render_formula(
         f'  sha256 "{sha256}"\n'
         '  license "AGPL-3.0-or-later"\n'
         "\n"
-        '  depends_on "libyaml"\n'
         '  depends_on "python@3.12"\n'
         f"{resources_section}"
         "\n"

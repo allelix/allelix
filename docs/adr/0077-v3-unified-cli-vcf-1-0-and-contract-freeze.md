@@ -93,7 +93,7 @@ splice predictors:
   baselines. Document in `docs/formats.md` that additive `v3.x` keys (such as
   future `pgx_diplotypes` or splice scores) bump monotonic `schema_version`
   (`"19"` -> `"20"`) inside `3.x` minors without breaking SemVer.
-- **Exact JSON `v19` schema additions (under `"additionalProperties": false`):**
+- **Exact JSON `v19` schema additions (`"additionalProperties": false` enforced on the root object and all `v19`-modified objects: `input`, `input.vcf_quality`, `sources[]`, `filters`, `annotations[]`):**
 
 | Parent Object | Field Name | JSON Schema Type | Required | Semantics |
 |---|---|---|---|---|

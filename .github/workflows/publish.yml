@@ -191,7 +191,13 @@ jobs:
           python-version: "3.12"
 
       - name: Install formula resolver dependency (packaging)
-        run: python -m pip install --quiet packaging
+        run: |
+          set -euo pipefail
+          cat <<'REQ' > "$RUNNER_TEMP/homebrew-deps.txt"
+          packaging==26.4 \
+            --hash=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2
+          REQ
+          python -m pip install --quiet --require-hashes --only-binary=:all: -r "$RUNNER_TEMP/homebrew-deps.txt"
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
@@ -262,26 +268,25 @@ jobs:
           echo "SDIST_SHA256=$EXPECTED_SHA" >> "$GITHUB_ENV"
           echo "Verified PyPI sdist $SDIST_URL ($EXPECTED_SHA)."
 
-      - name: Check tap formula version, render Formula/allelix.rb, and publish
-        env:
-          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+      - name: Check tap formula version and render Formula/allelix.rb
+        id: render
         run: |
           set -euo pipefail
           TAP_DIR="$RUNNER_TEMP/homebrew-tap"
-          if [ -n "$HOMEBREW_TAP_TOKEN" ]; then
-            git clone https://github.com/allelix/homebrew-tap.git "$TAP_DIR"
-            mkdir -p "$TAP_DIR/Formula"
-            CHECK_RESULT="$(python scripts/render_homebrew_formula.py \
-              --check-existing-formula "$TAP_DIR/Formula/allelix.rb" \
-              --version "$VERSION")"
-            if [[ "$CHECK_RESULT" == SAME:* ]]; then
-              echo "::notice::Formula/allelix.rb is already at v${CHECK_RESULT#SAME:}; skipping live PyPI resolution and tap push."
-              exit 0
-            fi
-            if [[ "$CHECK_RESULT" == DOWNGRADE:* ]]; then
-              echo "::notice::Existing tap formula (${CHECK_RESULT#DOWNGRADE:}) is newer than $VERSION; refusing to downgrade."
-              exit 0
-            fi
+          git clone https://github.com/allelix/homebrew-tap.git "$TAP_DIR"
+          mkdir -p "$TAP_DIR/Formula"
+          CHECK_RESULT="$(python scripts/render_homebrew_formula.py \
+            --check-existing-formula "$TAP_DIR/Formula/allelix.rb" \
+            --version "$VERSION")"
+          if [[ "$CHECK_RESULT" == SAME:* ]]; then
+            echo "::notice::Formula/allelix.rb is already at v${CHECK_RESULT#SAME:}; skipping live PyPI resolution and tap push."
+            echo "should_push=0" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [[ "$CHECK_RESULT" == DOWNGRADE:* ]]; then
+            echo "::notice::Existing tap formula (${CHECK_RESULT#DOWNGRADE:}) is newer than $VERSION; refusing to downgrade."
+            echo "should_push=0" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           python scripts/render_homebrew_formula.py \
             --version "$VERSION" \
@@ -289,10 +294,20 @@ jobs:
             --sha256 "$SDIST_SHA256" \
             --resolve-pypi \
             --output "$RUNNER_TEMP/allelix.rb"
+          ruby -c "$RUNNER_TEMP/allelix.rb"
+          echo "should_push=1" >> "$GITHUB_OUTPUT"
+
+      - name: Publish Formula/allelix.rb to allelix/homebrew-tap
+        if: ${{ steps.render.outputs.should_push == '1' }}
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          set -euo pipefail
           if [ -z "$HOMEBREW_TAP_TOKEN" ]; then
             echo "::notice::HOMEBREW_TAP_TOKEN secret is not configured; rendered Formula/allelix.rb cleanly and skipping tap push."
             exit 0
           fi
+          TAP_DIR="$RUNNER_TEMP/homebrew-tap"
           cp "$RUNNER_TEMP/allelix.rb" "$TAP_DIR/Formula/allelix.rb"
           cd "$TAP_DIR"
           git config user.name "allelix-release-bot"

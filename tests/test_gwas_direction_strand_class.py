@@ -270,7 +270,8 @@ def test_the_guard_note_is_shown_apart_from_the_release_count(tmp_path):
     assert result.exit_code == 0, result.output
     text = " ".join(result.output.split())
     assert (
-        "2 GWAS Catalog rows were not assessed: rows for the same variant and trait name "
-        "different alleles on the forward strand."
+        "2 GWAS Catalog rows were excluded: rows for the same variant and trait name "
+        "different alleles on the forward strand (when a majority allele exists, its "
+        "rows are kept and only minority rows are excluded)."
     ) in text
     assert "rows were left out: other rows" not in text  # the release count is 0 here

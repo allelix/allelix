@@ -463,7 +463,6 @@ def test_exact_or_text_preserved_and_corrupt_vote_table_fails_closed(tmp_path: P
     import sqlite3
 
     from allelix.databases.cache_state import CacheState
-    from allelix.databases.gwas_loader import schema_is_current
 
     data = tmp_path / "data"
     rs = "rs770050"
@@ -511,7 +510,6 @@ def test_exact_or_text_preserved_and_corrupt_vote_table_fails_closed(tmp_path: P
             "rsid TEXT, group_kind TEXT, group_value TEXT, risk_allele TEXT, bad_col INTEGER)"
         )
         conn.commit()
-    assert not schema_is_current(db)
     with (
         RsidIdentityAnnotator(data) as ident,
         GWASCatalogAnnotator(

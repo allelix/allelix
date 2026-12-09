@@ -120,8 +120,12 @@ def test_nonclinvar_readonly_cache_stops_before_download(
     monkeypatch.setattr(annotator, "setup", forbidden)
     cache = case.data / "gnomad.sqlite"
     cache.chmod(0o444)
+    from allelix.databases.staging import CACHE_LOCK_FILENAME
+
     before = rc_snapshot(case.root)
     result = case.invoke(["db", "update", "--data-dir", case.data, "--force"])
     assert not calls, result.output
     rc_clean_error(result, cache)
-    assert rc_snapshot(case.root) == before
+    after = rc_snapshot(case.root)
+    after.pop(f"data/{CACHE_LOCK_FILENAME}", None)
+    assert after == before

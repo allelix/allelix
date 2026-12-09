@@ -21,8 +21,8 @@ from allelix.databases import resolve_data_dir
 from allelix.databases.cache_state import CacheState
 from allelix.databases.manager import compare_signals
 from allelix.databases.staging import (
+    CACHE_LOCK_FILENAME,
     STAGING_MARKER_FILENAME,
-    WIN32_LOCK_FILENAME,
     CacheLockError,
     cache_exclusive_lock,
     cache_update_lock,
@@ -35,6 +35,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from allelix.annotators.base import Annotator
+    from allelix.config import AllelixConfig
 
 
 @main.group()
@@ -72,12 +73,6 @@ def _source_skip_lines(annotator: Annotator) -> list[str]:
         f"is not the row's own SNP's: other_snp {counts['other_snp']:,}, "
         f"unattributed {counts['unattributed']:,} (not in the record count)"
     ]
-    # Counted since cv:5; a cache built before has none.
-    if "direction_conflict" in counts:
-        lines.append(
-            f"direction_conflict: {counts['direction_conflict']:,} rows (odds-raising rows "
-            "naming a different allele from most rows for the same variant and trait)"
-        )
     return lines
 
 
@@ -255,7 +250,11 @@ def _db_update_inner(
 
     import contextlib
 
+    from allelix.config import load_config
     from allelix.databases.cache_state import directory_writable
+
+    # Validate config.toml before touching the data directory (including lock creation).
+    cfg = load_config(resolved)
 
     lock_cm = (
         cache_update_lock(resolved, on_exclusive=lambda: _sweep_dead_staging(resolved))
@@ -265,6 +264,7 @@ def _db_update_inner(
     with lock_cm:
         _db_update_locked(
             resolved=resolved,
+            cfg=cfg,
             force=force,
             no_gnomad=no_gnomad,
             no_alphamissense=no_alphamissense,
@@ -279,6 +279,7 @@ def _db_update_inner(
 def _db_update_locked(
     *,
     resolved: Path,
+    cfg: AllelixConfig,
     force: bool,
     no_gnomad: bool,
     no_alphamissense: bool,
@@ -288,11 +289,6 @@ def _db_update_locked(
     allow_clinvar_shrink: bool,
     accept_cadd_license: bool = False,
 ) -> None:
-
-    from allelix.config import load_config
-
-    cfg = load_config(resolved)
-
     clinvar_builds = _helpers._resolve_clinvar_builds(build)
     failed: list[str] = []
     update_switched_off: set[str] = set()
@@ -899,7 +895,7 @@ def _sweep_dead_staging(resolved: Path) -> int:
     owned_caches = frozenset(_owned_cache_names())
     swept = 0
     for entry in sorted(resolved.iterdir()):
-        if entry.name == WIN32_LOCK_FILENAME:
+        if entry.name == CACHE_LOCK_FILENAME:
             continue
         is_file_like = entry.is_symlink() or not entry.is_dir()
         if is_file_like:
@@ -942,7 +938,7 @@ def _clean_plan(resolved: Path, *, keep_cadd: bool) -> tuple[list[Path], list[Pa
     remove: list[Path] = []
     keep: list[Path] = []
     for entry in sorted(resolved.iterdir()):
-        if entry.name == WIN32_LOCK_FILENAME:
+        if entry.name == CACHE_LOCK_FILENAME:
             continue
         is_file_like = entry.is_symlink() or not entry.is_dir()
         base = _owned_base(entry.name, finals) if is_file_like else None
@@ -1033,8 +1029,6 @@ def db_clean(
     for scripted use.
     """
     import contextlib
-    import os
-    import shutil
 
     from allelix.databases.cache_state import directory_writable
 
@@ -1053,8 +1047,6 @@ def db_clean(
                 dry_run=dry_run,
                 keep_cadd=keep_cadd,
                 skip_confirm=skip_confirm,
-                os_mod=os,
-                shutil_mod=shutil,
             )
     except CacheLockError as exc:
         raise click.ClickException(
@@ -1069,12 +1061,9 @@ def _db_clean_locked(
     dry_run: bool,
     keep_cadd: bool,
     skip_confirm: bool,
-    os_mod: object,
-    shutil_mod: object,
 ) -> None:
     import shutil
 
-    del os_mod, shutil_mod
     entries, kept = _clean_plan(resolved, keep_cadd=keep_cadd)
     kept_note = ""
     # A staging-shaped folder that is kept may be an interrupted update's, or

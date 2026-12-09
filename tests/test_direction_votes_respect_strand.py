@@ -129,10 +129,12 @@ def test_runtime_conflict_is_independent_of_the_carried_allele(tmp_path, build, 
 
 @pytest.mark.parametrize("build,pos", [("GRCh37", P37), ("GRCh38", P38)])
 def test_current_cache_tag_requires_the_new_vote(tmp_path, build, pos):
-    from allelix.databases.gwas_loader import _CATEGORIZER_VERSION, schema_is_current
+    from allelix.annotators.gwas import GWASCatalogAnnotator
+    from allelix.databases.gwas_loader import _CATEGORIZER_VERSION
 
     data = caches(tmp_path / "data", gwas=[(R1, "A")])
     assert _CATEGORIZER_VERSION == 8
     with contextlib.closing(sqlite3.connect(data / "gwas.sqlite")) as con, con:
         con.execute("UPDATE database_versions SET local_version_tag='cv:5' WHERE name='gwas'")
-    assert not schema_is_current(data / "gwas.sqlite")
+    with GWASCatalogAnnotator(data) as ann:
+        assert not ann.cache_status().ready

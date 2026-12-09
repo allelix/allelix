@@ -131,9 +131,9 @@ def test_db_clean_refuses_while_writer_lock_held_and_releases_on_sigkill(tmp_pat
     # After kill, db clean acquires exclusive lock cleanly and leaves data_dir spotless
     res_after = CliRunner().invoke(main, ["db", "clean", "--data-dir", str(data), "--yes"])
     assert res_after.exit_code == 0, res_after.output
-    from allelix.databases.staging import WIN32_LOCK_FILENAME
+    from allelix.databases.staging import CACHE_LOCK_FILENAME
 
-    ignored = {WIN32_LOCK_FILENAME} if sys.platform == "win32" else set()
+    ignored = {CACHE_LOCK_FILENAME}
     assert [p.name for p in data.iterdir() if p.name not in ignored] == []
 
 
@@ -727,12 +727,13 @@ def test_cache_lock_retries_on_inode_mismatch_and_cleans_up_on_callback_error(
 
     data = tmp_path / "data"
     data.mkdir()
+    lock_path = data / staging.CACHE_LOCK_FILENAME
     real_stat = os.stat
     calls = {"n": 0}
 
     def _flaky_stat(path: object, *args: object, **kwargs: object) -> os.stat_result:
         res = real_stat(path, *args, **kwargs)  # type: ignore[arg-type]
-        if Path(path) == data and calls["n"] == 0:  # type: ignore[arg-type]
+        if Path(path) == lock_path and calls["n"] == 0:  # type: ignore[arg-type]
             calls["n"] += 1
             return os.stat_result((res.st_mode, res.st_ino + 1, *res[2:]))
         return res
@@ -752,20 +753,20 @@ def test_cache_lock_retries_on_inode_mismatch_and_cleans_up_on_callback_error(
     with staging.cache_exclusive_lock(data):
         pass
 
-    # If data_dir vanishes mid-race before os.stat(data_dir), _open_and_lock recreates and retries.
+    # If lock file vanishes mid-race before os.stat, _open_and_lock recreates and retries.
     fnf_calls = {"n": 0}
 
     def _fnf_once(path: object, *args: object, **kwargs: object) -> os.stat_result:
-        if Path(path) == data:  # type: ignore[arg-type]
+        if Path(path) == lock_path:  # type: ignore[arg-type]
             fnf_calls["n"] += 1
-            if fnf_calls["n"] == 2:
+            if fnf_calls["n"] == 1:
                 raise FileNotFoundError(str(path))
         return real_stat(path, *args, **kwargs)  # type: ignore[arg-type]
 
     monkeypatch.setattr(staging.os, "stat", _fnf_once)
     with staging.cache_writer_lock(data):
         if sys.platform != "win32":
-            assert fnf_calls["n"] >= 3
+            assert fnf_calls["n"] >= 2
 
 
 def test_db_update_sweep_preserves_unmarked_user_backup_matching_staging_shape(
@@ -1134,6 +1135,7 @@ def test_posix_open_and_lock_does_not_double_close_on_mkdir_permission_error(
 
     data = tmp_path / "data"
     data.mkdir()
+    lock_path = data / staging.CACHE_LOCK_FILENAME
     closed_fds: list[int] = []
     real_open = os.open
     real_close = os.close
@@ -1144,7 +1146,7 @@ def test_posix_open_and_lock_does_not_double_close_on_mkdir_permission_error(
 
     def _spy_open(path: object, flags: int, *args: object, **kwargs: object) -> int:
         nonlocal opened
-        if Path(str(path)) == data:
+        if Path(str(path)) == lock_path:
             opened = True
         return real_open(path, flags, *args, **kwargs)  # type: ignore[arg-type]
 
@@ -1154,9 +1156,9 @@ def test_posix_open_and_lock_does_not_double_close_on_mkdir_permission_error(
 
     def _vanishing_stat(path: object, *args: object, **kwargs: object) -> os.stat_result:
         nonlocal vanished
-        if opened and not vanished and Path(str(path)) == data:
+        if opened and not vanished and Path(str(path)) == lock_path:
             vanished = True
-            raise FileNotFoundError("directory vanished")
+            raise FileNotFoundError("lock vanished")
         return real_stat(path, *args, **kwargs)  # type: ignore[arg-type]
 
     def _denied_mkdir(self: Path, *args: object, **kwargs: object) -> None:
@@ -1352,3 +1354,77 @@ def test_staging_cleanup_sweeps_integrity_sidecars_and_snpedia_skips_throwaway_s
     )
     assert staged_db.is_file()
     assert not integrity_stamp_path(staged_db).exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX NFS-safe flock locking")
+@pytest.mark.parametrize("err_code", [errno.ENOSYS, errno.EOPNOTSUPP, errno.ENOLCK])
+def test_posix_cache_lock_uses_writable_lockfile_and_handles_unsupported_fs(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    err_code: int,
+) -> None:
+    """POSIX opens .allelix.lock O_CREAT|O_RDWR; unsupported FS warns & skips on_exclusive."""
+    import logging
+
+    from allelix.databases import staging
+
+    data = tmp_path / "data"
+    data.mkdir()
+    lock_path = data / staging.CACHE_LOCK_FILENAME
+
+    # 1. Verify POSIX opens regular .allelix.lock with O_CREAT | O_RDWR (NFS-safe).
+    seen_flags: list[tuple[Path, int]] = []
+    real_open = os.open
+
+    def _spy_open(path: object, flags: int, *args: object, **kwargs: object) -> int:
+        seen_flags.append((Path(str(path)), flags))
+        return real_open(path, flags, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(staging.os, "open", _spy_open)
+    with staging.cache_writer_lock(data):
+        assert lock_path.is_file()
+    assert seen_flags == [(lock_path, os.O_CREAT | os.O_RDWR)]
+    monkeypatch.setattr(staging.os, "open", real_open)
+
+    # 2. Unsupported locking errno logs warning and yields cleanly across all 3 lock contexts,
+    #    skipping on_exclusive in cache_update_lock (fail-safe when exclusivity is unverified).
+    def _unsupported_lock(
+        _fd: int, *, exclusive: bool, blocking: bool, update_exclusive: bool = False
+    ) -> None:
+        raise OSError(err_code, os.strerror(err_code))
+
+    monkeypatch.setattr(staging, "_acquire_os_lock", _unsupported_lock)
+    swept: list[bool] = []
+    with caplog.at_level(logging.WARNING, logger="allelix.databases.staging"):
+        with staging.cache_writer_lock(data):
+            pass
+        with staging.cache_exclusive_lock(data):
+            pass
+        with staging.cache_update_lock(data, on_exclusive=lambda: swept.append(True)):
+            pass
+    assert swept == []
+    assert any("Advisory file locking is unsupported" in rec.message for rec in caplog.records)
+
+    # 3. BlockingIOError and PermissionError STILL fail closed.
+    def _busy_lock(
+        _fd: int, *, exclusive: bool, blocking: bool, update_exclusive: bool = False
+    ) -> None:
+        if exclusive:
+            raise BlockingIOError(errno.EAGAIN, "busy")
+
+    monkeypatch.setattr(staging, "_acquire_os_lock", _busy_lock)
+    with pytest.raises(staging.CacheLockError), staging.cache_exclusive_lock(data):
+        pass
+    with staging.cache_update_lock(data, on_exclusive=lambda: swept.append(True)):
+        pass
+    assert swept == []
+
+    def _denied_lock(
+        _fd: int, *, exclusive: bool, blocking: bool, update_exclusive: bool = False
+    ) -> None:
+        raise PermissionError(errno.EACCES, "permission denied")
+
+    monkeypatch.setattr(staging, "_acquire_os_lock", _denied_lock)
+    with pytest.raises(PermissionError), staging.cache_writer_lock(data):
+        pass

@@ -270,7 +270,7 @@ def panel_reason_label(reason: str | None) -> str:
         "no_call": "Caller no-call",
         "filtered": "Caller FILTER or sample FT rejected",
         "low_gq_call": "Low genotype quality or zero depth",
-        "low_gq_block": "Low genotype quality or zero depth",
+        "low_gq_block": "Low or missing genotype quality or zero depth",
         "spanning_deletion": "Spanning deletion not assessed",
         "symbolic_allele": "Symbolic allele not assessed",
         "excluded_mt": "MT excluded by existing build eligibility",
@@ -1543,6 +1543,25 @@ def _is_unplaced_contig(v: Variant) -> bool:
     return bool(v.chromosome) and normalize_chromosome(v.chromosome) not in _CANONICAL_CHROMOSOMES
 
 
+def _match_unplaced_origin(a: Annotation, candidates: list[Variant]) -> Variant | None:
+    """Disambiguate among multiple unplaced origins sharing ``a.rsid``."""
+    if a.record_key is not None and a.record_key[:2] == ("", 0):
+        rk_ref, rk_alt = a.record_key[2].upper(), a.record_key[3].upper()
+        matched = [
+            v
+            for v in candidates
+            if (v.ref or "").upper() == rk_ref
+            and rk_alt in {x.upper() for x in (v.input_alt or "").split(",") if x}
+        ]
+        if len(matched) == 1:
+            return matched[0]
+    if a.carried_alleles:
+        matched = [v for v in candidates if (v.allele1, v.allele2) == a.carried_alleles]
+        if len(matched) == 1:
+            return matched[0]
+    return None
+
+
 def _restore_unplaced_coordinates(
     annotations: list[Annotation], unplaced_origins: list[Variant]
 ) -> None:
@@ -1552,9 +1571,15 @@ def _restore_unplaced_coordinates(
     ``--vcf-out`` indexing) so padded calls preserve both their record key and
     their trimmed offset (e.g. ``GL000220.1:70 CA>CG`` -> locus ``GL000220.1:71``).
     """
-    by_rsid = {v.rsid: v for v in unplaced_origins if v.rsid}
+    by_rsid: dict[str, list[Variant]] = {}
+    for v in unplaced_origins:
+        if v.rsid:
+            by_rsid.setdefault(v.rsid, []).append(v)
     for a in annotations:
-        origin = by_rsid.get(a.rsid)
+        candidates = by_rsid.get(a.rsid)
+        if not candidates:
+            continue
+        origin = candidates[0] if len(candidates) == 1 else _match_unplaced_origin(a, candidates)
         if origin is None or origin.position <= 0:
             continue
         if a.record_key is not None and a.record_key[:2] == ("", 0):

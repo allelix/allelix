@@ -239,10 +239,10 @@ at known SNV target loci inside `[POS, END]` without reading a reference FASTA:
   `FT` (unless `--keep-filtered`), satisfy `min(GQ, GQX) >= --min-gq` when
   `--min-gq > 0` (the default `20`) — with `GQ` or `GQX` required to be present,
   so a block omitting both `GQ` and `GQX` (or having `.` for both) fails closed —
-  and have positive read depth (`MIN_DP > 0` when present, falling back to
-  `DP > 0`). Blocks that fail the quality gate do not supply reference calls and
-  count their covered target sites in
-  `input.vcf_quality.gvcf_block_low_quality_targets`.
+  and have positive read depth (`FORMAT/MIN_DP > 0` when present, falling back
+  to `FORMAT/DP > 0`, then bcftools `INFO/MinDP > 0`). Blocks that fail the
+  quality gate do not supply reference calls and count their covered target
+  sites in `input.vcf_quality.gvcf_block_low_quality_targets`.
 - **Interior REF validation:** at `POS`, the record's own `REF` base is checked;
   at interior positions (`POS < target <= END`), the reference base comes from
   the `rsid_identity` cache for the active build, abstaining on any rsID whose

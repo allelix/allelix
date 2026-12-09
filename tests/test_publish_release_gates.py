@@ -214,12 +214,23 @@ def test_homebrew_job_runs_after_pypi_with_least_privilege_and_sha_check():
     assert full_run.index("git add Formula/allelix.rb") < full_run.index(
         "git diff --cached --quiet -- Formula/allelix.rb"
     )
-    # 6. Install packaging and run fail-closed --check-existing-formula BEFORE PyPI resolution.
-    assert "pip install --quiet packaging" in full_run
+    # 6. Hash-pinned packaging install, fail-closed --check-existing-formula BEFORE PyPI
+    #    resolution, ruby -c syntax check, and strict token isolation from Python steps.
+    assert "pip install --quiet --require-hashes --only-binary=:all:" in full_run
+    assert "--hash=sha256:" in full_run
     assert "--check-existing-formula" in full_run
     assert full_run.index("--check-existing-formula") < full_run.index("--resolve-pypi")
+    assert "ruby -c " in full_run
     assert "SAME:*" in full_run
     assert "DOWNGRADE:*" in full_run
+    for step in hb["steps"]:
+        step_run = str(step.get("run", ""))
+        step_env = step.get("env") or {}
+        if "HOMEBREW_TAP_TOKEN" in step_env:
+            assert "python" not in step_run
+            assert "render_homebrew_formula.py" not in step_run
+        if "render_homebrew_formula.py" in step_run:
+            assert "HOMEBREW_TAP_TOKEN" not in step_env
 
 
 def _load_homebrew_module():
@@ -270,7 +281,7 @@ def test_render_homebrew_formula_core_deps_only_and_rejects_pysam(tmp_path):
     rb = out_rb.read_text(encoding="utf-8")
     assert "class Allelix < Formula" in rb
     assert "include Language::Python::Virtualenv" in rb
-    assert 'depends_on "libyaml"' in rb
+    assert 'depends_on "libyaml"' not in rb
     assert 'depends_on "python@3.12"' in rb
     assert 'license "AGPL-3.0-or-later"' in rb
     assert f'sha256 "{"b" * 64}"' in rb

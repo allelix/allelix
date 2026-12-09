@@ -30,7 +30,6 @@ from allelix.databases.gwas_loader import (
     iter_gwas_records,
     load_gwas_tsv,
     retained_source_stamp,
-    schema_is_current,
 )
 from allelix.models import Annotation, Variant
 from allelix.reports._pipeline import AnalysisResult
@@ -76,7 +75,8 @@ class TestLoaderIngestion:
         assert (gwas_data_dir / GWAS_DB_FILENAME).exists()
 
     def test_schema_is_current(self, gwas_data_dir: Path) -> None:
-        assert schema_is_current(gwas_data_dir / GWAS_DB_FILENAME)
+        with GWASCatalogAnnotator(gwas_data_dir) as annotator:
+            assert annotator.cache_status().ready is True
 
     def test_record_count(self, gwas_data_dir: Path) -> None:
         annotator = GWASCatalogAnnotator(gwas_data_dir)
@@ -276,7 +276,8 @@ class TestAutoReingest:
         tsv_dest = tmp_path / "gwas_catalog_associations.tsv"
         load_gwas_tsv(mock_gwas_tsv, db_path, source_url="test://mock")
         shutil.copy2(mock_gwas_tsv, tsv_dest)
-        assert schema_is_current(db_path)
+        with GWASCatalogAnnotator(tmp_path) as check:
+            assert check.cache_status().ready is True
         with contextlib.closing(sqlite3.connect(db_path)) as conn:
             conn.execute("DROP TABLE gwas_direction_votes")
             conn.execute("ALTER TABLE gwas_associations DROP COLUMN odds_raising_count")
@@ -287,13 +288,12 @@ class TestAutoReingest:
             conn.commit()
         from allelix.databases.cache_state import CacheState
 
-        assert not schema_is_current(db_path)
-        annotator = GWASCatalogAnnotator(tmp_path)
-        assert annotator.cache_status().state is CacheState.OUTDATED
-        assert annotator.is_ready() is False
-        assert annotator.prepare_cache() is True
-        assert annotator.is_ready() is True
-        assert schema_is_current(db_path)
+        with GWASCatalogAnnotator(tmp_path) as annotator:
+            assert annotator.cache_status().state is CacheState.OUTDATED
+            assert annotator.is_ready() is False
+            assert annotator.prepare_cache() is True
+            assert annotator.is_ready() is True
+            assert annotator.cache_status().ready is True
 
     def test_is_ready_returns_false_when_tsv_missing(
         self, tmp_path: Path, mock_gwas_tsv: Path

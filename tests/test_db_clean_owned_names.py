@@ -140,11 +140,9 @@ def test_files_kept_beside_caches_are_removed(tmp_path):
     result = _clean(tmp_path, "--yes")
 
     assert result.exit_code == 0, result.output
-    import sys
+    from allelix.databases.staging import CACHE_LOCK_FILENAME
 
-    from allelix.databases.staging import WIN32_LOCK_FILENAME
-
-    ignored = {WIN32_LOCK_FILENAME} if sys.platform == "win32" else set()
+    ignored = {CACHE_LOCK_FILENAME}
     assert [p.name for p in tmp_path.iterdir() if p.name not in ignored] == []
 
 
@@ -339,11 +337,9 @@ def test_db_clean_dry_run_owns_transcript_caches_and_staging(tmp_path):
 
     removed = _clean(tmp_path, "--yes")
     assert removed.exit_code == 0, removed.output
-    import sys
+    from allelix.databases.staging import CACHE_LOCK_FILENAME
 
-    from allelix.databases.staging import WIN32_LOCK_FILENAME
-
-    ignored = {WIN32_LOCK_FILENAME} if sys.platform == "win32" else set()
+    ignored = {CACHE_LOCK_FILENAME}
     assert [p.name for p in tmp_path.iterdir() if p.name not in ignored] == []
 
 

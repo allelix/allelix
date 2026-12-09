@@ -3157,7 +3157,7 @@ def _site_phase_set(cols: list[str], sample_idx: int) -> str:
 
 
 def _parse_int_raw(raw: str) -> int | None:
-    """Parse an integer FORMAT value; non-finite or >18-digit overflow returns None."""
+    """Parse a numeric FORMAT/INFO token as int; long/non-ASCII tokens use finite float."""
     if not raw or raw == ".":
         return None
     if len(raw) <= 18 and raw.isascii() and raw.isdigit():
@@ -3439,7 +3439,7 @@ def _parse_record(
         if _symbolic_ref_block_alts(alt) or (alt == "." and _info_end_text(cols) is not None):
             if _gvcf_block_end(cols, alt, position) is None:
                 return None, (NO_CALL, REASON_LOW_GQ_BLOCK)
-            low = _block_low_confidence(fields, stats.min_gq)
+            low = _block_low_confidence(fields, stats.min_gq, cols[7])
         else:
             low = _low_confidence(fields, stats.min_gq)
         return None, ((NO_CALL, REASON_LOW_GQ_BLOCK) if low else (REFERENCE, ""))
@@ -4202,13 +4202,28 @@ def _hom_ref_gt_info(cols: list[str], sample_idx: int) -> tuple[bool, bool]:
     return False, False
 
 
-def _block_low_confidence(fields: dict[str, str], min_gq: int) -> bool:
+def _info_min_dp(info: str) -> int | None:
+    """Parse bcftools gVCF ``INFO/MinDP`` integer; fail closed on missing/malformed/duplicate."""
+    if "MinDP" not in info:
+        return None
+    found: str | None = None
+    for tok in info.split(";"):
+        if tok == "MinDP":
+            return None
+        if tok.startswith("MinDP="):
+            if found is not None:
+                return None
+            found = tok[6:]
+    return _parse_int_raw(found) if found is not None else None
+
+
+def _block_low_confidence(fields: dict[str, str], min_gq: int, info: str = "") -> bool:
     """Fail-closed quality gate for gVCF reference blocks (ADR-0075).
 
     ``effective_gq = min(GQ, GQX)`` when both are present and finite, else
     whichever is present; missing or below ``min_gq`` fails closed when
-    ``min_gq > 0``. ``effective_dp = MIN_DP`` when present and finite, else
-    ``DP``; missing both or ``<= 0`` fails closed.
+    ``min_gq > 0``. Depth uses ``FORMAT/MIN_DP``, falling back to ``FORMAT/DP``,
+    then bcftools ``INFO/MinDP``; missing all three or ``<= 0`` fails closed.
     """
     if min_gq > 0:
         gq = _int_field(fields, "GQ")
@@ -4221,8 +4236,10 @@ def _block_low_confidence(fields: dict[str, str], min_gq: int) -> bool:
             return True
     if "MIN_DP" in fields and fields["MIN_DP"] != ".":
         dp = _parse_int_raw(fields["MIN_DP"])
+    elif "DP" in fields and fields["DP"] != ".":
+        dp = _parse_int_raw(fields["DP"])
     else:
-        dp = _int_field(fields, "DP")
+        dp = _info_min_dp(info)
     return dp is None or dp <= 0
 
 
@@ -4230,7 +4247,7 @@ def _block_low_confidence_fast(cols: list[str], sample_idx: int, min_gq: int) ->
     """Fast-path equivalent of ``_block_low_confidence`` using cached FORMAT indices."""
     layout = _block_format_layout(cols[8])
     if layout is None:
-        return _block_low_confidence(_sample_fields(cols, sample_idx), min_gq)
+        return _block_low_confidence(_sample_fields(cols, sample_idx), min_gq, cols[7])
     gq_i, gqx_i, mdp_i, dp_i = layout
     svals = cols[9 + sample_idx].split(":")
     n_svals = len(svals)
@@ -4245,8 +4262,10 @@ def _block_low_confidence_fast(cols: list[str], sample_idx: int, min_gq: int) ->
             return True
     if 0 <= mdp_i < n_svals and svals[mdp_i] != ".":
         dp = _parse_int_raw(svals[mdp_i])
+    elif 0 <= dp_i < n_svals and svals[dp_i] != ".":
+        dp = _parse_int_raw(svals[dp_i])
     else:
-        dp = _parse_int_raw(svals[dp_i]) if 0 <= dp_i < n_svals else None
+        dp = _info_min_dp(cols[7])
     return dp is None or dp <= 0
 
 

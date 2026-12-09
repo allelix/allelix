@@ -116,9 +116,9 @@ SCHEMA_VERSION = "19"
 # variant's aggregate classification (variant_summary ReviewStatus), from
 # which the HTML panel's stars come; ``review_status`` stays the submission's
 # own review status. Empty on non-ClinVar rows. ``strand_abstentions.gwas``
-# gains ``forward_conflict``: this run's cached odds-raising GWAS rows left
-# out because the kept rows for one variant and trait read as two different
-# forward-strand alleles (apart from the release's ``direction_conflict``).
+# gains ``forward_conflict``: this run's cached odds-raising GWAS rows excluded
+# because rows for one variant and trait read as two different forward-strand
+# alleles (minority or tied rows excluded at runtime under ADR-0074).
 # v14 -> v15 (2.7.1, one bump for every 2.7.1 report field):
 # ``input.vcf_quality.split_site_half_calls`` (the alleles given as
 # ``ALT/.`` from split sites whose records agree but are not one exact pair;

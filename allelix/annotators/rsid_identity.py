@@ -747,18 +747,6 @@ class RsidIdentityAnnotator(Annotator):
                 else:
                     yield (row_rsid, chrom, *snv_form(pos, ref, alt))
 
-    def iter_build_placements(
-        self, rsids: Iterable[str], build: str
-    ) -> Iterator[tuple[str, int, str, str]]:
-        """Single-build stream of ``(chrom, pos, ref, alt)`` for ``rsids``.
-
-        Selects only the requested build's columns and skips ``snv_form`` on
-        already single-base rows, avoiding double-build reads when building
-        reference-target site indexes.
-        """
-        for _rsid, chrom, pos, ref, alt in self.iter_build_placements_with_rsid(rsids, build):
-            yield (chrom, pos, ref, alt)
-
     @staticmethod
     def _placement_rows(
         conn: sqlite3.Connection, chunk: list[str]

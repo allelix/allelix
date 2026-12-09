@@ -49,8 +49,6 @@ RISK_SKIP_REASONS: tuple[str, ...] = (RISK_OTHER_SNP, RISK_UNATTRIBUTED)
 
 _RSID_RE = re.compile(r"^rs\d+$")
 
-# Legacy build-time skip key retained only so older caches can still be read.
-DIRECTION_CONFLICT = "direction_conflict"
 SOURCE_SKIP_REASONS: tuple[str, ...] = RISK_SKIP_REASONS
 
 _POSITIVE_CI_NUMBER = r"(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?"
@@ -403,39 +401,6 @@ def classify_gwas_trait(
     return "other"
 
 
-def schema_is_current(db_path: Path) -> bool:
-    """True iff the cache has the expected GWAS schema and categorizer version.
-
-    Checks ``local_version_tag`` for the current ``cv:N`` stamp.
-    """
-    if not db_path.exists():
-        return False
-    try:
-        from allelix.databases.manager import get_database_info
-
-        info = get_database_info(db_path, "gwas")
-        if info is None:
-            return False
-        from allelix.databases.cache_state import connect_readonly
-
-        with contextlib.closing(connect_readonly(db_path)) as conn:
-            try:
-                cols = {row[1] for row in conn.execute("PRAGMA table_info(gwas_associations)")}
-                vote_cols = {
-                    row[1] for row in conn.execute("PRAGMA table_info(gwas_direction_votes)")
-                }
-            except sqlite3.DatabaseError:
-                return False
-            if not _REQUIRED_GWAS_COLUMNS.issubset(cols):
-                return False
-            if not _REQUIRED_GWAS_VOTE_COLUMNS.issubset(vote_cols):
-                return False
-        tag = info.get("local_version_tag") or ""
-        return tag == f"cv:{_CATEGORIZER_VERSION}"
-    except sqlite3.DatabaseError:
-        return False
-
-
 def _parse_risk_allele(field: str) -> str | None:
     """Extract single-base risk allele from 'rs123-A' format, or None."""
     if not field or "-" not in field:
@@ -709,8 +674,6 @@ GWAS_MIN_ROWS = 100_000
 def source_skip_counts(conn: sqlite3.Connection) -> dict[str, int] | None:
     """The source rows the cache's release skipped, by reason; None before 2.7.0.
 
-    ``direction_conflict`` is present only for a cache built with cv:5 or later.
-
     Read from ``gwas_source_skips``, which ``load_gwas_tsv`` writes with
     every load, so the counts are the cached release's, without its table.
     """
@@ -719,11 +682,7 @@ def source_skip_counts(conn: sqlite3.Connection) -> dict[str, int] | None:
     except sqlite3.DatabaseError:
         return None
     counts = {reason: int(n) for reason, n in rows}
-    result = {reason: counts.get(reason, 0) for reason in RISK_SKIP_REASONS}
-    # Counted since cv:5; a cache built before has no row for it.
-    if DIRECTION_CONFLICT in counts:
-        result[DIRECTION_CONFLICT] = counts[DIRECTION_CONFLICT]
-    return result
+    return {reason: counts.get(reason, 0) for reason in RISK_SKIP_REASONS}
 
 
 def gwas_source_hash(tsv_path: Path) -> str:

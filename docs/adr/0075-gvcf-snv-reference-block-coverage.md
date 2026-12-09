@@ -123,7 +123,7 @@ constraints:
   - ClinVar: `rc_sites` (`REF == ALT`, SNV, `normal_allele = 0`).
 - Store watched gVCF block targets as compact `dict[str, array('q')]` sorted
   position arrays and block hits as compact `dict[str, array('q')]` packed
-  `(pos << 1) | haploid` integers; resolve `(rsid, ref)` from
+  `(pos << 4) | (anchor << 1) | haploid` integers; resolve `(rsid, ref)` from
   `rsid_identity.sqlite` in bounded batches at EOF. Never retain a per-locus
   Python dict across all watched sites during streaming.
 - Run an O(1) sorted-cursor sweep inside `VcfParser`'s gVCF block fast path

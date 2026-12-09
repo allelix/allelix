@@ -45,13 +45,14 @@ pharmacogenomic finding is worse than showing a normal genotype's row.
 
 from __future__ import annotations
 
+import contextlib
 from typing import TYPE_CHECKING, cast
 
 from allelix.annotators.rsid_identity import on_other_strand
 from allelix.utils.build_detect import BUILD_GRCH37, BUILD_GRCH38
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Iterator
 
     from allelix.annotators.clinvar import ClinVarAnnotator
     from allelix.annotators.gnomad import GnomadAnnotator
@@ -82,9 +83,22 @@ class ReferenceCarriedFallback:
         self._normal: dict[tuple[str, str], str | None] = {}
         self._abstained: set[tuple[str, str]] = set()
         self._clinvar_generation: int | None = None
+        self._batch_depth: int = 0
+
+    @contextlib.contextmanager
+    def batch_scope(self) -> Iterator[None]:
+        """Check ``ClinVarAnnotator.cache_generation()`` once for the enclosing batch."""
+        self._sync_clinvar_generation()
+        self._batch_depth += 1
+        try:
+            yield
+        finally:
+            self._batch_depth -= 1
 
     def _sync_clinvar_generation(self) -> None:
         """Invalidate memoized answers whenever ClinVar closes or its backing caches change."""
+        if self._batch_depth > 0:
+            return
         gen_fn = getattr(self._clinvar, "cache_generation", None)
         if callable(gen_fn):
             gen = gen_fn()

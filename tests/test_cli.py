@@ -748,11 +748,9 @@ class TestDbCommands:
         assert not (cache_dir / "gwas_catalog_associations.zip").exists()
         assert not (cache_dir / "clinicalAnnotations.zip").exists()
         assert (cache_dir / "gwas_catalog_associations.tsv").exists()
-        import sys
+        from allelix.databases.staging import CACHE_LOCK_FILENAME
 
-        from allelix.databases.staging import WIN32_LOCK_FILENAME
-
-        ignored_dots = {WIN32_LOCK_FILENAME} if sys.platform == "win32" else set()
+        ignored_dots = {CACHE_LOCK_FILENAME}
         assert not [
             p.name
             for p in cache_dir.iterdir()

@@ -50,6 +50,11 @@ retired in 3.0. All genotype analysis runs through `allelix analyze`, composed w
   with an error naming the missing directory). Output-path alias checks now validate
   actual destination paths directly; the retired pre-2.x fixed `.tmp` sibling check is
   removed because writers allocate unique owned temporary files.
+- **Strict gVCF reference-block quality gate (ADR-0075):** gVCF reference blocks now fail
+  closed as `low_gq_block` when read depth (`FORMAT/MIN_DP`, falling back to `FORMAT/DP`,
+  then bcftools `INFO/MinDP`) is missing or `<= 0`, or when `GQ`/`GQX` is missing or below
+  `--min-gq` (default `20`). `GQ`-less bcftools gVCFs with positive `INFO/MinDP` can opt
+  into depth-only evaluation via `--min-gq 0`.
 - **Contradictory flags fail early:** Combining `--only snpedia` with `--exclude-snpedia`
   or requesting a source disabled in `config.toml` / `license.commercial = true` exits
   with a usage error before analysis starts.
@@ -121,7 +126,8 @@ biological fields (`rsid`, `chromosome`, `position`, `allele1`, `allele2`, `buil
 `ref`, `ref_from_input`, `haploid`, `hemizygous_deletion`) and 6 read-only convenience
 properties (`is_no_call`, `is_half_call`, `is_heterozygous`, `is_di_call`,
 `carried_pair`, `genotype`) without exposing internal VCF or split-site bookkeeping
-fields.
+fields. `Variant` and `Annotation` now use `@dataclass(slots=True)` for lower memory
+footprint, so dynamic ad-hoc attribute assignment on instances is not supported.
 
 ## 6. Installation via Homebrew
 

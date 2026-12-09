@@ -109,6 +109,7 @@ def forward_conflict_line(abstentions: dict[str, dict[str, int]]) -> str:
         return ""
     start = "1 GWAS Catalog row was" if count == 1 else f"{count:,} GWAS Catalog rows were"
     return (
-        f"{start} not assessed: rows for the same variant and trait name different "
-        "alleles on the forward strand."
+        f"{start} excluded: rows for the same variant and trait name different "
+        "alleles on the forward strand (when a majority allele exists, its rows are "
+        "kept and only minority rows are excluded)."
     )

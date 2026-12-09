@@ -48,8 +48,10 @@ class _Win32Kernel32(Protocol):
 logger = logging.getLogger(__name__)
 
 _ATTEMPTS = 100
-WIN32_LOCK_FILENAME = ".allelix.lock"
+CACHE_LOCK_FILENAME = ".allelix.lock"
+WIN32_LOCK_FILENAME = CACHE_LOCK_FILENAME
 STAGING_MARKER_FILENAME = ".allelix-staging"
+_UNSUPPORTED_LOCK_ERRNOS = frozenset({errno.ENOSYS, errno.EOPNOTSUPP, errno.ENOTSUP, errno.ENOLCK})
 
 _WIN32_LOCKFILE_FAIL_IMMEDIATELY = 0x00000001
 _WIN32_LOCKFILE_EXCLUSIVE_LOCK = 0x00000002
@@ -230,7 +232,12 @@ def _acquire_os_lock(
 
 
 def _downgrade_os_lock_to_shared(fd: int) -> None:
-    """Downgrade an exclusive update lock on ``fd`` to a shared writer lock."""
+    """Downgrade an exclusive update lock on ``fd`` to a shared writer lock.
+
+    Windows performs an atomic 2-byte ``LockFileEx`` downgrade; POSIX calls
+    ``fcntl.flock(fd, LOCK_SH)`` on ``data_dir/.allelix.lock`` (which may
+    briefly drop and re-acquire the lock on some kernels).
+    """
     if sys.platform == "win32":  # pragma: no cover
         import msvcrt
 
@@ -246,17 +253,19 @@ def _downgrade_os_lock_to_shared(fd: int) -> None:
 
 def _open_and_lock(
     data_dir: Path, *, exclusive: bool, blocking: bool, update_exclusive: bool = False
-) -> int:
-    """Acquire an OS advisory lock anchored to ``data_dir``.
+) -> int | None:
+    """Acquire an OS advisory lock anchored to ``data_dir/.allelix.lock``.
 
-    On POSIX, locks the ``data_dir`` directory file descriptor directly with
-    ``fcntl.flock`` and verifies ``(st_dev, st_ino)`` after acquiring the lock,
-    eliminating obsolete-inode races while keeping ``data_dir`` completely free
-    of extra dotfiles. On Windows, locks a persistent cache-anchored lock file
-    (``data_dir/.allelix.lock``) with Win32 ``LockFileEx`` using a 2-byte range
-    protocol so concurrent processes with different ``%TEMP%`` directories always
-    contend on the exact same lock file and exclusive-to-shared downgrade is
-    race-free.
+    Uses a persistent cache-anchored lock file (``data_dir/.allelix.lock``) on
+    both POSIX and Windows. On POSIX, opens the lock file ``O_CREAT | O_RDWR``
+    (required so Linux NFS translates ``flock()`` to byte-range locks without
+    ``EBADF``), acquires ``fcntl.flock``, and verifies ``(st_dev, st_ino)``
+    against ``os.stat(lock_path)`` to eliminate unlinked-inode races. On
+    filesystems that do not support advisory locking (``ENOSYS``,
+    ``EOPNOTSUPP``, ``ENOTSUP``, ``ENOLCK``), logs a warning and returns
+    ``None`` so callers can proceed safely without locking. On Windows, uses
+    Win32 ``LockFileEx`` with a 2-byte range protocol for atomic
+    exclusive-to-shared downgrade.
 
     Callers release the lock strictly via ``os.close(fd)`` (never ``LOCK_UN``),
     so a forked child sharing the open file description keeps lock ownership
@@ -282,18 +291,31 @@ def _open_and_lock(
             os.close(fd)
             raise
 
-    open_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
+    lock_path = data_dir / CACHE_LOCK_FILENAME
     for _ in range(_ATTEMPTS):
         try:
-            fd = os.open(data_dir, open_flags)
+            fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o666)
         except FileNotFoundError:  # pragma: no cover
             data_dir.mkdir(parents=True, exist_ok=True)
             continue
         try:
-            _acquire_os_lock(fd, exclusive=exclusive, blocking=blocking)
+            try:
+                _acquire_os_lock(fd, exclusive=exclusive, blocking=blocking)
+            except OSError as exc:
+                if exc.errno in _UNSUPPORTED_LOCK_ERRNOS:
+                    logger.warning(
+                        "Advisory file locking is unsupported on %s (%s); "
+                        "proceeding without lock.",
+                        data_dir,
+                        exc,
+                    )
+                    os.close(fd)
+                    fd = -1
+                    return None
+                raise
             try:
                 fd_stat = os.fstat(fd)
-                path_stat = os.stat(data_dir)
+                path_stat = os.stat(lock_path)
             except FileNotFoundError:
                 os.close(fd)
                 fd = -1
@@ -318,7 +340,8 @@ def cache_writer_lock(data_dir: Path) -> Iterator[None]:
     try:
         yield
     finally:
-        os.close(fd)
+        if fd is not None:
+            os.close(fd)
 
 
 @contextlib.contextmanager
@@ -333,7 +356,8 @@ def cache_exclusive_lock(data_dir: Path) -> Iterator[None]:
     try:
         yield
     finally:
-        os.close(fd)
+        if fd is not None:
+            os.close(fd)
 
 
 @contextlib.contextmanager
@@ -345,7 +369,9 @@ def cache_update_lock(
     If no other writer is active, acquires an exclusive lock, invokes ``on_exclusive``
     to sweep dead staging leftovers from crashed/SIGKILL'd runs, and downgrades to a
     shared lock so concurrent updates may proceed. If another writer already holds
-    the lock, skips the sweep and acquires a shared writer lock directly.
+    the lock, skips the sweep and acquires a shared writer lock directly. On
+    filesystems where advisory locking is unsupported, skips ``on_exclusive`` (since
+    exclusivity cannot be guaranteed) and proceeds cleanly.
     """
     fd: int | None = None
     try:
@@ -353,13 +379,14 @@ def cache_update_lock(
     except BlockingIOError:
         fd = _open_and_lock(data_dir, exclusive=False, blocking=True)
     else:
-        try:
-            if on_exclusive is not None:
-                on_exclusive()
-            _downgrade_os_lock_to_shared(fd)
-        except BaseException:
-            os.close(fd)
-            raise
+        if fd is not None:
+            try:
+                if on_exclusive is not None:
+                    on_exclusive()
+                _downgrade_os_lock_to_shared(fd)
+            except BaseException:
+                os.close(fd)
+                raise
     try:
         yield
     finally:

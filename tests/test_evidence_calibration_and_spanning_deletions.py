@@ -2757,3 +2757,191 @@ def test_corrupt_info_end_fails_closed_for_half_call_and_vcf_out_clinvar_ref(
     ]
     assert len(data_lines) == 1
     assert "ALLELIX_CLINVAR_REF" not in data_lines[0]
+
+
+def test_duplicate_rsid_unplaced_contig_records_preserve_distinct_coordinates(
+    tmp_path: Path,
+) -> None:
+    """Two unplaced-contig records sharing an rsID each keep their own contig and position."""
+    from allelix.models import Annotation, Variant
+    from allelix.reports._pipeline import _restore_unplaced_coordinates
+
+    # 1. End-to-end via run_analysis with two alt contigs sharing rs9100099.
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    _seed_pharmgkb(
+        cache,
+        [
+            (
+                "rs9100099",
+                "CT",
+                "CYP2C19",
+                "clopidogrel",
+                "Efficacy",
+                "Efficacy",
+                "Reduced activation",
+                "1A",
+                10.0,
+                "PA201",
+                "Decreased function",
+                "decreased",
+                0,
+            ),
+        ],
+    )
+    vcf = tmp_path / "dup_unplaced.vcf"
+    vcf.write_text(
+        "##fileformat=VCFv4.2\n"
+        "##contig=<ID=GL000220.1,length=161802>\n"
+        "##contig=<ID=GL000221.1,length=155397>\n"
+        '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">\n'
+        "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS1\n"
+        "GL000220.1\t70\trs9100099\tC\tT\t50\tPASS\t.\tGT\t0/1\n"
+        "GL000221.1\t90\trs9100099\tC\tT\t50\tPASS\t.\tGT\t0/1\n",
+        encoding="utf-8",
+    )
+    with PharmGKBAnnotator(cache) as pgx:
+        res = run_analysis(vcf, VcfParser(), [pgx], build_override="GRCh38")
+    loci = sorted(a.locus for a in res.annotations if a.locus is not None)
+    assert loci == [("GL000220.1", 70), ("GL000221.1", 90)]
+
+    # 2. Direct _restore_unplaced_coordinates: record_key, carried_alleles, ambiguous.
+    o1 = Variant("rs9", "GL000220.1", 70, "C", "T", ref="C", input_alt="T")
+    o2 = Variant("rs9", "GL000221.1", 90, "A", "G", ref="A", input_alt="G")
+    a_rk = Annotation(
+        source="pharmgkb",
+        rsid="rs9",
+        significance="pharmgkb_loe_1a",
+        category="pharma",
+        magnitude=9.0,
+        description="rk",
+        attribution="ClinPGx",
+        genotype_match="C/T",
+        record_key=("", 0, "C", "T"),
+        locus=("", 0),
+    )
+    a_ca = Annotation(
+        source="pharmgkb",
+        rsid="rs9",
+        significance="pharmgkb_loe_1a",
+        category="pharma",
+        magnitude=9.0,
+        description="ca",
+        attribution="ClinPGx",
+        genotype_match="A/G",
+        carried_alleles=("A", "G"),
+        locus=("", 0),
+    )
+    a_amb = Annotation(
+        source="pharmgkb",
+        rsid="rs9",
+        significance="pharmgkb_loe_1a",
+        category="pharma",
+        magnitude=9.0,
+        description="amb",
+        attribution="ClinPGx",
+        genotype_match="C/T",
+        locus=("", 0),
+    )
+    _restore_unplaced_coordinates([a_rk, a_ca, a_amb], [o1, o2])
+    assert a_rk.locus == ("GL000220.1", 70)
+    assert a_rk.record_key == ("GL000220.1", 70, "C", "T")
+    assert a_ca.locus == ("GL000221.1", 90)
+    assert a_amb.locus == ("", 0)
+
+
+def test_reference_fallback_batch_scope_checks_cache_generation_once_per_batch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """PharmGKB and SNPedia batch_annotate check ClinVar cache_generation() once per batch."""
+    from allelix.annotators.reference_fallback import ReferenceCarriedFallback
+    from allelix.annotators.rsid_identity import RsidIdentityAnnotator
+    from allelix.annotators.snpedia import SNPediaAnnotator
+    from allelix.databases._versions import SNPEDIA_PARSER_VERSION
+    from allelix.databases.snpedia_parser import _STRUCTURED_SCHEMA as SNPEDIA_SCHEMA
+    from allelix.models import Variant
+
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    _seed_clinvar(cache, [], build="GRCh38")
+    _seed_pharmgkb(
+        cache,
+        [
+            (
+                f"rs88800{i}",
+                "CT",
+                "CYP2C19",
+                "clopidogrel",
+                "Efficacy",
+                "Efficacy",
+                "Effect",
+                "1A",
+                10.0,
+                f"PA{i}",
+                "Decreased",
+                "decreased",
+                0,
+            )
+            for i in range(5)
+        ],
+    )
+    with contextlib.closing(sqlite3.connect(cache / "snpedia.sqlite")) as conn:
+        conn.executescript(SNPEDIA_SCHEMA)
+        conn.executemany(
+            "INSERT INTO snpedia_genotypes "
+            "(rsid, allele1, allele2, magnitude, repute, summary, gene, orientation) "
+            "VALUES (?, 'C', 'T', 3.0, 'Bad', 'Hit', 'GENE1', 'plus')",
+            [(f"rs88800{i}",) for i in range(5)],
+        )
+        conn.execute(
+            "INSERT INTO database_versions "
+            "(name, source_url, version, downloaded_at, record_count, local_version_tag) "
+            "VALUES ('snpedia', 'https://example.invalid', '2026-01', '2026-01-01', 5, ?)",
+            (f"pv:{SNPEDIA_PARSER_VERSION}",),
+        )
+        conn.commit()
+    batch = [
+        Variant(f"rs88800{i}", "1", 1000 + i, "C", "T", build="GRCh38", ref="C") for i in range(5)
+    ]
+    with (
+        ClinVarAnnotator(cache) as cv,
+        RsidIdentityAnnotator(cache) as ident,
+        GnomadAnnotator(cache) as gn,
+    ):
+        calls = 0
+        orig_gen = cv.cache_generation
+
+        def _spy_gen() -> int:
+            nonlocal calls
+            calls += 1
+            return orig_gen()
+
+        monkeypatch.setattr(cv, "cache_generation", _spy_gen)
+        fb = ReferenceCarriedFallback(cv, ident, gn)
+        with (
+            PharmGKBAnnotator(
+                cache,
+                clinvar_ref_provider=fb.reference_at,
+                normal_allele_provider=fb.normal_allele_for,
+                reference_prefetch=fb.prefetch,
+            ) as pgx,
+            SNPediaAnnotator(
+                cache,
+                clinvar_ref_provider=fb.reference_at,
+                normal_allele_provider=fb.normal_allele_for,
+                reference_prefetch=fb.prefetch,
+            ) as snp,
+        ):
+            pgx_hits = list(pgx.batch_annotate(batch))
+            assert len(pgx_hits) == 5
+            # First batch calls cache_generation() once on batch_scope entry + once in reads_build.
+            assert calls <= 2
+            calls = 0
+            snp_hits = list(snp.batch_annotate(batch))
+            assert len(snp_hits) == 5
+            # Second batch has _reads[GRCh38] memoized, so cache_generation() runs once.
+            assert calls == 1
+            # Standalone call outside batch_scope still checks cache_generation() live.
+            calls = 0
+            fb.reference_at("rs888000", "GRCh38", ("1", 1000))
+            assert calls == 1

@@ -22,7 +22,6 @@ from allelix.databases import gwas_loader
 from allelix.databases.gwas_loader import (
     gwas_source_hash,
     load_gwas_tsv,
-    schema_is_current,
     source_skip_counts,
 )
 from allelix.databases.rsid_identity_loader import write_identity_db
@@ -326,11 +325,13 @@ def test_report_note_shows_runtime_forward_conflict_count(
     assert result.exit_code == 0, result.output
     text = " ".join((path.read_text() if surface == "html" else result.output).split())
     expected = (
-        "1 GWAS Catalog row was not assessed: rows for the same variant and trait name "
-        "different alleles on the forward strand."
+        "1 GWAS Catalog row was excluded: rows for the same variant and trait name "
+        "different alleles on the forward strand (when a majority allele exists, its "
+        "rows are kept and only minority rows are excluded)."
         if count == 1
-        else f"{count} GWAS Catalog rows were not assessed: rows for the same variant and trait "
-        "name different alleles on the forward strand."
+        else f"{count} GWAS Catalog rows were excluded: rows for the same variant and trait "
+        "name different alleles on the forward strand (when a majority allele exists, "
+        "its rows are kept and only minority rows are excluded)."
     )
     assert expected in text
 
@@ -361,7 +362,6 @@ def test_cv4_cache_reingests_its_retained_source_to_cv8(
 
     db = old_cv4_cache(tmp_path)
     assert gwas_loader._CATEGORIZER_VERSION == 8
-    assert not schema_is_current(db)
     monkeypatch.setattr(gwas_module, "GWAS_MIN_ROWS", 0)
     with GWASCatalogAnnotator(tmp_path) as annotator:
         assert annotator.cache_status().state is CacheState.OUTDATED
