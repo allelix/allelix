@@ -1496,10 +1496,11 @@ class TestTableScopingAndPrintReadability:
         assert css.count("@media print") == 1
         print_block = css[css.index("@media print") :]
 
-        # Hides redundant yellow disclaimer banner and panel-coverage grid.
+        # Hides redundant yellow disclaimer banner, panel-coverage grid, and empty-state block.
         assert ".notice.disclaimer" in print_block
         assert ".panel-coverage-wrap" in print_block
         assert ".panel-coverage" in print_block
+        assert ".empty" in print_block
 
         # Keeps filter scope (.panel-info) and hazard warnings (.notice-warn) visible.
         assert ".panel-info" not in print_block
@@ -1511,7 +1512,7 @@ class TestTableScopingAndPrintReadability:
         assert "#331a00" not in print_block
 
     @pytest.mark.parametrize(
-        ("genes", "rsids", "filter_name", "filter_label", "expected_snippets"),
+        ("genes", "rsids", "filter_name", "panel_info", "expected_snippets"),
         [
             (
                 ["brca2", "BRCA1"],
@@ -1538,11 +1539,23 @@ class TestTableScopingAndPrintReadability:
                 ["Custom filter (blank.txt): empty filter (0 genes, 0 rsIDs"],
             ),
             (
+                None,
+                ["rs1801133", "rs4680"],
+                None,
+                None,
+                ["rsID filter: 2 rsIDs (rs1801133, rs4680)"],
+            ),
+            (
                 ["MTHFR", "COMT"],
                 None,
                 None,
-                "Methylation pathway",
-                ["Methylation pathway: 2 genes (COMT, MTHFR)"],
+                {
+                    "name": "methylation",
+                    "title": "Methylation Panel",
+                    "version": "1.0",
+                    "gene_count": 34,
+                },
+                ["Methylation Panel"],
             ),
         ],
     )
@@ -1552,7 +1565,7 @@ class TestTableScopingAndPrintReadability:
         genes: list[str] | None,
         rsids: list[str] | None,
         filter_name: str | None,
-        filter_label: str | None,
+        panel_info: dict[str, object] | None,
         expected_snippets: list[str],
     ) -> None:
         out = tmp_path / "custom_filter.html"
@@ -1562,7 +1575,7 @@ class TestTableScopingAndPrintReadability:
             genes=genes,
             rsids=rsids,
             filter_path=tmp_path / filter_name if filter_name else None,
-            filter_label=filter_label,
+            panel_info=panel_info,
         )
         body = out.read_text(encoding="utf-8")
         banner_start = body.index('<div class="notice panel-info">')
@@ -1576,6 +1589,111 @@ class TestTableScopingAndPrintReadability:
         for snippet in expected_snippets:
             assert snippet in banner_html
             assert snippet in summary_html
+
+    def test_same_gene_hets_screen_html_and_terminal_use_variant_display_label(
+        self, tmp_path: Path
+    ) -> None:
+        """Screen HTML #same-gene-hets and terminal render shared-rsID, rsID-less, and unplaced."""
+        import io
+
+        from rich.console import Console
+
+        from allelix.reports.terminal import render_terminal
+
+        anns = [
+            # Multi-allelic shared-rsID (1/2) on CFTR: disambiguated with REF>ALT.
+            Annotation(
+                source="clinvar",
+                rsid="rs75039782",
+                significance="clinvar_pathogenic",
+                category="clinical",
+                magnitude=9.0,
+                description="Pathogenic allele A",
+                attribution="ClinVar",
+                genotype_match="A/G",
+                condition="Cystic fibrosis",
+                gene="CFTR",
+                alt="A",
+                locus=("7", 117559590),
+                locus_ref="C",
+                carried_alleles=("A", "G"),
+            ),
+            Annotation(
+                source="clinvar",
+                rsid="rs75039782",
+                significance="clinvar_pathogenic",
+                category="clinical",
+                magnitude=9.0,
+                description="Pathogenic allele G",
+                attribution="ClinVar",
+                genotype_match="A/G",
+                condition="Cystic fibrosis",
+                gene="CFTR",
+                alt="G",
+                locus=("7", 117559590),
+                locus_ref="C",
+                carried_alleles=("A", "G"),
+            ),
+            # rsID-less positioned variant on HBB + position-less unplaced variant on HBB.
+            Annotation(
+                source="clinvar",
+                rsid="",
+                significance="clinvar_pathogenic",
+                category="clinical",
+                magnitude=9.0,
+                description="rsID-less HBB",
+                attribution="ClinVar",
+                genotype_match="A/T",
+                condition="Beta-thalassemia",
+                gene="HBB",
+                alt="T",
+                locus=("11", 5227002),
+                locus_ref="A",
+                carried_alleles=("A", "T"),
+            ),
+            Annotation(
+                source="clinvar",
+                rsid="",
+                significance="clinvar_likely_pathogenic",
+                category="clinical",
+                magnitude=8.0,
+                description="Unplaced HBB",
+                attribution="ClinVar",
+                genotype_match="G/C",
+                condition="Beta-thalassemia",
+                gene="HBB",
+                alt="C",
+                locus=None,
+                locus_ref="G",
+                carried_alleles=("G", "C"),
+            ),
+        ]
+        res = _result(anns)
+        out = tmp_path / "same_gene_labels.html"
+        render_html(res, output_path=out)
+        html_text = out.read_text(encoding="utf-8")
+        sec_start = html_text.index('id="same-gene-hets"')
+        sec_end = html_text.index("</section>", sec_start)
+        sec_html = html_text[sec_start:sec_end]
+
+        buf = io.StringIO()
+        con = Console(file=buf, force_terminal=False, width=200)
+        render_terminal(res, console=con)
+        term_text = buf.getvalue()
+
+        for surface, text in (("html", sec_html), ("terminal", term_text)):
+            if surface == "html":
+                assert "rs75039782 (chr7:117559590 C&gt;A)" in text
+                assert "rs75039782 (chr7:117559590 C&gt;G)" in text
+                assert "chr11:5227002 A&gt;T" in text
+                assert "<code>G&gt;C</code>" in text
+                assert ":0" not in text
+            else:
+                assert "rs75039782 (chr7:117559590 C>A)" in text
+                assert "rs75039782 (chr7:117559590 C>G)" in text
+                assert "chr11:5227002 A>T" in text
+                assert "G>C (G/C)" in text
+                assert ":0" not in text
 
     def test_long_unbroken_filter_filename_wraps_in_scope_banner_and_print_meta(
         self, tmp_path: Path
@@ -1605,7 +1723,7 @@ class TestTableScopingAndPrintReadability:
         assert "overflow-wrap: anywhere;" in print_body_rule.group(1)
         assert long_name in body
 
-    def test_methylation_command_html_uses_methylation_pathway_scope_not_custom_filter(
+    def test_methylation_panel_html_uses_methylation_panel_scope_not_custom_filter(
         self, tmp_path: Path, mock_mhg_path: Path, all_annotators_data_dir: Path
     ) -> None:
         from click.testing import CliRunner
@@ -1616,8 +1734,10 @@ class TestTableScopingAndPrintReadability:
         res = CliRunner().invoke(
             main,
             [
-                "methylation",
+                "analyze",
                 str(mock_mhg_path),
+                "--panel",
+                "methylation",
                 "--data-dir",
                 str(all_annotators_data_dir),
                 "--no-update",
@@ -1635,7 +1755,375 @@ class TestTableScopingAndPrintReadability:
         summary_end = body.index("</details>", summary_start)
         summary_html = body[summary_start:summary_end]
 
-        assert "Methylation pathway: 34 genes" in banner_html
-        assert "Methylation pathway: 34 genes" in summary_html
+        assert "One-Carbon &amp; Methylation Pathway Reference Gene List (34 genes)" in banner_html
+        assert "One-Carbon &amp; Methylation Pathway Reference Gene List" in summary_html
         assert "Custom filter" not in banner_html
         assert "Custom filter" not in summary_html
+
+    def test_branded_zero_truncation_print_frame_and_offline_svg(self, tmp_path: Path) -> None:
+        """Printable summary uses an inline SVG brand header, a semantic table page frame
+        without `position: fixed`, and never truncates high-star findings or safety notices."""
+        anns = [
+            Annotation(
+                source="clinvar",
+                rsid=f"rs99000{i:02d}",
+                significance="clinvar_pathogenic",
+                category="clinical",
+                magnitude=9.0,
+                description=f"Pathogenic finding #{i}",
+                attribution="ClinVar",
+                genotype_match="AG",
+                gene="BRCA1" if i < 2 else f"GENE{i}",
+                condition=f"Condition {i}",
+                review_status="reviewed by expert panel",
+                aggregate_review_status="reviewed by expert panel",
+                references=[f"clinvar:allele/{10000 + i}"],
+                locus=("17", 43000000 + i * 10),
+                locus_ref="A",
+                alt="G",
+            )
+            for i in range(25)
+        ]
+        result = AnalysisResult(
+            file_path=tmp_path / "dense.vcf",
+            parser_name="vcf",
+            parser_display_name="VCF",
+            build="GRCh38",
+            total_variants=25,
+            skipped_count=0,
+            annotations=anns,
+            annotators_used=[("clinvar", "2026-01-01")],
+            sample_id="DENSE_SAMPLE",
+        )
+        out = tmp_path / "branded.html"
+        render_html(
+            result,
+            output_path=out,
+            high_value_no_calls=["rs6025 (F5) — no-call", "rs1800562 (HFE) — no-call"],
+            high_value_unchecked=["rs80357906 (BRCA1) — D/I call not checked"],
+        )
+        html_text = out.read_text(encoding="utf-8")
+        css_block = html_text[html_text.index("<style>") : html_text.index("</style>")]
+        print_css = css_block[css_block.index("@media print") :]
+
+        # Semantic repeating page frame & @page margins, zero position: fixed in @media print.
+        assert "@page" in print_css
+        assert "position: fixed" not in print_css
+        assert "max-height" not in print_css
+        assert "overflow: hidden" not in print_css
+        assert ".print-page-frame > thead { display: table-header-group; }" in print_css
+        assert ".print-page-frame > tfoot { display: table-footer-group; }" in print_css
+        # Safety notices (.notice-warn) are never hidden in print.
+        assert ".notice-warn" not in print_css.split("display: none")[0]
+        for rule in print_css.split("}"):
+            if "display: none" in rule:
+                assert ".notice-warn" not in rule
+                assert ".print-page-frame" not in rule
+                assert ".print-summary-table" not in rule
+                assert ".print-unchecked-list" not in rule
+
+        # Semantic repeating page frame wraps the entire print-visible body (notices + summary).
+        frame_start = html_text.index('<table class="print-page-frame">')
+        frame_end = html_text.index(
+            "</table>", html_text.index('<tfoot class="print-page-frame-foot">')
+        ) + len("</table>")
+        frame_html = html_text[frame_start:frame_end]
+        assert '<thead class="print-page-frame-head">' in frame_html
+        assert '<tbody class="print-page-frame-body">' in frame_html
+        assert '<tfoot class="print-page-frame-foot">' in frame_html
+        assert '<svg class="print-brand-logo"' in frame_html
+        assert '<span class="print-brand-wordmark">Allelix</span>' in frame_html
+        assert "<img" not in frame_html
+        assert "http://" not in css_block and "https://" not in css_block
+        assert ".details-summary" in print_css
+        assert 'title="Print or save reference summary"' in html_text
+        assert "1-page" not in html_text
+
+        summary_start = frame_html.index('id="print-summary"')
+        summary_end = frame_html.index("</details>", summary_start)
+        summary_html = frame_html[summary_start:summary_end]
+
+        # Zero truncation: all 25 >=2-star ClinVar rows, same-gene het group + member variants,
+        # high-value no-calls, and unchecked sites are preserved inside the repeating frame.
+        for i in range(25):
+            assert f"VCV{10000 + i:09d}" in summary_html
+        assert "Multiple Heterozygous Findings in the Same Gene" in summary_html
+        assert "rs9900000" in summary_html and "rs9900001" in summary_html
+        assert "rs80357906 (BRCA1)" in summary_html
+        assert "rs6025 (F5)" in frame_html
+        assert "rs1800562 (HFE)" in frame_html
+        assert frame_html.index("rs6025 (F5)") > frame_html.index(
+            '<tbody class="print-page-frame-body">'
+        )
+        assert frame_html.index("rs6025 (F5)") < frame_html.index(
+            '<tfoot class="print-page-frame-foot">'
+        )
+
+    def test_print_preserves_same_allele_distinct_clinvar_findings_and_noncurated_unchecked(
+        self, tmp_path: Path
+    ) -> None:
+        """Two distinct >=2-star ClinVar P/LP findings at the same (chrom, pos, ref, alt),
+        all non-curated ClinVar P/LP unchecked sites, and single pgx-notice all appear inside
+        <table class='print-page-frame'> without silent collapse or duplication."""
+        from allelix.reports._sources import SKIPPED, ReportWarning, SourceRecord
+        from allelix.reports.high_value import UNCHECKED_DI_CALL, UncheckedSite
+
+        shared_a = _ann(
+            rsid="rs5550001",
+            source="clinvar",
+            gene="BRCA1",
+            significance="clinvar_pathogenic",
+            condition="Hereditary breast cancer",
+            genotype_match="G/A",
+            alt="A",
+            locus=("17", 43091434),
+            locus_ref="G",
+            magnitude=5.0,
+            aggregate_review_status="reviewed by expert panel",
+            references=["clinvar:allele/20001"],
+        )
+        shared_b = _ann(
+            rsid="rs5550001",
+            source="clinvar",
+            gene="BRCA1",
+            significance="clinvar_pathogenic",
+            condition="Hereditary ovarian cancer syndrome",
+            genotype_match="G/A",
+            alt="A",
+            locus=("17", 43091434),
+            locus_ref="G",
+            magnitude=5.0,
+            aggregate_review_status="reviewed by expert panel",
+            references=["clinvar:allele/20002"],
+        )
+        pgx_1a = _ann(
+            rsid="rs2108622",
+            source="pharmgkb",
+            gene="CYP4F2",
+            significance="pharmgkb_loe_1a",
+            condition="warfarin",
+            genotype_match="C/T",
+            alt="T",
+            locus=("19", 15990431),
+            locus_ref="C",
+            magnitude=4.0,
+            description="Synthetic Level 1A warfarin entry.",
+        )
+        noncurated_site = UncheckedSite(
+            rsid="rs7777777",
+            gene="PALB2",
+            name="",
+            reason=UNCHECKED_DI_CALL,
+            call="D/I",
+            high_value=False,
+            own_plp=True,
+        )
+        result = AnalysisResult(
+            file_path=Path("sample.vcf"),
+            parser_name="vcf",
+            parser_display_name="VCF",
+            build="GRCh38",
+            total_variants=10,
+            skipped_count=0,
+            annotations=[shared_a, shared_b, pgx_1a],
+            annotators_used=[("clinvar", "2026-01-01"), ("pharmgkb", "2026-01-01")],
+            report_warnings=[ReportWarning("clinvar_skipped", "Synthetic safety warning.")],
+            sources=[
+                SourceRecord("gwas", "GWAS Catalog", SKIPPED, "missing", message="GWAS: missing.")
+            ],
+            sample_id="MULTI_SAME_ALLELE",
+        )
+        out = tmp_path / "same_allele.html"
+        render_html(
+            result,
+            output_path=out,
+            high_value_unchecked=[noncurated_site.text],
+            high_value_unchecked_counts=[
+                "1 site(s) at rsIDs ClinVar classifies Pathogenic/Likely pathogenic"
+            ],
+            high_value_unchecked_sites=[noncurated_site],
+        )
+        html_text = out.read_text(encoding="utf-8")
+        frame_start = html_text.index('<table class="print-page-frame">')
+        frame_end = html_text.index(
+            "</table>", html_text.index('<tfoot class="print-page-frame-foot">')
+        ) + len("</table>")
+        frame_html = html_text[frame_start:frame_end]
+        body_start = frame_html.index('<tbody class="print-page-frame-body">')
+        foot_start = frame_html.index('<tfoot class="print-page-frame-foot">')
+        frame_body = frame_html[body_start:foot_start]
+        summary_html = frame_body[
+            frame_body.index('id="print-summary"') : frame_body.index(
+                "</details>", frame_body.index('id="print-summary"')
+            )
+        ]
+
+        # Assert strictly inside #print-summary (not the screen-only #variant-table).
+        assert "VCV000020001" in summary_html
+        assert "VCV000020002" in summary_html
+        assert "Hereditary breast cancer" in summary_html
+        assert "Hereditary ovarian cancer syndrome" in summary_html
+        # Non-curated ClinVar P/LP D/I unchecked entry appears in #print-summary without
+        # duplicating the summary roll-up bullet.
+        assert "rs7777777" in summary_html
+        assert "PALB2" in summary_html
+        assert (
+            "1 site(s) at rsIDs ClinVar classifies Pathogenic/Likely pathogenic"
+            not in summary_html
+        )
+        # Safety warnings & failed-source notice are inside the repeating frame body, once each.
+        assert frame_body.count("Synthetic safety warning.") == 1
+        assert frame_body.count("GWAS: missing.") == 1
+        # Pharmacogenomic scope banner appears exactly once in print (legend is hidden in print;
+        # #print-summary does not emit a duplicate pgx-notice).
+        assert frame_body.count('<div class="notice pgx-notice">') == 1
+        assert "pgx-notice" not in summary_html
+
+    def test_print_summary_keeps_no_varid_same_allele_calls_and_allele_aware_het_labels(
+        self, tmp_path: Path
+    ) -> None:
+        """Two qualifying >=2-star ClinVar calls at the same allele and condition without
+        VariationIDs both appear in #print-summary, and repeated rsIDs in same_gene_het_groups
+        display locus/allele-aware labels."""
+        call_a = _ann(
+            rsid="rs5550001",
+            source="clinvar",
+            gene="BRCA1",
+            significance="clinvar_pathogenic",
+            condition="Shared hereditary condition",
+            genotype_match="G/A",
+            alt="A",
+            locus=("17", 43091434),
+            locus_ref="G",
+            magnitude=5.0,
+            aggregate_review_status="reviewed by expert panel",
+            references=[],
+        )
+        call_b = _ann(
+            rsid="rs5550002",
+            source="clinvar",
+            gene="BRCA1",
+            significance="clinvar_pathogenic",
+            condition="Shared hereditary condition",
+            genotype_match="A/A",
+            alt="A",
+            locus=("17", 43091434),
+            locus_ref="G",
+            magnitude=5.0,
+            aggregate_review_status="reviewed by expert panel",
+            references=[],
+        )
+        het_1 = _ann(
+            rsid="rs12345",
+            source="clinvar",
+            gene="CFTR",
+            significance="clinvar_pathogenic",
+            condition="Cystic fibrosis",
+            genotype_match="G/A",
+            alt="A",
+            locus=("7", 117559590),
+            locus_ref="G",
+            magnitude=5.0,
+            aggregate_review_status="reviewed by expert panel",
+            references=[],
+        )
+        het_2 = _ann(
+            rsid="rs12345",
+            source="clinvar",
+            gene="CFTR",
+            significance="clinvar_pathogenic",
+            condition="Cystic fibrosis",
+            genotype_match="C/T",
+            alt="T",
+            locus=("7", 117587778),
+            locus_ref="C",
+            magnitude=5.0,
+            aggregate_review_status="reviewed by expert panel",
+            references=[],
+        )
+        result = AnalysisResult(
+            file_path=Path("multi.vcf"),
+            parser_name="vcf",
+            parser_display_name="VCF",
+            build="GRCh38",
+            total_variants=4,
+            skipped_count=0,
+            annotations=[call_a, call_b, het_1, het_2],
+            annotators_used=[("clinvar", "2026-01-01")],
+            sample_id="NO_VARID",
+        )
+        out = tmp_path / "no_varid.html"
+        render_html(result, output_path=out)
+        html_text = out.read_text(encoding="utf-8")
+        summary_start = html_text.index('id="print-summary"')
+        summary_html = html_text[summary_start : html_text.index("</details>", summary_start)]
+
+        assert "rs5550001" in summary_html and "G/A" in summary_html
+        assert "rs5550002" in summary_html and "A/A" in summary_html
+        assert "rs12345 (chr7:117559590 G&gt;A)" in summary_html
+        assert "rs12345 (chr7:117587778 C&gt;T)" in summary_html
+
+    def test_print_summary_unplaced_clinvar_and_unchecked_fallbacks(self, tmp_path: Path) -> None:
+        """Unplaced >=2-star ClinVar calls render build-only coordinates, named-only
+        unchecked lists fall back cleanly, duplicate sites dedupe, and inline-only
+        structured sites retain the non-inline summary count."""
+        from allelix.reports.high_value import UNCHECKED_DI_CALL, UncheckedSite
+
+        unplaced = _ann(
+            rsid="rs9900111",
+            source="clinvar",
+            gene="BRCA2",
+            significance="clinvar_pathogenic",
+            condition="Unplaced condition",
+            genotype_match="A/G",
+            alt="G",
+            locus=None,
+            magnitude=5.0,
+            aggregate_review_status="reviewed by expert panel",
+            references=[],
+        )
+        result = AnalysisResult(
+            file_path=Path("unplaced.txt"),
+            parser_name="23andme",
+            parser_display_name="23andMe",
+            build="GRCh37",
+            total_variants=1,
+            skipped_count=0,
+            annotations=[unplaced],
+            annotators_used=[("clinvar", "2026-01-01")],
+            sample_id="",
+        )
+        out1 = tmp_path / "named_fallback.html"
+        render_html(
+            result,
+            output_path=out1,
+            high_value_unchecked_named=["rs80357906 (BRCA1): no-call"],
+        )
+        text1 = out1.read_text(encoding="utf-8")
+        s1_start = text1.index('id="print-summary"')
+        s1 = text1[s1_start : text1.index("</details>", s1_start)]
+        assert "GRCh37" in s1
+        assert "rs9900111" in s1
+        assert "rs80357906 (BRCA1): no-call" in s1
+
+        inline_site = UncheckedSite(
+            rsid="rs80357906",
+            gene="BRCA1",
+            name="5382insC",
+            reason=UNCHECKED_DI_CALL,
+            call="D/I",
+            high_value=True,
+            own_plp=True,
+        )
+        out2 = tmp_path / "inline_plus_count.html"
+        render_html(
+            result,
+            output_path=out2,
+            high_value_unchecked_sites=[inline_site, inline_site],
+            high_value_unchecked_counts=["2 other sites at ClinVar P/LP rsIDs"],
+        )
+        text2 = out2.read_text(encoding="utf-8")
+        s2_start = text2.index('id="print-summary"')
+        s2 = text2[s2_start : text2.index("</details>", s2_start)]
+        assert s2.count("rs80357906") == 1
+        assert "2 other sites at ClinVar P/LP rsIDs" in s2

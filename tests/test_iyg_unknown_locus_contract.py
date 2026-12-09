@@ -181,8 +181,8 @@ def test_reports_do_not_publish_a_false_shared_position_warning(tmp_path, revers
 
 @pytest.mark.parametrize("present", (False, True))
 @pytest.mark.parametrize("enabled", (False, True))
-@pytest.mark.parametrize("command", ("analyze", "pharmacogenomics"))
-def test_required_identity_obeys_source_isolation(tmp_path, present, enabled, command):
+@pytest.mark.parametrize("extra_args", [(), ("--only", "clinpgx")])
+def test_required_identity_obeys_source_isolation(tmp_path, present, enabled, extra_args):
     data, path = _fixture(tmp_path, "placed_different")
     if not present:
         (data / "rsid_identity.sqlite").unlink()
@@ -192,7 +192,16 @@ def test_required_identity_obeys_source_isolation(tmp_path, present, enabled, co
     output = tmp_path / "report.json"
     result = CliRunner().invoke(
         main,
-        [command, str(path), "--data-dir", str(data), "--no-update", "--output", str(output)],
+        [
+            "analyze",
+            str(path),
+            *extra_args,
+            "--data-dir",
+            str(data),
+            "--no-update",
+            "--output",
+            str(output),
+        ],
     )
     if present and enabled:
         assert result.exit_code == 0, result.output

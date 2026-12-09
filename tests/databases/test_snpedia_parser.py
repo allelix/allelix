@@ -12,6 +12,8 @@ import pytest
 from allelix.databases.snpedia_parser import (
     _PARSER_VERSION,
     _dedupe_existing,
+    _parse_title_alleles,
+    _parse_title_prefix,
     detect_raw_table,
     has_structured_table,
     parse_raw_pages,
@@ -527,8 +529,8 @@ class TestParserVersionStamp:
             conn.commit()
             assert parser_is_current(conn) is False
 
-    def test_parser_is_current_legacy_remote_signal_migrates(self, tmp_path):
-        """Legacy cache with |pv:N in remote_signal self-heals without re-parse."""
+    def test_parser_is_current_rejects_legacy_remote_signal_without_tag(self, tmp_path):
+        """Pre-2.x |pv:N suffix in remote_signal without local_version_tag is outdated."""
         genotype_pages = [
             ("Rs100(A;G)", "{{Genotype|allele1=A|allele2=G|summary=test}}"),
         ]
@@ -542,10 +544,80 @@ class TestParserVersionStamp:
                 (f"etag:abc|pv:{_PARSER_VERSION}",),
             )
             conn.commit()
-            assert parser_is_current(conn) is True
+            assert parser_is_current(conn) is False
+
+    def test_parser_edge_branches(self, tmp_path, monkeypatch: pytest.MonkeyPatch):
+        """Cover title edge cases, missing metadata table, dedupe, batch flush,
+        23andMe template orientation without gene, non-matching templates,
+        parse error resilience, bad magnitude, and remote_signal preservation."""
+        import mwparserfromhell
+
+        assert _parse_title_prefix("Rs") is None
+        assert _parse_title_prefix("I") is None
+        assert _parse_title_alleles("Rs12345") is None
+        assert _parse_title_alleles("Rs12345(A)") is None
+        assert _parse_title_alleles("Rs12345(;A)") is None
+
+        # parser_is_current returns False when database_versions table does not exist.
+        empty_db = tmp_path / "empty.sqlite"
+        with contextlib.closing(sqlite3.connect(empty_db)) as conn:
+            assert parser_is_current(conn) is False
+
+        snp_pages = [
+            ("Rs100", "{{23andMe SNP|Gene_s=|Orientation=minus}}"),
+            ("Rs101", "{{OtherTemplate|x=1}}"),
+            ("Rs102", "BOOM_SNP"),
+        ]
+        genotype_pages = [
+            ("Rs100(A;G)", "{{Genotype|allele1=A|allele2=G|magnitude=bad|summary=s}}"),
+            ("Rs101(bad)", "{{Genotype|summary=missing_alleles}}"),
+            ("Rs102(A;T)", "BOOM_GT"),
+        ] + [
+            (f"Rs{2000 + i}(A;G)", "{{Genotype|allele1=A|allele2=G|magnitude=1.0}}")
+            for i in range(1001)
+        ]
+        db_path = _make_db(tmp_path, snp_pages=snp_pages, genotype_pages=genotype_pages)
+
+        # Seed existing duplicate rows and remote_signal so dedupe & signal preservation execute.
+        with contextlib.closing(sqlite3.connect(db_path)) as conn:
+            conn.executescript(
+                """
+                CREATE TABLE snpedia_genotypes (
+                    rsid TEXT NOT NULL, allele1 TEXT NOT NULL, allele2 TEXT NOT NULL,
+                    magnitude REAL, repute TEXT, summary TEXT, gene TEXT,
+                    orientation TEXT, scraped_at TEXT
+                );
+                INSERT INTO snpedia_genotypes VALUES
+                    ('rs1', 'A', 'G', 1.0, NULL, 'dup', NULL, NULL, '2026-01-01'),
+                    ('rs1', 'A', 'G', 1.0, NULL, 'dup', NULL, NULL, '2026-01-01');
+                CREATE TABLE database_versions (
+                    name TEXT PRIMARY KEY, source_url TEXT NOT NULL, version TEXT,
+                    downloaded_at TEXT NOT NULL, record_count INTEGER NOT NULL,
+                    remote_signal TEXT, local_version_tag TEXT
+                );
+                INSERT INTO database_versions VALUES
+                    ('snpedia', 'https://bots.snpedia.com/api.php', 'v0',
+                     '2026-01-01', 2, 'etag:keep-me', 'pv:1');
+                """
+            )
+            conn.commit()
+
+        real_parse = mwparserfromhell.parse
+
+        def flaky_parse(text: str):
+            if text in ("BOOM_SNP", "BOOM_GT"):
+                raise RuntimeError("corrupt wiki markup")
+            return real_parse(text)
+
+        monkeypatch.setattr(mwparserfromhell, "parse", flaky_parse)
+        count = parse_raw_pages(db_path, verbose=True)
+        assert count == 1002
+        with contextlib.closing(sqlite3.connect(db_path)) as conn:
             row = conn.execute(
-                "SELECT remote_signal, local_version_tag "
-                "FROM database_versions WHERE name='snpedia'"
+                "SELECT magnitude, gene, orientation FROM snpedia_genotypes WHERE rsid='rs100'"
             ).fetchone()
-            assert row[0] == "etag:abc"
-            assert row[1] == f"pv:{_PARSER_VERSION}"
+            assert row == (None, None, "minus")
+            sig = conn.execute(
+                "SELECT remote_signal FROM database_versions WHERE name='snpedia'"
+            ).fetchone()[0]
+            assert sig == "etag:keep-me"

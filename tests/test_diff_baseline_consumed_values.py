@@ -25,7 +25,7 @@ BAD = [
 ]
 
 
-@pytest.mark.parametrize("command", ["analyze", "methylation", "pharmacogenomics"])
+@pytest.mark.parametrize("command", ["analyze"])
 @pytest.mark.parametrize("field,value", BAD)
 def test_unusable_consumed_value_stops_before_work(
     tmp_path,
@@ -57,7 +57,7 @@ def test_unusable_consumed_value_stops_before_work(
     assert "Error:" in result.output
 
 
-@pytest.mark.parametrize("command", ["analyze", "methylation", "pharmacogenomics"])
+@pytest.mark.parametrize("command", ["analyze"])
 @pytest.mark.parametrize("kind", ["legacy-omissions", "null-locus", "integer-magnitude"])
 def test_supported_baselines_still_run(tmp_path, analyze_inputs, command, kind):  # noqa: F811
     data, genome, calls = analyze_inputs

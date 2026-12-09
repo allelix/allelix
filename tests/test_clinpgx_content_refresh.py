@@ -117,10 +117,15 @@ def _install(tmp_path, remote):
 
 
 def _snapshot(data):
+    import sys
+
+    from allelix.databases.staging import WIN32_LOCK_FILENAME
+
+    ignored = {WIN32_LOCK_FILENAME} if sys.platform == "win32" else set()
     return {
         p.name: (p.stat().st_mtime_ns, hashlib.sha256(p.read_bytes()).hexdigest())
         for p in data.iterdir()
-        if p.is_file()
+        if p.is_file() and p.name not in ignored
     }
 
 

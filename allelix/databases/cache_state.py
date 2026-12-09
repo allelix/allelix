@@ -461,6 +461,36 @@ def cache_state(
                 return CacheStatus(CacheState.CORRUPT, path, f"missing table {', '.join(absent)}")
             if tables and conn.execute(f"SELECT 1 FROM {tables[0]} LIMIT 1").fetchone() is None:
                 return CacheStatus(CacheState.CORRUPT, path, f"no rows in {tables[0]}")
+            tag_row: tuple[str | None] | None = None
+            if name is not None:
+                dv_cols = {row[1] for row in conn.execute("PRAGMA table_info(database_versions)")}
+                if "remote_signal" in dv_cols:
+                    sig_row = conn.execute(
+                        "SELECT remote_signal FROM database_versions WHERE name = ?", (name,)
+                    ).fetchone()
+                    remote_signal = sig_row[0] if sig_row else None
+                if tag is not None:
+                    if "local_version_tag" not in dv_cols:
+                        return CacheStatus(
+                            CacheState.OUTDATED, path, f"no version tag, needs {tag}"
+                        )
+                    tag_row = conn.execute(
+                        "SELECT local_version_tag FROM database_versions WHERE name = ?",
+                        (name,),
+                    ).fetchone()
+                    if tag_row is None:
+                        return CacheStatus(CacheState.OUTDATED, path, "no version row")
+                    if tag_row[0] != tag:
+                        built = tag_row[0] or "no version tag"
+                        return CacheStatus(
+                            CacheState.OUTDATED, path, f"built for {built}, needs {tag}"
+                        )
+                else:
+                    ver_row = conn.execute(
+                        "SELECT 1 FROM database_versions WHERE name = ?", (name,)
+                    ).fetchone()
+                    if ver_row is None:
+                        return CacheStatus(CacheState.OUTDATED, path, "no version row")
             for table, needed in (columns or {}).items():
                 have = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
                 lacking = sorted(set(needed) - have)
@@ -470,39 +500,11 @@ def cache_state(
                     )
             if name is None:
                 return READY
-            dv_cols = {row[1] for row in conn.execute("PRAGMA table_info(database_versions)")}
-            if "remote_signal" in dv_cols:
-                sig_row = conn.execute(
-                    "SELECT remote_signal FROM database_versions WHERE name = ?", (name,)
-                ).fetchone()
-                remote_signal = sig_row[0] if sig_row else None
-            if tag is None:
-                row = conn.execute(
-                    "SELECT 1 FROM database_versions WHERE name = ?", (name,)
-                ).fetchone()
-                if not row:
-                    return CacheStatus(CacheState.OUTDATED, path, "no version row")
-                integrity = _check_integrity(
-                    path,
-                    remote_signal=remote_signal,
-                    expected_source_sha256=expected_source_sha256,
-                )
-                return integrity if integrity is not None else READY
-            if "local_version_tag" not in dv_cols:
-                return CacheStatus(CacheState.OUTDATED, path, f"no version tag, needs {tag}")
-            row = conn.execute(
-                "SELECT local_version_tag FROM database_versions WHERE name = ?", (name,)
-            ).fetchone()
     except sqlite3.DatabaseError as exc:
         text = str(exc)
         if "not a database" in text or "malformed" in text:
             return CacheStatus(CacheState.CORRUPT, path, text)
         return CacheStatus(CacheState.UNREADABLE, path, text)
-    if row is None:
-        return CacheStatus(CacheState.OUTDATED, path, "no version row")
-    if row[0] != tag:
-        built = row[0] or "no version tag"
-        return CacheStatus(CacheState.OUTDATED, path, f"built for {built}, needs {tag}")
     integrity = _check_integrity(
         path,
         remote_signal=remote_signal,

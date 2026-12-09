@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-REPORTS = ("analyze", "methylation", "pharmacogenomics")
+REPORTS = ("analyze",)
 INPUT_OUTPUTS = [
     (command, input_kind, output_kind)
     for command in REPORTS

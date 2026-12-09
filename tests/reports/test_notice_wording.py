@@ -245,6 +245,7 @@ _UNCHECKED_FIELDS = {
     "unusable_genotype_calls",
     "symbolic_allele_calls",
     "symbolic_rows",
+    "gvcf_block_low_quality_targets",
 }
 _DESCRIPTIVE_FIELDS = {
     "trimmed_matches",
@@ -252,6 +253,7 @@ _DESCRIPTIVE_FIELDS = {
     "genotype_records",
     "hom_ref_calls",
     "non_reference_calls",
+    "gvcf_block_target_calls",
 }
 
 

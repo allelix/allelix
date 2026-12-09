@@ -690,6 +690,7 @@ def _exact_pair(
             )
         )
     )
+    pair_info_typed = bool(v1.info_typed and two.variant is not None and two.variant.info_typed)
     call = replace(
         v1,
         rsid=r1 or r2,
@@ -699,6 +700,7 @@ def _exact_pair(
         haploid=False,
         phased=pair_phased,
         phase_set=pair_ps,
+        info_typed=pair_info_typed,
         input_alt=f"{a1},{a2}",
         record_index=min(one.index, two.index),
         allele_records=((a1, first.index), (a2, second.index)),

@@ -3,9 +3,8 @@ name: CI
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
-    branches: [main]
+    branches: [main, dev]
   workflow_dispatch:
 
 concurrency:
@@ -16,11 +15,10 @@ permissions:
   contents: read
 
 jobs:
-  # Tag pushes (refs/tags/v*) point at an already-tested release commit, so they
-  # run only the fast version-tag-guard; full lint-and-test runs on main, PRs,
-  # and manual dispatches.
+  # Full lint-and-test runs on main, PRs, and manual dispatches; version tags
+  # run the separate tag-guard.yml workflow so tag pushes do not overwrite CI
+  # status with skipped jobs.
   lint-and-test:
-    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     strategy:
@@ -29,12 +27,12 @@ jobs:
         python-version: ["3.12", "3.14"]
 
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          fetch-depth: 1
+          fetch-depth: 0
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
@@ -63,35 +61,14 @@ jobs:
 
       - name: Pytest
         timeout-minutes: 40
+        env:
+          ALLELIX_GIT_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
           set -o pipefail
           pytest -n auto -v -rs --tb=short -m "not slow and not integration" --cov=allelix --cov-branch --cov-report=term-missing --cov-fail-under=92.5 | tee pytest.log
           # A skipped test fails the gate, so CI runs every test.
           summary="$(tail -n 1 pytest.log)"
           case "$summary" in *skipped*) echo "::error::skipped tests: $summary"; exit 1 ;; esac
-
-  version-tag-guard:
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
-
-      - name: Set up Python
-        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
-        with:
-          python-version: "3.12"
-
-      - name: Assert tag matches pyproject.toml version
-        run: |
-          TAG="${GITHUB_REF#refs/tags/}"
-          VERSION=$(python3 -c "
-          import tomllib, pathlib
-          d = tomllib.loads(pathlib.Path('pyproject.toml').read_text())
-          print(d['project']['version'])
-          ")
-          EXPECTED="v${VERSION}"
-          if [ "$TAG" != "$EXPECTED" ]; then
-            echo "::error::Tag '$TAG' does not match pyproject.toml version '$VERSION' (expected '$EXPECTED')"
-            exit 1
-          fi
-          echo "Tag '$TAG' matches pyproject.toml version '$VERSION'."
+          # Enforce pure branch-only coverage >= 92.50% alongside combined TOTAL.
+          coverage json -o coverage.json
+          python -c 'import json, sys; t = json.load(open("coverage.json"))["totals"]; cb = t["covered_branches"]; nb = t["num_branches"]; pct = 100.0 * cb / nb; print(f"Pure branch coverage: {pct:.2f}% ({cb}/{nb})"); sys.exit(0 if pct >= 92.50 else 1)'

@@ -12,7 +12,7 @@ the validation.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
     from allelix.parsers.split_site import SplitSite
@@ -24,26 +24,31 @@ _BASES = frozenset("ACGT")
 DEFAULT_BUILD = "GRCh37"
 # A half call's missing allele as reports show it (``T/.``), and its zygosity.
 MISSING_ALLELE_DISPLAY = "."
+DELETION_ALLELE_DISPLAY = "del"
 HALF_CALL = "Half call"
 
 # Zygosity: a machine code in JSON, a display string in HTML and the
 # terminal. ``hemizygous`` is a call the file declares haploid (a one-index
 # VCF GT, a one-letter array call): one copy of the allele.
+# ``hemizygous_deletion`` is a single ALT carried opposite a spanning deletion
+# allele ``*`` (e.g. ``1/2`` or ``2|1`` on ``ALT=G,*`` -> ``G/del``; ADR-0076).
 HOMOZYGOUS = "homozygous"
 HETEROZYGOUS = "heterozygous"
 HEMIZYGOUS = "hemizygous"
+HEMIZYGOUS_DELETION = "hemizygous_deletion"
 HALF_CALL_CODE = "half_call"
 NO_CALL_CODE = "no_call"
 ZYGOSITY_DISPLAY: dict[str, str] = {
     HOMOZYGOUS: "Homozygous",
     HETEROZYGOUS: "Heterozygous",
     HEMIZYGOUS: "Hemizygous",
+    HEMIZYGOUS_DELETION: "Hemizygous (over deletion)",
     HALF_CALL_CODE: HALF_CALL,
     NO_CALL_CODE: "No call",
 }
 
 
-@dataclass
+@dataclass(slots=True)
 class Variant:
     """A single genotype call: which alleles a sample carries at one position.
 
@@ -194,6 +199,9 @@ class Variant:
     # Integer VCF FORMAT ``PS`` (phase set) when phased and explicitly present;
     # None for unphased, non-VCF, missing (``.``), or non-integer values.
     phase_set: int | None = field(default=None, compare=False, repr=False)
+    # True when a VCF record carries INFO flag ``TYPED`` or ``TYPED_ONLY``
+    # (directly genotyped scaffold probe in an imputed VCF; ADR-0076).
+    info_typed: bool = field(default=False, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         """Normalize allele case at construction (ADR-0035).
@@ -292,9 +300,106 @@ class Variant:
         return self.allele1, self.allele2
 
     @property
+    def hemizygous_deletion(self) -> bool:
+        """True when one allele is carried opposite a spanning deletion (``*``)."""
+        return self.star_half and not (
+            self.allele1 == NO_CALL_MARKER and self.allele2 == NO_CALL_MARKER
+        )
+
+    @property
     def genotype(self) -> str:
         """Human-readable genotype string (e.g., "C/T")."""
         return f"{self.allele1}/{self.allele2}"
+
+
+@runtime_checkable
+class PublicVariant(Protocol):
+    """Read-only public structural view of a normalized genotype call (ADR-0077).
+
+    Exposes only the stable biological attributes and convenience properties
+    guaranteed across Allelix 3.x; internal VCF/split-site bookkeeping fields
+    on ``Variant`` are intentionally excluded.
+    """
+
+    @property
+    def rsid(self) -> str:
+        """Reference dbSNP rsID or positional fallback identifier."""
+        ...
+
+    @property
+    def chromosome(self) -> str:
+        """Normalized chromosome name (``1``-``22``, ``X``, ``Y``, ``MT``)."""
+        ...
+
+    @property
+    def position(self) -> int:
+        """1-based genomic position in ``build``."""
+        ...
+
+    @property
+    def allele1(self) -> str:
+        """First observed allele (uppercase base/indel or no-call marker)."""
+        ...
+
+    @property
+    def allele2(self) -> str:
+        """Second observed allele (uppercase base/indel or no-call marker)."""
+        ...
+
+    @property
+    def build(self) -> str:
+        """Genome assembly build (``GRCh37``, ``GRCh38``, or ``GRCh36``)."""
+        ...
+
+    @property
+    def ref(self) -> str | None:
+        """Forward-strand reference allele when known, else None."""
+        ...
+
+    @property
+    def ref_from_input(self) -> bool:
+        """True when ``ref`` came directly from the input file (VCF REF column)."""
+        ...
+
+    @property
+    def haploid(self) -> bool:
+        """True when the input file declared a haploid (single-copy) call."""
+        ...
+
+    @property
+    def hemizygous_deletion(self) -> bool:
+        """True when a single allele is carried opposite a spanning deletion (``*``)."""
+        ...
+
+    @property
+    def is_no_call(self) -> bool:
+        """True when either allele is the no-call marker."""
+        ...
+
+    @property
+    def is_half_call(self) -> bool:
+        """True for a VCF call with one called allele and one missing allele."""
+        ...
+
+    @property
+    def is_heterozygous(self) -> bool:
+        """True when both alleles are called and distinct."""
+        ...
+
+    @property
+    def is_di_call(self) -> bool:
+        """True for an array call containing a ``D`` or ``I`` indel code."""
+        ...
+
+    @property
+    def carried_pair(self) -> tuple[str, str]:
+        """Pair of real alleles for carrier-membership checks."""
+        ...
+
+    @property
+    def genotype(self) -> str:
+        """Human-readable genotype string (e.g., ``C/T``)."""
+        ...
 
 
 class AnnotationInvariantError(ValueError):
@@ -307,7 +412,7 @@ class AnnotationInvariantError(ValueError):
 ALT_IS_NON_REFERENCE_SOURCES: frozenset[str] = frozenset({"clinvar", "pharmgkb", "snpedia"})
 
 
-@dataclass
+@dataclass(slots=True)
 class Annotation:
     """A claim about a variant sourced from a specific reference database.
 
@@ -411,6 +516,12 @@ class Annotation:
     outside_aggregate: bool = False
     common_allele_capped: bool = False
     clinvar_allele_af: float | None = None
+    # ADR-0076 evidence calibration flags (JSON v19 public fields, default False):
+    # ``single_submitter_common_allele``: 1-star single-submitter ClinVar P/LP
+    #   with gnomAD outbred continental FAF95 >= 5% (magnitude kept intact).
+    # ``imputed_rare_call``: rare non-directly-typed call on an imputed input.
+    single_submitter_common_allele: bool = False
+    imputed_rare_call: bool = False
     # Internal allele-identity context for the construction invariants
     # below. Excluded from every public serialization via
     # ``_INTERNAL_ANNOTATION_FIELDS`` and from equality / repr, so two
@@ -445,6 +556,12 @@ class Annotation:
     # ``haploid``: the call is one the file declares haploid (Variant.haploid);
     #   ``genotype_match`` then holds the one allele.
     haploid: bool = field(default=False, compare=False, repr=False)
+    # ``star_half``: the call carries a real ALT opposite a spanning deletion
+    #   ``*`` (Variant.star_half, ADR-0076); zygosity is ``hemizygous_deletion``.
+    star_half: bool = field(default=False, compare=False, repr=False)
+    # ``info_typed``: True when originating VCF record carried INFO ``TYPED``
+    #   or ``TYPED_ONLY`` (exempt from ``imputed_rare_call``; ADR-0076).
+    info_typed: bool = field(default=False, compare=False, repr=False)
     # Internal phasing provenance stamped from ``Variant`` in ``_mark_haploid``
     # for same-gene multiple-heterozygous grouping; excluded from per-annotation
     # serialization via ``_INTERNAL_ANNOTATION_FIELDS``.
@@ -464,6 +581,12 @@ class Annotation:
     # ``effect_measure``: ``odds_ratio`` or ``beta`` when the GWAS row's
     #   effect direction was read from one, for the report's plain words.
     effect_measure: str = field(default="", compare=False, repr=False)
+    # ``gwas_biallelic_alleles``: resolved two-allele forward set on a biallelic
+    #   GWAS site, used by ``rollup_gwas_duplicates`` to pair opposite-allele
+    #   MTAG twins on heterozygotes (ADR-0074).
+    gwas_biallelic_alleles: frozenset[str] = field(
+        default_factory=frozenset, compare=False, repr=False
+    )
 
     def __post_init__(self) -> None:
         """Enforce the allele-identity invariants.
@@ -502,6 +625,8 @@ class Annotation:
     @property
     def zygosity_code(self) -> str:
         """The call's zygosity as a JSON code (homozygous, hemizygous, half_call, ...)."""
+        if self.star_half or self.genotype_match.endswith(f"/{DELETION_ALLELE_DISPLAY}"):
+            return HEMIZYGOUS_DELETION
         if NO_CALL_MARKER in self.genotype_match:
             return NO_CALL_CODE
         if self.haploid:
@@ -541,12 +666,15 @@ _INTERNAL_ANNOTATION_FIELDS: frozenset[str] = frozenset(
         "reference_carries_alt",
         "record_key",
         "haploid",
+        "star_half",
+        "info_typed",
         "phased",
         "phase_set",
         "haplotype_index",
         "record_index",
         "call_index",
         "effect_measure",
+        "gwas_biallelic_alleles",
     }
 )
 
@@ -560,10 +688,11 @@ def report_rank_key(annotation: Annotation) -> tuple[float, str]:
 
 
 def half_call_genotype(variant: Variant) -> str | None:
-    """A half call's genotype as reports show it (``T/.``), or None for any other call."""
+    """A half call's genotype as reports show it (``T/.`` or ``T/del``), or None."""
     if not variant.is_half_call:
         return None
-    return f"{variant.carried_pair[0]}/{MISSING_ALLELE_DISPLAY}"
+    second = DELETION_ALLELE_DISPLAY if variant.star_half else MISSING_ALLELE_DISPLAY
+    return f"{variant.carried_pair[0]}/{second}"
 
 
 def display_genotype(variant: Variant) -> str:

@@ -140,6 +140,7 @@ def test_db_clean_removes_what_a_killed_gwas_update_leaves(tmp_path):
     left = _staging_dirs(data)
     assert len(left) == 1
     assert sorted(p.name for p in left[0].iterdir()) == [
+        ".allelix-staging",
         "extracted",
         "gwas_catalog_associations.tsv",
         "gwas_catalog_associations.zip",

@@ -30,7 +30,7 @@ class TestBatchedInsert:
         self, tmp_path: Path, mock_gwas_tsv: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.setattr(gwas_loader, "INSERT_BATCH_SIZE", 3)
-        executemany_payloads: list[int] = []
+        executemany_by_table: dict[str, list[int]] = {}
         real_connect = sqlite3.connect
 
         class _SpyConn:
@@ -39,7 +39,8 @@ class TestBatchedInsert:
 
             def executemany(self, sql: str, seq: list) -> sqlite3.Cursor:
                 seq_list = list(seq)
-                executemany_payloads.append(len(seq_list))
+                table = "votes" if "gwas_direction_votes" in sql else "associations"
+                executemany_by_table.setdefault(table, []).append(len(seq_list))
                 return self._real.executemany(sql, seq_list)
 
             def __getattr__(self, name: str) -> object:
@@ -53,8 +54,10 @@ class TestBatchedInsert:
         db = tmp_path / "gwas.sqlite"
         count = load_gwas_tsv(mock_gwas_tsv, db, source_url="test://batch")
         assert count == 8
-        # 8 records / batch_size 3 = 2 full batches + 1 remainder.
-        assert executemany_payloads == [3, 3, 2]
+        # 8 association records / batch_size 3 = 2 full batches + 1 remainder;
+        # direction votes likewise flush in chunks of batch_size 3.
+        assert executemany_by_table["associations"] == [3, 3, 2]
+        assert executemany_by_table["votes"] == [3, 3, 1]
 
 
 class TestClassifierDiseaseTrait:

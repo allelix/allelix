@@ -210,14 +210,14 @@ def test_reference_finding_is_stamped_only_on_the_nonconflicting_record(tmp_path
 @pytest.mark.parametrize("build", BUILDS)
 @pytest.mark.parametrize("rid", [OWN, "."])
 def test_reference_block_id_does_not_name_every_interior_site(tmp_path, build, rid):
-    data = _data(tmp_path / "data")
+    data = _data(tmp_path / "data", identity="here", rid=TARGET)
     source = tmp_path / "block.vcf"
     source.write_text(
         "##fileformat=VCFv4.2\n"
         '##ALT=<ID=NON_REF,Description="Any non-reference allele">\n'
         f"##contig=<ID=1,length={LENGTHS[build]}>\n"
         "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS\n"
-        f"1\t{POS - 10}\t{rid}\tG\t<NON_REF>\t.\tPASS\tEND={POS + 10}\tGT\t0/0\n"
+        f"1\t{POS - 10}\t{rid}\tG\t<NON_REF>\t.\tPASS\tEND={POS + 10}\tGT:GQ:DP\t0/0:50:20\n"
     )
     report = _run(tmp_path, data, source, build)
     assert [(a["source"], a["rsid"]) for a in report["annotations"]] == [("clinvar", TARGET)]

@@ -44,6 +44,7 @@ from allelix.reports import (
     input_method_label,
     is_imputed,
     placement_lines,
+    unplaced_contig_line,
     vcf_quality_lines,
 )
 from allelix.reports._pipeline import (
@@ -52,9 +53,13 @@ from allelix.reports._pipeline import (
     rollup_gwas_duplicates,
     run_analysis,
 )
-from allelix.reports._sources import ReportWarning, build_sources, clinvar_skipped_warning
+from allelix.reports._sources import (
+    ONLY_CANONICAL_TO_INTERNAL,
+    ReportWarning,
+    build_sources,
+    clinvar_skipped_warning,
+)
 from allelix.reports.association_text import (
-    direction_conflict_line,
     forward_conflict_line,
     strand_abstention_lines,
 )
@@ -77,7 +82,7 @@ from allelix.reports.html import render_html
 from allelix.reports.json_report import render_json
 from allelix.reports.terminal import render_terminal, render_terminal_diff
 from allelix.utils.build_detect import BuildDecisionError, needs_late_seeds
-from allelix.utils.markup import literal
+from allelix.utils.markup import literal, warning_mark
 from allelix.utils.numbers import readable_int
 
 if TYPE_CHECKING:
@@ -411,12 +416,19 @@ def _ready_annotators(
     gwas_filter_traits: bool = True,
     cadd_full: bool = False,
     switched_off: frozenset[str] = frozenset(),
+    ignore_for_startup: frozenset[str] = frozenset(),
+    required_sources: frozenset[str] | None = None,
+    create_data_dir: bool = True,
 ) -> tuple[Path, list[Annotator], list[Annotator], list[Annotator]]:
     """The data directory, the ready and not-ready annotators, and every annotator in order.
 
     ``switched_off`` sources are never consulted as a dependency (ADR-0067).
+    ``ignore_for_startup`` names non-dependency sources omitted by ``--only``
+    so their caches cannot satisfy the startup readiness gate.
+    ``required_sources``, when set (``--only``), requires at least one requested
+    primary source to be ready before parsing or writing any report.
     """
-    resolved = resolve_data_dir(data_dir)
+    resolved = resolve_data_dir(data_dir, create=create_data_dir)
     annotators = get_annotators(
         resolved,
         include_benign=include_benign,
@@ -427,15 +439,36 @@ def _ready_annotators(
     )
     ready: list[Annotator] = []
     not_ready: list[Annotator] = []
-    # A switched-off source's cache never decides whether the run can start.
-    considered = [a for a in annotators if a.name not in switched_off]
+    # A switched-off or --only-excluded non-dependency source's cache never
+    # decides whether the run can start.
+    skip_startup = switched_off | ignore_for_startup
+    considered = [a for a in annotators if a.name not in skip_startup]
     for a in considered:
         if a.is_ready():
             ready.append(a)
         else:
             not_ready.append(a)
+    if required_sources is not None:
+        requested = [a for a in considered if a.name in required_sources]
+        if not any(a in ready for a in requested):
+            reasons = "\n".join(f"  {unready_line(a, a.cache_status())}" for a in requested)
+            if not resolved.exists():
+                raise click.ClickException(
+                    "None of the requested --only source(s) are ready "
+                    f"(data directory {resolved} does not exist). "
+                    f"Run `allelix db update` first.\n{reasons}"
+                )
+            raise click.ClickException(
+                f"None of the requested --only source(s) are ready. "
+                f"Run `allelix db update` first.\n{reasons}"
+            )
     if not ready:
         reasons = "\n".join(f"  {unready_line(a, a.cache_status())}" for a in considered)
+        if not resolved.exists():
+            raise click.ClickException(
+                f"No annotators are ready (data directory {resolved} does not exist). "
+                f"Run `allelix db update` first.\n{reasons}"
+            )
         raise click.ClickException(
             f"No annotators are ready. Run `allelix db update` first.\n{reasons}"
         )
@@ -762,11 +795,23 @@ def _prepare_caches(
     """
     from allelix.cli.db import _owned_cache_names
     from allelix.databases.cache_state import CacheState
+    from allelix.databases.gwas_genome_af_loader import GWAS_GENOME_AF_DB_FILENAME
     from allelix.databases.loader_utils import convert_to_rollback_journal
+    from allelix.databases.staging import cache_writer_lock
 
-    untouched = {path.name for source in switched_off for path in source.setup_destinations()}
+    if not data_dir.exists():
+        return
+    gnomad_off = any(source.name == "gnomad" for source in switched_off)
+    untouched = {
+        path.name
+        for source in switched_off
+        for path in source.setup_destinations()
+        if not (path.name == GWAS_GENOME_AF_DB_FILENAME and not gnomad_off)
+    }
     if any(source.name == "clinvar" for source in switched_off):
         untouched.add("clinvar.sqlite")
+    if gnomad_off:
+        untouched.add(GWAS_GENOME_AF_DB_FILENAME)
     owned = set(_owned_cache_names())
     if convert_all_owned:
         eligible = set(owned)
@@ -779,20 +824,28 @@ def _prepare_caches(
         }
         if any(source.name == "clinvar" for source in annotators):
             eligible.add("clinvar.sqlite")
+        if any(source.name == "gnomad" for source in annotators):
+            eligible.add(GWAS_GENOME_AF_DB_FILENAME)
         eligible &= owned
         eligible -= untouched
     else:
         eligible = set(owned)
-    for name in sorted(eligible):
-        db_path = data_dir / name
-        if convert_to_rollback_journal(db_path):
-            console.print(
-                f"  [dim]{literal(db_path.name)}: converted to rollback-journal mode[/dim]"
-            )
-    for annotator in annotators:
-        with annotator:
-            if annotator.cache_status().state is CacheState.OUTDATED:
-                annotator.prepare_cache()
+    from allelix.databases.cache_state import directory_writable
+
+    lock_ctx = (
+        cache_writer_lock(data_dir) if directory_writable(data_dir) else contextlib.nullcontext()
+    )
+    with lock_ctx:
+        for name in sorted(eligible):
+            db_path = data_dir / name
+            if convert_to_rollback_journal(db_path):
+                console.print(
+                    f"  [dim]{literal(db_path.name)}: converted to rollback-journal mode[/dim]"
+                )
+        for annotator in annotators:
+            with annotator:
+                if annotator.cache_status().state is CacheState.OUTDATED:
+                    annotator.prepare_cache()
 
 
 def _maybe_refresh_databases(
@@ -803,10 +856,16 @@ def _maybe_refresh_databases(
     Only runs for annotators that download data (SNPedia excluded).
     If the network is unreachable, warns and continues with stale caches.
     """
+    from allelix.databases.gwas_loader import GWAS_DB_FILENAME
+
     now = time.time()
     annotators = [
         a
-        for a in get_annotators(data_dir, clinvar_builds=installed_clinvar_builds(data_dir))
+        for a in get_annotators(
+            data_dir,
+            clinvar_builds=installed_clinvar_builds(data_dir),
+            switched_off=switched_off,
+        )
         if a.name not in switched_off
     ]
     for annotator in annotators:
@@ -817,7 +876,12 @@ def _maybe_refresh_databases(
             # at a fixed URL — skip the HEAD request. See ADR-0030.
             if not annotator.server_driven_freshness:
                 continue
-            db_files = list(data_dir.glob(f"{annotator.name}*sqlite*"))
+            if annotator.name == "gwas":
+                db_files = [p for p in (data_dir / GWAS_DB_FILENAME,) if p.exists()]
+            else:
+                db_files = [
+                    f for f in data_dir.glob(f"{annotator.name}*sqlite*") if f.suffix == ".sqlite"
+                ]
             if not db_files:
                 continue
             newest_mtime = max(f.stat().st_mtime for f in db_files)
@@ -828,12 +892,18 @@ def _maybe_refresh_databases(
             remote = annotator.fetch_remote_signal()
             if remote is None:
                 age_days = int(age / 86400)
+                raw_why = getattr(annotator, "last_freshness_error", None)
+                why = (
+                    raw_why
+                    if isinstance(raw_why, str) and raw_why
+                    else "network error or no signal"
+                )
                 # The signal can be missing for any reason (no network, a
                 # refused redirect, no signal published): say what is known.
                 console.print(
                     f"[yellow]{annotator.display_name} database is {age_days} days old, "
-                    "and its remote freshness can't be verified (network error or no "
-                    "signal). Cached data is used; run `allelix db update` to retry.[/yellow]"
+                    f"and its remote freshness can't be verified ({literal(why)}). "
+                    "Cached data is used; run `allelix db update` to retry.[/yellow]"
                 )
                 continue
 
@@ -843,7 +913,17 @@ def _maybe_refresh_databases(
                 continue
 
             console.print(f"[bold]Updating {annotator.display_name}…[/bold]")
-            if _run_setup(annotator):
+            from allelix.databases.cache_state import directory_writable
+            from allelix.databases.staging import cache_writer_lock
+
+            lock_ctx = (
+                cache_writer_lock(data_dir)
+                if directory_writable(data_dir)
+                else contextlib.nullcontext()
+            )
+            with lock_ctx:
+                updated = _run_setup(annotator)
+            if updated:
                 console.print(
                     f"[green]✓ {annotator.display_name} updated[/green] "
                     f"(version {literal(annotator.version() or '(unknown)')})"
@@ -1043,9 +1123,6 @@ def _emit_runtime_nudges(result: object, missing_resolvers: tuple[str, ...] = ()
         )
     for line in strand_abstention_lines(getattr(result, "strand_abstentions", {})):
         console.print(f"[dim]{literal(line)}[/dim]")
-    direction_conflict = direction_conflict_line(getattr(result, "gwas_direction_conflict", 0))
-    if direction_conflict:
-        console.print(f"[dim]{direction_conflict}[/dim]")
     forward_conflict = forward_conflict_line(getattr(result, "strand_abstentions", {}))
     if forward_conflict:
         console.print(f"[dim]{forward_conflict}[/dim]")
@@ -1090,6 +1167,50 @@ def _emit_runtime_nudges(result: object, missing_resolvers: tuple[str, ...] = ()
         )
 
 
+_ONLY_CANONICAL_TO_INTERNAL: dict[str, str] = ONLY_CANONICAL_TO_INTERNAL
+_ONLY_SOURCE_CANONICAL: dict[str, str] = {
+    **{canonical: canonical for canonical in ONLY_CANONICAL_TO_INTERNAL},
+    "pharmgkb": "clinpgx",
+}
+_ONLY_INTERNAL_TO_CANONICAL: dict[str, str] = {
+    internal: canonical for canonical, internal in ONLY_CANONICAL_TO_INTERNAL.items()
+}
+_PRIMARY_ONLY_INTERNAL_NAMES: frozenset[str] = frozenset(ONLY_CANONICAL_TO_INTERNAL.values())
+_VALID_ONLY_SOURCES_TEXT = ", ".join(ONLY_CANONICAL_TO_INTERNAL)
+
+
+def _parse_only_sources(
+    values: tuple[str, ...],
+) -> tuple[tuple[str, ...] | None, frozenset[str] | None]:
+    """Parse repeatable / comma-separated ``--only`` source names.
+
+    Returns ``(canonical_sorted, internal_names)`` or ``(None, None)`` when
+    ``--only`` was not passed. Accepts ``pharmgkb`` as a silent alias for
+    ``clinpgx`` and normalizes it to ``clinpgx`` everywhere public.
+    """
+    if not values:
+        return None, None
+    canonical_set: set[str] = set()
+    for raw in values:
+        tokens = raw.split(",")
+        for part in tokens:
+            token = part.strip().lower()
+            if not token:
+                msg = (
+                    f"Empty source name in --only {raw!r}. "
+                    f"Valid sources: {_VALID_ONLY_SOURCES_TEXT}."
+                )
+                raise click.BadParameter(msg, param_hint="'--only'")
+            mapped = _ONLY_SOURCE_CANONICAL.get(token)
+            if mapped is None:
+                msg = f"Unknown source {token!r}. Valid sources: {_VALID_ONLY_SOURCES_TEXT}."
+                raise click.BadParameter(msg, param_hint="'--only'")
+            canonical_set.add(mapped)
+    canonical = tuple(sorted(canonical_set))
+    internal = frozenset(_ONLY_CANONICAL_TO_INTERNAL[c] for c in canonical)
+    return canonical, internal
+
+
 def _run_analysis_command(
     file_path: Path,
     fmt: str | None,
@@ -1105,6 +1226,8 @@ def _run_analysis_command(
     gwas_min_magnitude: float | None = None,
     snpedia_min_magnitude: float | None = None,
     exclude_sources: frozenset[str] | None = None,
+    only_sources: tuple[str, ...] | None = None,
+    only_internal: frozenset[str] | None = None,
     gwas_all: bool = False,
     diff_path: Path | None = None,
     no_update: bool = False,
@@ -1116,7 +1239,6 @@ def _run_analysis_command(
     keep_filtered: bool = False,
     min_gq: int | None = None,
     filter_path: Path | None = None,
-    filter_label: str | None = None,
     show_unchecked: bool = False,
     panel_info: dict[str, object] | None = None,
     progress_json: bool = False,
@@ -1142,6 +1264,8 @@ def _run_analysis_command(
             gwas_min_magnitude=gwas_min_magnitude,
             snpedia_min_magnitude=snpedia_min_magnitude,
             exclude_sources=exclude_sources,
+            only_sources=only_sources,
+            only_internal=only_internal,
             gwas_all=gwas_all,
             diff_path=diff_path,
             no_update=no_update,
@@ -1153,7 +1277,6 @@ def _run_analysis_command(
             keep_filtered=keep_filtered,
             min_gq=min_gq,
             filter_path=filter_path,
-            filter_label=filter_label,
             show_unchecked=show_unchecked,
             panel_info=panel_info,
         )
@@ -1174,6 +1297,8 @@ def _run_analysis_command_inner(
     gwas_min_magnitude: float | None = None,
     snpedia_min_magnitude: float | None = None,
     exclude_sources: frozenset[str] | None = None,
+    only_sources: tuple[str, ...] | None = None,
+    only_internal: frozenset[str] | None = None,
     gwas_all: bool = False,
     diff_path: Path | None = None,
     no_update: bool = False,
@@ -1185,7 +1310,6 @@ def _run_analysis_command_inner(
     keep_filtered: bool = False,
     min_gq: int | None = None,
     filter_path: Path | None = None,
-    filter_label: str | None = None,
     show_unchecked: bool = False,
     panel_info: dict[str, object] | None = None,
 ) -> None:
@@ -1195,11 +1319,11 @@ def _run_analysis_command_inner(
     # input, the --diff baseline, the --filter-file), and each must be writable.
     inputs = [path for path in (file_path, diff_path, filter_path) if path is not None]
     try:
-        for destination, legacy_temp in ((output, True), (vcf_out, False)):
+        for destination in (output, vcf_out):
             if destination is None:
                 continue
             for source in inputs:
-                validate_output_path(source, destination, legacy_temp=legacy_temp)
+                validate_output_path(source, destination)
         if output is not None and vcf_out is not None and same_destination(output, vcf_out):
             msg = (
                 f"--output {output} and --vcf-out {vcf_out} name the same file; "
@@ -1260,7 +1384,7 @@ def _run_analysis_command_inner(
         except OSError as exc:
             raise click.ClickException(str(exc)) from exc
 
-    resolved = resolve_data_dir(data_dir)
+    resolved = resolve_data_dir(data_dir, create=not no_update)
     from allelix.config import load_config
 
     # An unreadable config.toml stops the run before the update step writes.
@@ -1274,21 +1398,57 @@ def _run_analysis_command_inner(
         exclude_sources=exclude_sources,
         flags={"gnomad": no_gnomad, "alphamissense": no_alphamissense, "cadd": no_cadd},
     )
+    if only_internal is not None:
+        for req_name in sorted(only_internal):
+            if req_name in choices:
+                cli_name = _ONLY_INTERNAL_TO_CANONICAL.get(req_name, req_name)
+                reason = choices[req_name]
+                if reason == "disabled":
+                    msg = (
+                        f"--only {cli_name} conflicts with config.toml: "
+                        f"{cli_name} is disabled in config."
+                    )
+                elif reason == "license":
+                    msg = (
+                        f"--only {cli_name} conflicts with license.commercial: "
+                        f"{cli_name} is excluded under commercial licensing."
+                    )
+                elif reason == "excluded":
+                    msg = f"--only {cli_name} cannot be combined with --exclude-{cli_name}."
+                else:
+                    msg = f"--only {cli_name} conflicts with source configuration ({reason})."
+                raise click.UsageError(msg)
+    omitted_by_only: frozenset[str] = (
+        _PRIMARY_ONLY_INTERNAL_NAMES - only_internal if only_internal is not None else frozenset()
+    )
+    # Non-dependency primary sources omitted by --only (gwas, snpedia, pharmgkb)
+    # are skipped during cache prep, auto-refresh, and startup readiness.
+    # ClinVar stays outside switched_off so cross-source dependencies
+    # (ReferenceCarriedFallback, rsID-less VCF recovery, --vcf-out CLIN_SIG)
+    # remain active when installed (ADR-0077).
+    omitted_non_dep = omitted_by_only - {"clinvar"}
     switched_off = frozenset(choices)
+    skip_update = switched_off | omitted_non_dep
     if not no_update:
+        prep_registry = (
+            get_annotators(resolved, switched_off=switched_off) if switched_off else registry
+        )
         _prepare_caches(
-            [a for a in registry if a.name not in switched_off],
+            [a for a in prep_registry if a.name not in skip_update],
             resolved,
-            switched_off=[a for a in registry if a.name in switched_off],
+            switched_off=[a for a in prep_registry if a.name in switched_off],
             convert_all_owned=False,
         )
-        _maybe_refresh_databases(resolved, switched_off=switched_off)
+        _maybe_refresh_databases(resolved, switched_off=skip_update)
     _, ready, not_ready, registry = _ready_annotators(
         data_dir,
         include_benign=include_benign,
         gwas_filter_traits=not gwas_all,
         cadd_full=cfg.cadd_full,
         switched_off=switched_off,
+        ignore_for_startup=omitted_non_dep,
+        required_sources=only_internal,
+        create_data_dir=not no_update,
     )
     ready = [a for a in ready if a.name not in choices]
     # gnomAD, AlphaMissense, CADD and the identity table run through
@@ -1300,6 +1460,11 @@ def _run_analysis_command_inner(
     # The transcript caches give gene effects to the annotated VCF and the
     # report, not annotations of their own.
     transcript_annotator, ready = _pop_enrichment_annotator(ready, "transcripts", skip=False)
+    # Capture ready ClinVar before --only filtering so cross-source resolution
+    # dependencies stay wired when --only omits ClinVar findings (ADR-0077).
+    clinvar_resolver_dep = next((a for a in ready if a.name == "clinvar"), None)
+    if only_internal is not None:
+        ready = [a for a in ready if a.name in only_internal]
 
     from allelix.cli._progress import get_active_progress
 
@@ -1308,8 +1473,12 @@ def _run_analysis_command_inner(
     if emitter is not None:
         emitter.start("parse", f"Reading {display_filename(file_path)}")
 
-    # A source the user turned off is not reported as unusable.
-    unready = [(a, a.cache_status()) for a in not_ready if a.name not in choices]
+    # A source the user turned off or omitted via --only is not reported as unusable.
+    unready = [
+        (a, a.cache_status())
+        for a in not_ready
+        if a.name not in choices and a.name not in omitted_by_only
+    ]
     for annotator, status in unready:
         skip_msg = f"Skipping {unready_line(annotator, status)}"
         console.print(f"[yellow]{literal(skip_msg)}[/yellow]")
@@ -1362,6 +1531,7 @@ def _run_analysis_command_inner(
             cadd=cast("CaddAnnotator | None", cadd_annotator),
             identity=cast("RsidIdentityAnnotator | None", identity_annotator),
             transcripts=cast("TranscriptAnnotator | None", transcript_annotator),
+            clinvar_resolver=cast("ClinVarAnnotator | None", clinvar_resolver_dep),
             plausibility=cfg.plausibility,
             high_value_rsids=hv_rsids,
             panel_rsids=rsids,
@@ -1394,6 +1564,18 @@ def _run_analysis_command_inner(
             )
         else:
             not_applicable.append(annotator.name)
+    served_ready = [a for a in ready if a.serves_build(result.build)]
+    if only_internal is not None and not served_ready:
+        reasons = "\n".join(
+            f"  {failures[a.name][1]}"
+            if a.name in failures
+            else f"  {a.display_name}: not applicable for {result.build}."
+            for a in ready
+        )
+        raise click.ClickException(
+            f"None of the requested --only source(s) serve {result.build}. "
+            f"Run `allelix db update` first.\n{reasons}"
+        )
     if transcript_annotator is not None and not any(
         name == transcript_annotator.name for name, _ in result.annotators_used
     ):
@@ -1406,9 +1588,16 @@ def _run_analysis_command_inner(
             )
         else:
             not_applicable.append(transcript_annotator.name)
+    # Precedence for overlapping exclusions (ADR-0067, ADR-0077): explicit
+    # config/license/flag disables (``choices``) take precedence over pure
+    # ``--only`` omission so genuine ``disabled``/``license`` reasons and
+    # ``source_dependency_unavailable`` disclosures are never masked.
+    report_choices = dict(choices)
+    for name in omitted_by_only:
+        report_choices.setdefault(name, "excluded")
     result.sources = build_sources(
         [(a.name, a.display_name) for a in registry],
-        choices=choices,
+        choices=report_choices,
         failures=failures,
         used=dict(result.annotators_used),
         not_applicable=not_applicable,
@@ -1525,12 +1714,13 @@ def _run_analysis_command_inner(
     _emit_runtime_nudges(result, missing_resolvers)
 
     hv_warnings = scan_no_calls(result.hv_variants, high_value, result.high_value_vcf_states)
+    mark = warning_mark(console)
     if hv_warnings:
         console.print(
             f"[bold red]Warning:[/bold red] {len(hv_warnings)} high-value SNP(s) returned no-call:"
         )
         for line in format_warnings(hv_warnings):
-            console.print(f"  [red]⚠[/red] {literal(line)}")
+            console.print(f"  [red]{mark}[/red] {literal(line)}")
     # 2.6.2: only the high-value sites and the non-D/I calls at P/LP rsIDs
     # are named; the rest are counted by kind, unless --show-unchecked.
     inline, counted = unchecked_rollup(unchecked)
@@ -1540,7 +1730,7 @@ def _run_analysis_command_inner(
             "site(s) could not be checked:"
         )
         for site in unchecked:
-            console.print(f"  [red]⚠[/red] {literal(site.text)}")
+            console.print(f"  [red]{mark}[/red] {literal(site.text)}")
     elif unchecked:
         console.print(
             f"[bold red]Warning:[/bold red] {len(unchecked):,} high-value or Pathogenic "
@@ -1548,9 +1738,9 @@ def _run_analysis_command_inner(
             f"{len(unchecked) - len(inline):,} counted by reason."
         )
         for site in inline:
-            console.print(f"  [red]⚠[/red] {literal(site.text)}")
+            console.print(f"  [red]{mark}[/red] {literal(site.text)}")
         for line in counted:
-            console.print(f"  [red]⚠[/red] {literal(line)}")
+            console.print(f"  [red]{mark}[/red] {literal(line)}")
         console.print(
             "  Run again with --show-unchecked to list every site; a JSON report lists them all."
         )
@@ -1560,6 +1750,7 @@ def _run_analysis_command_inner(
         console.print(
             f"[yellow]Note:[/yellow] {counter.count:,} malformed line(s) skipped{suffix}."
         )
+    unplaced_line = unplaced_contig_line(result.unplaced_contig_calls)
     for line in (
         vcf_quality_lines(
             result.vcf_quality,
@@ -1567,6 +1758,7 @@ def _run_analysis_command_inner(
         )
         + array_quality_lines(result.array_quality, result.probe_classes)
         + placement_lines(result.placement)
+        + ([unplaced_line] if unplaced_line else [])
     ):
         console.print(f"[yellow]Note:[/yellow] {literal(line)}")
     if result.input_method:
@@ -1616,15 +1808,144 @@ def _run_analysis_command_inner(
         ]
         # A baseline from the other build has other positions for the same
         # variants: pair without the site, and say so once (2.7.1).
+        from allelix.reports.diff import baseline_assessed_sources
+
         other_build = baseline_build_differs(prev, result.build)
+        try:
+            prev_assessed = baseline_assessed_sources(prev)
+        except ValueError as exc:
+            raise click.ClickException(str(exc)) from exc
+        curr_assessed = frozenset(
+            a.name for a in served_ready if a.name in _PRIMARY_ONLY_INTERNAL_NAMES
+        )
+        scope_diff_note: str | None = None
+        if prev_assessed is not None:
+            common_scope = prev_assessed & curr_assessed
+            diff_current = [a for a in filtered_for_diff if a.source in common_scope]
+            diff_unfiltered = [
+                a for a in (filtered_for_diff + undisplayed) if a.source in common_scope
+            ]
+            diff_prev = [d for d in prev["annotations"] if d.get("source") in common_scope]
+            if prev_assessed != curr_assessed:
+                prev_names = (
+                    ", ".join(sorted(_ONLY_INTERNAL_TO_CANONICAL[s] for s in prev_assessed))
+                    or "none"
+                )
+                curr_names = (
+                    ", ".join(sorted(_ONLY_INTERNAL_TO_CANONICAL[s] for s in curr_assessed))
+                    or "none"
+                )
+                if not common_scope:
+                    scope_diff_note = (
+                        f"the --diff baseline ({prev_names}) and this run ({curr_names}) have "
+                        "disjoint assessed primary source scopes; no primary sources were "
+                        "compared, and findings from uncompared sources are not reported as "
+                        "new or removed."
+                    )
+                else:
+                    common_names = ", ".join(
+                        sorted(_ONLY_INTERNAL_TO_CANONICAL[s] for s in common_scope)
+                    )
+                    omitted_names = ", ".join(
+                        sorted(
+                            _ONLY_INTERNAL_TO_CANONICAL[s] for s in prev_assessed ^ curr_assessed
+                        )
+                    )
+                    scope_diff_note = (
+                        "the --diff baseline and this run assessed different primary sources; "
+                        f"compared common source(s): {common_names}. Uncompared source(s) "
+                        f"({omitted_names}) are not reported as new or removed."
+                    )
+        else:
+            prev_schema_raw = prev.get("schema_version")
+            prev_is_v19 = (
+                isinstance(prev_schema_raw, str)
+                and prev_schema_raw.isdigit()
+                and int(prev_schema_raw) >= 19
+            )
+            if prev_is_v19:
+                # A v19+ baseline lacking any primary-source provenance in sources[]
+                # or annotators[] cannot establish what was assessed; exclude unsupported
+                # changes rather than fabricating "new" or "removed" findings.
+                diff_current = []
+                diff_unfiltered = []
+                diff_prev = []
+                scope_diff_note = (
+                    "the --diff baseline does not record any assessed primary sources in "
+                    "sources[] or annotators[]; no primary sources were compared, and findings "
+                    "from uncompared sources are not reported as new or removed."
+                )
+            else:
+                from allelix.reports.diff import baseline_only_sources
+
+                prev_only_bound = baseline_only_sources(prev)
+                common_scope = (
+                    curr_assessed & prev_only_bound
+                    if prev_only_bound is not None
+                    else curr_assessed
+                )
+                diff_current = [a for a in filtered_for_diff if a.source in common_scope]
+                diff_unfiltered = [
+                    a for a in (filtered_for_diff + undisplayed) if a.source in common_scope
+                ]
+                diff_prev = [d for d in prev["annotations"] if d.get("source") in common_scope]
+                common_names = (
+                    ", ".join(sorted(_ONLY_INTERNAL_TO_CANONICAL[s] for s in common_scope))
+                    or "none"
+                )
+                prev_ann_sources = {
+                    str(d.get("source"))
+                    for d in prev["annotations"]
+                    if d.get("source") in _PRIMARY_ONLY_INTERNAL_NAMES
+                }
+                uncompared_prev = prev_ann_sources - common_scope
+                omitted_set = (_PRIMARY_ONLY_INTERNAL_NAMES - common_scope) | uncompared_prev
+                if prev_only_bound is not None and not common_scope:
+                    prev_names = (
+                        ", ".join(sorted(_ONLY_INTERNAL_TO_CANONICAL[s] for s in prev_only_bound))
+                        or "none"
+                    )
+                    curr_names = (
+                        ", ".join(sorted(_ONLY_INTERNAL_TO_CANONICAL[s] for s in curr_assessed))
+                        or "none"
+                    )
+                    scope_diff_note = (
+                        f"the --diff baseline filters.only ({prev_names}) and this run "
+                        f"({curr_names}) have disjoint primary source scopes; no primary "
+                        "sources were compared, and findings from uncompared sources are not "
+                        "reported as new or removed."
+                    )
+                elif (
+                    prev_only_bound is not None or only_internal is not None or uncompared_prev
+                ) and omitted_set:
+                    omitted_names = ", ".join(
+                        sorted(_ONLY_INTERNAL_TO_CANONICAL[s] for s in omitted_set)
+                    )
+                    scope_diff_note = (
+                        "the --diff baseline predates per-source provenance and compared "
+                        f"source(s): {common_names}; uncompared source(s) ({omitted_names}) are "
+                        "not reported as new or removed."
+                    )
+                else:
+                    scope_diff_note = (
+                        "the --diff baseline does not record which primary sources were assessed; "
+                        f"compared against this run's assessed source(s) ({common_names}), so "
+                        "differences may include sources the baseline did not query."
+                    )
+
         diff_result = compute_diff(
-            filtered_for_diff,
-            prev["annotations"],
+            diff_current,
+            diff_prev,
             prev.get("generated_at", ""),
-            unfiltered=filtered_for_diff + undisplayed,
+            unfiltered=diff_unfiltered,
             below_floor={id(a) for a in undisplayed if id(a) not in above_floor},
             ignore_sites=other_build is not None,
         )
+        if scope_diff_note is not None:
+            diff_result.extra_notes.append(scope_diff_note)
+            if output is not None:
+                console.print(f"[bold yellow]Note:[/bold yellow] {scope_diff_note}")
+            pending_report_warnings.append(f"Warning: {scope_diff_note}")
         if other_build is not None:
             build_diff_note = (
                 f"the --diff baseline is on {other_build} and "
@@ -1722,6 +2043,7 @@ def _run_analysis_command_inner(
                 high_value_no_calls=hv_dicts,
                 high_value_unchecked=[site.to_dict() for site in unchecked] or None,
                 panel_info=panel_info,
+                only_sources=only_sources,
             )
         else:
             rendered = render_html(
@@ -1740,7 +2062,6 @@ def _run_analysis_command_inner(
                 high_value_unchecked_sites=unchecked or None,
                 panel_info=panel_info,
                 filter_path=filter_path,
-                filter_label=filter_label,
             )
         console.print(f"[green]Wrote {rendered:,} annotation(s) to {literal(str(output))}[/green]")
 
@@ -1803,6 +2124,6 @@ def _run_analysis_command_inner(
         emitter.done("report", f"Rendered {rendered:,} annotation(s)")
 
     console.print(
-        f"[dim]{len(result.annotations):,} total annotation(s) from {len(ready)} "
+        f"[dim]{len(result.annotations):,} total annotation(s) from {len(served_ready)} "
         f"database(s) across {result.total_variants:,} variant(s).[/dim]"
     )

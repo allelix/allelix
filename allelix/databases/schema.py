@@ -109,6 +109,7 @@ CREATE TABLE IF NOT EXISTS gwas_associations (
     p_value REAL,
     pvalue_mlog REAL,
     or_beta REAL,
+    or_or_beta_text TEXT,
     ci_text TEXT,
     gene TEXT,
     study_accession TEXT,
@@ -116,10 +117,20 @@ CREATE TABLE IF NOT EXISTS gwas_associations (
     risk_allele_frequency REAL,
     context TEXT,
     mapped_trait_uri TEXT,
-    trait_category TEXT
+    trait_category TEXT,
+    odds_raising_count INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_gwas_rsid ON gwas_associations(rsid);
+
+CREATE TABLE IF NOT EXISTS gwas_direction_votes (
+    rsid TEXT NOT NULL,
+    group_kind TEXT NOT NULL,
+    group_value TEXT NOT NULL,
+    risk_allele TEXT NOT NULL,
+    odds_raising_count INTEGER NOT NULL,
+    PRIMARY KEY (rsid, group_kind, group_value, risk_allele)
+) WITHOUT ROWID;
 """
     + _DATABASE_VERSIONS_TABLE
 )
@@ -149,6 +160,32 @@ CREATE TABLE IF NOT EXISTS gnomad_frequencies (
 CREATE INDEX IF NOT EXISTS idx_gnomad_rsid ON gnomad_frequencies(rsid);
 CREATE INDEX IF NOT EXISTS idx_gnomad_position
     ON gnomad_frequencies(chrom, pos);
+"""
+    + _DATABASE_VERSIONS_TABLE
+)
+
+# ADR-0074: compact whole-genome gnomAD v4.1 companion cache for GWAS Catalog
+# and multi-allelic non-coding SNV sites, keyed on GRCh38 coordinates.
+GWAS_GENOME_AF_SCHEMA = (
+    """
+CREATE TABLE IF NOT EXISTS gwas_genome_af (
+    chrom TEXT NOT NULL,
+    pos INTEGER NOT NULL,
+    ref TEXT NOT NULL,
+    alt TEXT NOT NULL,
+    af REAL,
+    af_grpmax REAL,
+    max_group_af REAL,
+    PRIMARY KEY (chrom, pos, ref, alt)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS site_an (
+    chrom TEXT NOT NULL,
+    pos INTEGER NOT NULL,
+    ref TEXT NOT NULL,
+    an INTEGER NOT NULL,
+    PRIMARY KEY (chrom, pos, ref)
+) WITHOUT ROWID;
 """
     + _DATABASE_VERSIONS_TABLE
 )

@@ -768,6 +768,28 @@ def _bypass_loader_row_floors(monkeypatch):
     monkeypatch.setattr(pharmgkb_module, "PHARMGKB_MIN_ROWS", 0)
 
 
+@pytest.fixture(autouse=True)
+def _isolate_gwas_companion_pin(
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Keep offline unit tests insulated from the published gwas_genome_af HF pin.
+
+    When ``GWAS_GENOME_AF_CACHE_URL`` and ``GWAS_GENOME_AF_EXPECTED_SHA256``
+    are populated for release, primary-GWAS and ``db update`` tests that stub
+    only the GWAS catalog download would otherwise trigger companion downloads
+    or live HuggingFace requests. Tests inspecting the real pins opt out via
+    ``@pytest.mark.use_real_gwas_companion_pin``, and companion download tests
+    patch the module constants explicitly via ``monkeypatch``.
+    """
+    if request.node.get_closest_marker("use_real_gwas_companion_pin"):
+        return
+    from allelix.databases import gwas_genome_af_loader
+
+    monkeypatch.setattr(gwas_genome_af_loader, "GWAS_GENOME_AF_CACHE_URL", "")
+    monkeypatch.setattr(gwas_genome_af_loader, "GWAS_GENOME_AF_EXPECTED_SHA256", "")
+
+
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
 # ADR-0020: the structured per-allele function lookup the ClinPGx filter

@@ -59,10 +59,15 @@ def _bad_archive(tmp_path, bad, order=False):
 
 
 def _snapshot(data):
+    import sys
+
+    from allelix.databases.staging import WIN32_LOCK_FILENAME
+
+    ignored = {WIN32_LOCK_FILENAME} if sys.platform == "win32" else set()
     return {
         p.name: (p.read_bytes(), p.stat().st_ino, p.stat().st_mtime_ns)
         for p in data.iterdir()
-        if p.is_file()
+        if p.is_file() and p.name not in ignored
     }
 
 

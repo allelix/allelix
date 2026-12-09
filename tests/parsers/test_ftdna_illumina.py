@@ -210,3 +210,30 @@ class TestRegistryIntegration:
 
         parser = detect_parser(mock_ftdna_illumina_path)
         assert isinstance(parser, FTDNAIlluminaParser)
+
+
+def test_ftdna_illumina_edge_branches(tmp_path: Path) -> None:
+    """Cover MyHeritage rejection, sniff-line exhaustion, missing file, and bad preamble line."""
+    from allelix.parsers.ftdna_illumina import SNIFF_LINE_LIMIT
+
+    parser = FTDNAIlluminaParser()
+
+    mh_tab = tmp_path / "myheritage_tab.txt"
+    mh_tab.write_text(
+        "# MyHeritage DNA raw data\nRSID\tCHROMOSOME\tPOSITION\tRESULT\n", encoding="utf-8"
+    )
+    assert parser.can_parse(mh_tab) is False
+
+    many_comments = tmp_path / "comments.txt"
+    many_comments.write_text("# note\n" * (SNIFF_LINE_LIMIT + 5), encoding="utf-8")
+    assert parser.can_parse(many_comments) is False
+    assert parser.can_parse(tmp_path / "missing.txt") is False
+
+    preamble = tmp_path / "preamble.txt"
+    preamble.write_text(
+        "unexpected preamble\nRSID\tCHROMOSOME\tPOSITION\tRESULT\nrs1\t1\t100\tAG\n",
+        encoding="utf-8",
+    )
+    rows = list(parser.parse(preamble))
+    assert len(rows) == 1
+    assert rows[0].rsid == "rs1"

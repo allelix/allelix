@@ -247,7 +247,7 @@ def test_published_reports_are_private_or_keep_existing_mode(tmp_path, writer, m
     assert not list(tmp_path.glob(".*.tmp"))
 
 
-@pytest.mark.parametrize("command", ["analyze", "methylation", "pharmacogenomics"])
+@pytest.mark.parametrize("command", ["analyze"])
 @pytest.mark.parametrize("extension", ["json", "html"])
 @pytest.mark.parametrize("mask", [0o022, 0o077], ids=["umask022", "umask077"])
 @pytest.mark.parametrize("prior_mode", [None, 0o640], ids=["new", "existing640"])

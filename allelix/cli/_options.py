@@ -64,32 +64,13 @@ _MIN_MAG_OPT = click.option(
         "still apply."
     ),
 )
-# The focused subcommands (`allelix methylation`, `allelix pharmacogenomics`)
-# default to a lower floor than the general `analyze` report. The intent of
-# a focused report is to surface focused-level signal — ClinPGx LoE 3 hits
-# on COMT / MTHFR / MTR / CBS for `methylation`, similar for the pharma
-# subcommand — which the magnitude-5 floor that protects `analyze` from
-# noise would filter out as if they were noise. Floor 3.0 keeps LoE 3
-# in, keeps ClinVar Benign (mag 1.0) out.
-_FOCUSED_MIN_MAG_OPT = click.option(
-    "--min-magnitude",
-    type=_FINITE_FLOAT,
-    default=3.0,
-    show_default=True,
-    help=(
-        "Filter annotations below this magnitude. Focused subcommands default "
-        "to 3.0 (vs. analyze's 5.0) so ClinPGx LoE 3 hits on panel genes — "
-        "the intended signal of a focused report — aren't filtered out. "
-        "0 removes this floor; the per-source floors and the other filters still apply."
-    ),
-)
 _OUTPUT_OPT = click.option(
     "--output",
     type=click.Path(dir_okay=False, path_type=Path),
     default=None,
     help=(
-        "Write a report file (.html or .json). Refuses input aliases (and, for "
-        "analyze, the annotated VCF's path) and publishes atomically; a new file is "
+        "Write a report file (.html or .json). Refuses input aliases and the "
+        "annotated VCF's path and publishes atomically; a new file is "
         "0600 (yours alone), an existing one keeps its mode. Omit for terminal "
         "output."
     ),
@@ -124,11 +105,17 @@ _SNPEDIA_MIN_MAG_OPT = click.option(
     show_default=True,
     help="Magnitude floor for SNPedia annotations (overrides --min-magnitude for SNPedia).",
 )
-_INCLUDE_GWAS_OPT = click.option(
-    "--include-gwas",
-    is_flag=True,
-    default=False,
-    help="Include GWAS Catalog annotations (excluded by default in focused reports).",
+_ONLY_OPT = click.option(
+    "--only",
+    "only_sources",
+    multiple=True,
+    metavar="SOURCE",
+    help=(
+        "Restrict output findings to one or more primary sources: "
+        "clinvar, clinpgx, gwas, snpedia (repeatable or comma-separated). "
+        "Supporting dependencies (such as ClinVar reference-allele resolution "
+        "or rsID recovery) stay active when installed."
+    ),
 )
 _EXCLUDE_SNPEDIA_OPT = click.option(
     "--exclude-snpedia",
@@ -170,11 +157,12 @@ _FILTER_FILE_OPT = click.option(
 )
 _PANEL_OPT = click.option(
     "--panel",
-    type=click.Choice(["acmg-sf"], case_sensitive=False),
+    type=click.Choice(["acmg-sf", "methylation"], case_sensitive=False),
     default=None,
     help=(
         "Filter findings to a built-in informational reference gene list "
-        "(acmg-sf: ACMG SF v3.3, 84 genes). Cannot be combined with --filter-file."
+        "(acmg-sf: ACMG SF v3.3, 84 genes; methylation: one-carbon & methylation "
+        "pathway, 34 genes). Cannot be combined with --filter-file."
     ),
 )
 _PROGRESS_JSON_OPT = click.option(
@@ -243,7 +231,7 @@ _BUILD_HELP = (
     "position-keyed lookups off and never checked (see docs/grch36-liftover.md). "
 )
 _BUILD_CHOICE = click.Choice(["grch37", "grch38", "grch36", "auto"], case_sensitive=False)
-# analyze, methylation and pharmacogenomics place an rsID and genotype list.
+# analyze places an rsID and genotype list.
 _BUILD_OPT = click.option(
     "--build",
     type=_BUILD_CHOICE,
@@ -260,7 +248,7 @@ _BUILD_OPT_POSITIONS = click.option(
     default="auto",
     help=(
         _BUILD_HELP + "A list of rsIDs and genotypes has no positions and is refused here; "
-        "analyze, methylation and pharmacogenomics read it."
+        "analyze reads it."
     ),
 )
 _SAMPLE_OPT = click.option(
@@ -322,8 +310,8 @@ _VCF_OUT_OPT = click.option(
     type=click.Path(dir_okay=False, path_type=Path),
     default=None,
     help=(
-        "Write an annotated VCF at this path (v2.3.0+; experimental output "
-        "contract, ADR-0036), uncompressed: a .gz or .bgz name is refused. "
+        "Write an annotated VCF at this path (stable v1.0.0 output contract, "
+        "ADR-0036 / ADR-0077), uncompressed: a .gz or .bgz name is refused. "
         "Requires VCF or gVCF input. Refuses to overwrite an existing file or "
         "link (or one created during the run) or input aliases; publishes atomically."
     ),

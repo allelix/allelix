@@ -47,34 +47,51 @@ class _Process:
 
 
 @pytest.mark.parametrize(
-    "source,command",
+    ("source", "expected_argvs"),
     [
-        (r"C:\synthetic files\dbsnp.vcf.gz", r"gzip -dc 'C:\synthetic files\dbsnp.vcf.gz'"),
+        (
+            r"C:\synthetic files\dbsnp.vcf.gz",
+            [["/bin/gzip", "-dc", "--", r"C:\synthetic files\dbsnp.vcf.gz"]],
+        ),
         (
             "https://example.invalid/dbsnp.vcf.gz?x=1&y=2",
-            "curl -sSfL --proto-redir =https --retry 5 'https://example.invalid/dbsnp.vcf.gz?x=1&y=2'"
-            " | gzip -dc",
+            [
+                [
+                    "/bin/curl",
+                    "-sSfL",
+                    "--proto",
+                    "=https",
+                    "--proto-redir",
+                    "=https",
+                    "--retry",
+                    "5",
+                    "--",
+                    "https://example.invalid/dbsnp.vcf.gz?x=1&y=2",
+                ],
+                ["/bin/gzip", "-dc"],
+            ],
         ),
     ],
 )
-def test_local_and_remote_streams_use_the_resolved_shell(
+def test_local_and_remote_streams_use_direct_argv_without_shell(
     builder,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     source,
-    command,
+    expected_argvs,
 ) -> None:
-    selected = str(tmp_path / "Git Bash" / "bash.exe")
-    process = _Process()
+    processes = [_Process() for _ in expected_argvs]
     calls = []
     bloom = object()
     monkeypatch.setattr(
-        builder.shutil, "which", lambda executable: selected if executable == "bash" else None
+        builder.shutil,
+        "which",
+        lambda executable: f"/bin/{executable}" if executable in ("gzip", "curl") else None,
     )
 
     def launch(argv, **kwargs):
         calls.append((argv, kwargs))
-        return process
+        return processes[len(calls) - 1]
 
     def filter_rows(stream, actual_bloom, out):
         assert actual_bloom is bloom
@@ -88,27 +105,22 @@ def test_local_and_remote_streams_use_the_resolved_shell(
     monkeypatch.setattr(builder, "filter_dbsnp_stream", filter_rows)
     out = tmp_path / "placements.tsv"
     builder.filter_source(source, bloom, out)
-    assert calls == [
-        (
-            [selected, "-o", "pipefail", "-c", command],
-            {"stdout": builder.subprocess.PIPE, "text": True, "bufsize": 1 << 20},
-        )
-    ]
+    assert [argv for argv, _kw in calls] == expected_argvs
     assert out.read_text(encoding="utf-8") == "synthetic row one\nsynthetic row two\n"
-    assert process.closed
+    assert all(p.closed for p in processes)
 
 
-def test_missing_shell_is_actionable_and_does_not_spawn(
+def test_missing_gzip_is_actionable_and_does_not_spawn(
     builder,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
     monkeypatch.setattr(builder.shutil, "which", lambda _exe: None)
     monkeypatch.setattr(
-        builder.subprocess, "Popen", lambda *_a, **_kw: pytest.fail("missing shell spawned")
+        builder.subprocess, "Popen", lambda *_a, **_kw: pytest.fail("missing binary spawned")
     )
     out = tmp_path / "placements.tsv"
-    with pytest.raises(SystemExit, match=r"[Bb]ash.*PATH"):
+    with pytest.raises(SystemExit, match=r"gzip.*PATH"):
         builder.filter_source("input.gz", object(), out)
     assert not out.exists()
 

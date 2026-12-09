@@ -224,7 +224,7 @@ def test_factor_v_leiden_reference_finding_matches_json(data, tmp_path, gt):
 def test_vcf_schema_declares_reference_field_and_alt_only_semantics(data, tmp_path):
     src = _input(tmp_path, [_row(6000, "rs900252006", "T", "C,G,<NON_REF>", "0/1")])
     _report, _body, _info, header, out = _run(data, src, tmp_path, "GRCh37")
-    assert "##ALLELIX_VCF_SchemaVersion=0.8.0\n" in out.read_text()
+    assert "##ALLELIX_VCF_SchemaVersion=1.0.0\n" in out.read_text()
     assert REF_FIELD in header.info
     declaration = header.info[REF_FIELD]
     assert declaration.number == 1 and declaration.type == "String"
@@ -533,6 +533,18 @@ def test_each_primary_source_obeys_the_same_record_eligibility(
 )
 def test_end_reference_blocks_keep_their_existing_exclusion(data, tmp_path, pos, ref, alt, info):
     """Span summaries retain their documented JSON-only findings."""
+    from allelix.databases.rsid_identity_loader import (
+        RSID_IDENTITY_DB_FILENAME,
+        write_identity_db,
+    )
+
+    write_identity_db(
+        [("rs900252004", "1", 4000, "T", "C", 4000, "T", "C", 0)],
+        data / RSID_IDENTITY_DB_FILENAME,
+        version="synthetic",
+        source_url="test://synthetic",
+        downloaded_at="2026-01-01T00:00:00Z",
+    )
     src = _input(tmp_path, [_row(pos, ".", ref, alt, "0/0", info=info)])
     report, body, decoded, _header, _out = _run(data, src, tmp_path, "GRCh37")
     assert [(a["rsid"], a["genotype_match"]) for a in report["annotations"]] == [

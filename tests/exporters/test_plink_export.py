@@ -456,11 +456,17 @@ class TestMultiAllelicPrefersAPlainRecord:
         ],
     )
     def test_hom_ref_call_is_coded_against_the_plain_record(self, tmp_path, monkeypatch, coords):
-        from allelix.exporters.plink import resolve_ref_alt_via_gnomad
+        from allelix.exporters.plink import plink_record_key, resolve_ref_alt_via_gnomad_records
 
         class _FakeGnomad:
             def __init__(self, *a, **kw):
                 pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return None
 
             def is_ready(self):
                 return True
@@ -473,9 +479,11 @@ class TestMultiAllelicPrefersAPlainRecord:
 
         monkeypatch.setattr("allelix.annotators.gnomad.GnomadAnnotator", _FakeGnomad)
         call = _v("rs1", a1="A", a2="A")
-        ref_alt_map = resolve_ref_alt_via_gnomad({"rs1": call}, tmp_path)
-        assert ref_alt_map == {"rs1": ("A", "C")}
-        counts = export_plink(iter([call]), tmp_path / "out", "GRCh37", ref_alt_map)
+        record_alleles = resolve_ref_alt_via_gnomad_records([call], tmp_path)
+        assert record_alleles == {plink_record_key(call): ("A", "C")}
+        counts = export_plink(
+            iter([call]), tmp_path / "out", "GRCh37", None, record_alleles=record_alleles
+        )
         assert counts.monomorphic == 0
         assert (tmp_path / "out.bim").read_text().split("\t")[4:6] == ["A", "C\n"]
         assert (tmp_path / "out.bed").read_bytes()[3] == 0x00

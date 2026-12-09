@@ -22,6 +22,16 @@ USED = "used"
 READY_NOT_USED = "ready_not_used"
 SKIPPED = "skipped"
 
+# Canonical v19 JSON schema ``filters.only`` source enum (report_schema_v19.json)
+# and its mapping to internal annotator names.
+ONLY_CANONICAL_TO_INTERNAL: dict[str, str] = {
+    "clinvar": "clinvar",
+    "clinpgx": "pharmgkb",
+    "gwas": "gwas",
+    "snpedia": "snpedia",
+}
+ONLY_CANONICAL_SOURCES: frozenset[str] = frozenset(ONLY_CANONICAL_TO_INTERNAL)
+
 # Cache states (CacheState values) that make a source unusable.
 FAILURE_REASONS: tuple[str, ...] = (
     "missing",
@@ -63,6 +73,7 @@ class SourceRecord:
     reason: str | None = None
     version: str | None = None
     message: str = ""
+    origin: str = "builtin"
 
     @property
     def failed(self) -> bool:
@@ -75,13 +86,14 @@ class SourceRecord:
         return _CHOICE_TEXT.get(self.reason or "", self.reason or "")
 
     def to_dict(self) -> dict[str, str | None]:
-        """The JSON shape: name, display_name, state, reason, version."""
+        """The JSON shape: name, display_name, state, reason, version, origin."""
         return {
             "name": self.name,
             "display_name": self.display_name,
             "state": self.state,
             "reason": self.reason,
             "version": self.version,
+            "origin": self.origin,
         }
 
 
@@ -134,10 +146,16 @@ def build_sources(
 
 
 def clinvar_skipped_warning(sources: Iterable[SourceRecord]) -> ReportWarning | None:
-    """The warning for a run in which ClinVar did not run, whatever the reason."""
+    """The warning for a run in which ClinVar did not emit findings, whatever the reason."""
     for record in sources:
         if record.name != "clinvar" or record.state != SKIPPED:
             continue
+        if record.reason == "excluded":
+            return ReportWarning(
+                "clinvar_skipped",
+                "Primary ClinVar findings were excluded from this report (--only), "
+                "so this report has no ClinVar findings.",
+            )
         why = record.message or f"ClinVar: {record.choice_text}."
         return ReportWarning(
             "clinvar_skipped",

@@ -123,14 +123,18 @@ class TestForcedMismatch:
         assert result.exit_code == 0, result.output
         assert _flat(result.output).startswith(f"Warning: {WARNING}")
 
-    @pytest.mark.parametrize("command", ["methylation", "pharmacogenomics"])
-    def test_focused_commands_warn(
-        self, headerless: Path, clinvar_data_dir: Path, tmp_path: Path, command: str
+    @pytest.mark.parametrize("extra_args", [["--panel", "methylation"], ["--only", "clinpgx"]])
+    def test_analyze_scoped_modes_warn(
+        self,
+        headerless: Path,
+        all_annotators_data_dir: Path,
+        tmp_path: Path,
+        extra_args: list[str],
     ) -> None:
         out = tmp_path / "r.json"
         result = _run(
-            command, str(headerless), "--format", "23andme", "--build", "grch37", "--no-update",
-            "--data-dir", str(clinvar_data_dir), "--output", str(out),
+            "analyze", str(headerless), *extra_args, "--format", "23andme", "--build", "grch37",
+            "--no-update", "--data-dir", str(all_annotators_data_dir), "--output", str(out),
         )  # fmt: skip
         assert result.exit_code == 0, result.output
         assert _flat(result.output).startswith(f"Warning: {WARNING}")

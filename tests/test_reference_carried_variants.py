@@ -530,11 +530,11 @@ def test_exception_marks_only_ref_equal_alt_rows(
         assert a.reference_carries_alt == (a.alt == a.locus_ref)
 
 
-def test_old_cache_keeps_the_locus_ref(f5_data: Path, cm_stack: contextlib.ExitStack) -> None:
-    """Until `db update` rebuilds an iv:4 cache, it still holds normal-allele
-    rows written REF == ALT (226007 C>C on GRCh38), so REF == ALT does not
-    mean the reference carries a variant. ``reference_for`` then gives the
-    locus REF, as 2.4.1 did, and never borrows from the other build."""
+def test_old_cache_abstains_from_reference_suppression(
+    f5_data: Path, cm_stack: contextlib.ExitStack
+) -> None:
+    """An outdated ClinVar cache (< current interpreter version) must never supply
+    a locus REF that could suppress a homozygous-reference ClinPGx/SNPedia finding."""
     with contextlib.closing(sqlite3.connect(f5_data / clinvar_db_filename(GRCH38))) as conn:
         conn.execute(
             "INSERT INTO clinvar_variants (rsid, chromosome, position, ref, alt, "
@@ -549,8 +549,10 @@ def test_old_cache_keeps_the_locus_ref(f5_data: Path, cm_stack: contextlib.ExitS
             conn.commit()
     clinvar = cm_stack.enter_context(ClinVarAnnotator(f5_data))
     assert not clinvar.is_ready()
-    assert clinvar.reference_for(F5, GRCH37) == "T"
-    assert clinvar.reference_for(F5, GRCH38) == "C"
+    assert not clinvar.reads_build(GRCH37)
+    assert not clinvar.reads_build(GRCH38)
+    assert clinvar.reference_for(F5, GRCH37) is None
+    assert clinvar.reference_for(F5, GRCH38) is None
 
 
 def test_reference_carried_row_gets_the_grch38_enrichment_key(
@@ -950,12 +952,10 @@ def test_normal_allele_site_risk_factor_and_snpedia_agree(
 
 
 @pytest.mark.parametrize("build", BUILDS)
-def test_outdated_cache_keeps_the_locus_ref_of_ref_equal_alt_rows(
+def test_outdated_cache_abstains_on_ref_equal_alt_rows(
     f5_data: Path, cm_stack: contextlib.ExitStack, build: str
 ) -> None:
-    """Before `db update`, a cache older than iv:9 still serves ClinPGx and
-    SNPedia. Its REF == ALT rows are reference-carried variants (it held no
-    normal-allele ones), and each keeps its locus REF as before iv:9."""
+    """An outdated ClinVar cache abstains rather than returning REF == ALT as normal."""
     with contextlib.closing(sqlite3.connect(f5_data / clinvar_db_filename(build))) as conn:
         conn.execute(
             "UPDATE database_versions SET local_version_tag = 'iv:5' WHERE name = ?",
@@ -964,5 +964,5 @@ def test_outdated_cache_keeps_the_locus_ref_of_ref_equal_alt_rows(
         conn.commit()
     clinvar = cm_stack.enter_context(ClinVarAnnotator(f5_data))
     assert not clinvar._cache_is_current(build)
-    # Written G>G on both builds, with no other single-base row.
-    assert clinvar.reference_for("rs2256408", build) == "G"
+    assert not clinvar.reads_build(build)
+    assert clinvar.reference_for("rs2256408", build) is None

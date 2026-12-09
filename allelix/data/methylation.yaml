@@ -1,0 +1,55 @@
+# One-carbon / folate / methylation pathway informational reference gene list (34 genes).
+# Curated reference list of genes commonly examined in one-carbon metabolism
+# and methylation pathway lookups (ADR-0077).
+#
+# Framing: informational reference gene-list filter only — not a medical test
+# or diagnosis.
+
+name: methylation
+version: "1.0"
+title: "One-Carbon & Methylation Pathway Reference Gene List"
+citation: "Allelix curated informational reference gene list for one-carbon, folate, and methylation pathway genes"
+source_url: ""
+disclaimer: >-
+  Informational reference gene-list filter covering 34 one-carbon, folate, and
+  methylation pathway genes. Not a medical test or diagnosis; absence of
+  findings does not imply a normal result or full coverage of any gene.
+genes:
+  # Folate transport and reduction
+  - {symbol: DHFR, category: folate}
+  - {symbol: FOLR1, category: folate}
+  - {symbol: FOLR2, category: folate}
+  - {symbol: MTHFD1, category: folate}
+  - {symbol: MTHFD1L, category: folate}
+  - {symbol: MTHFR, category: folate}
+  - {symbol: SHMT1, category: folate}
+  - {symbol: SHMT2, category: folate}
+  - {symbol: SLC19A1, category: folate}
+  # Methionine and homocysteine remethylation
+  - {symbol: AHCY, category: methionine}
+  - {symbol: BHMT, category: methionine}
+  - {symbol: BHMT2, category: methionine}
+  - {symbol: FUT2, category: methionine}
+  - {symbol: GNMT, category: methionine}
+  - {symbol: MAT1A, category: methionine}
+  - {symbol: MAT2A, category: methionine}
+  - {symbol: MAT2B, category: methionine}
+  - {symbol: MTR, category: methionine}
+  - {symbol: MTRR, category: methionine}
+  - {symbol: PEMT, category: methionine}
+  - {symbol: TCN1, category: methionine}
+  - {symbol: TCN2, category: methionine}
+  # Methyltransferases and neurotransmitter / cofactor pathways
+  - {symbol: ACAT1, category: methylation}
+  - {symbol: COMT, category: methylation}
+  - {symbol: DNMT1, category: methylation}
+  - {symbol: DNMT3A, category: methylation}
+  - {symbol: DNMT3B, category: methylation}
+  - {symbol: MAOA, category: methylation}
+  - {symbol: NOS3, category: methylation}
+  - {symbol: VDR, category: methylation}
+  # Transsulfuration and glutathione conjugation
+  - {symbol: CBS, category: transsulfuration}
+  - {symbol: GSTM1, category: transsulfuration}
+  - {symbol: GSTP1, category: transsulfuration}
+  - {symbol: SUOX, category: transsulfuration}

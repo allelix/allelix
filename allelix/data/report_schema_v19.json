@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://allelix.io/schemas/report-v18.json",
-  "title": "Allelix JSON Report Schema (v18)",
-  "description": "Machine-readable schema for Allelix informational research and educational genotype reports (schema_version 18).",
+  "$id": "https://allelix.io/schemas/report-v19.json",
+  "title": "Allelix JSON Report Schema (v19)",
+  "description": "Machine-readable schema for Allelix informational research and educational genotype reports (schema_version 19).",
   "type": "object",
   "required": [
     "schema_version",
@@ -23,7 +23,7 @@
   "properties": {
     "schema_version": {
       "type": "string",
-      "const": "18",
+      "const": "19",
       "description": "Monotonic JSON report schema version."
     },
     "allelix_version": {
@@ -51,6 +51,7 @@
         "build_evidence",
         "total_variants",
         "skipped_lines",
+        "unplaced_contig_calls",
         "gvcf",
         "vcf_quality",
         "array_quality",
@@ -69,8 +70,72 @@
         "build_evidence": {"type": ["object", "null"]},
         "total_variants": {"type": "integer", "minimum": 0},
         "skipped_lines": {"type": "integer", "minimum": 0},
+        "unplaced_contig_calls": {"type": "integer", "minimum": 0},
         "gvcf": {"type": "boolean"},
-        "vcf_quality": {"type": ["object", "null"]},
+        "vcf_quality": {
+          "type": ["object", "null"],
+          "required": [
+            "filtered_rows",
+            "filtered_by_label",
+            "kept_filtered",
+            "low_quality_calls",
+            "min_gq",
+            "spanning_deletion_calls",
+            "spanning_deletion_sites",
+            "symbolic_rows",
+            "half_calls",
+            "split_site_half_calls",
+            "malformed_rows",
+            "no_genotype_rows",
+            "unusable_genotype_calls",
+            "symbolic_allele_calls",
+            "trimmed_matches",
+            "clinvar_ref_mismatches",
+            "reference_source_conflicts",
+            "reference_ploidy_conflicts",
+            "reference_carried_calls",
+            "reference_carried_not_in_file",
+            "genotype_records",
+            "hom_ref_calls",
+            "non_reference_calls",
+            "gvcf_block_target_calls",
+            "gvcf_block_low_quality_targets"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "filtered_rows": {"type": "integer", "minimum": 0},
+            "filtered_by_label": {
+              "type": "object",
+              "additionalProperties": {"type": "integer", "minimum": 0}
+            },
+            "kept_filtered": {"type": "boolean"},
+            "low_quality_calls": {"type": "integer", "minimum": 0},
+            "min_gq": {"type": ["integer", "null"], "minimum": 0},
+            "spanning_deletion_calls": {"type": "integer", "minimum": 0},
+            "spanning_deletion_sites": {
+              "type": "array",
+              "items": {"type": "string"}
+            },
+            "symbolic_rows": {"type": "integer", "minimum": 0},
+            "half_calls": {"type": "integer", "minimum": 0},
+            "split_site_half_calls": {"type": "integer", "minimum": 0},
+            "malformed_rows": {"type": "integer", "minimum": 0},
+            "no_genotype_rows": {"type": "integer", "minimum": 0},
+            "unusable_genotype_calls": {"type": "integer", "minimum": 0},
+            "symbolic_allele_calls": {"type": "integer", "minimum": 0},
+            "trimmed_matches": {"type": "integer", "minimum": 0},
+            "clinvar_ref_mismatches": {"type": "integer", "minimum": 0},
+            "reference_source_conflicts": {"type": "integer", "minimum": 0},
+            "reference_ploidy_conflicts": {"type": "integer", "minimum": 0},
+            "reference_carried_calls": {"type": "integer", "minimum": 0},
+            "reference_carried_not_in_file": {"type": "integer", "minimum": 0},
+            "genotype_records": {"type": "integer", "minimum": 0},
+            "hom_ref_calls": {"type": "integer", "minimum": 0},
+            "non_reference_calls": {"type": "integer", "minimum": 0},
+            "gvcf_block_target_calls": {"type": "integer", "minimum": 0},
+            "gvcf_block_low_quality_targets": {"type": "integer", "minimum": 0}
+          }
+        },
         "array_quality": {"type": ["object", "null"]},
         "placement": {"type": ["object", "null"]},
         "probe_classes": {"type": ["object", "null"]},
@@ -93,10 +158,15 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["name", "state"],
+        "required": ["name", "display_name", "state", "reason", "version", "origin"],
+        "additionalProperties": false,
         "properties": {
           "name": {"type": "string"},
-          "state": {"type": "string"}
+          "display_name": {"type": "string"},
+          "state": {"type": "string", "enum": ["used", "ready_not_used", "skipped"]},
+          "reason": {"type": ["string", "null"]},
+          "version": {"type": ["string", "null"]},
+          "origin": {"type": "string", "enum": ["builtin", "plugin"]}
         }
       }
     },
@@ -114,7 +184,7 @@
     },
     "filters": {
       "type": "object",
-      "required": ["min_magnitude", "category", "genes", "rsids", "panel"],
+      "required": ["min_magnitude", "category", "genes", "rsids", "panel", "only"],
       "additionalProperties": false,
       "properties": {
         "min_magnitude": {"type": "number"},
@@ -138,6 +208,15 @@
             "gene_count": {"type": "integer", "minimum": 1},
             "citation": {"type": "string"},
             "source_url": {"type": "string"}
+          }
+        },
+        "only": {
+          "type": ["array", "null"],
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": ["clinvar", "clinpgx", "gwas", "snpedia"]
           }
         }
       }
@@ -226,6 +305,7 @@
       "type": "array",
       "items": {
         "type": "object",
+        "additionalProperties": false,
         "required": [
           "source",
           "rsid",
@@ -260,6 +340,8 @@
           "outside_aggregate",
           "common_allele_capped",
           "clinvar_allele_af",
+          "single_submitter_common_allele",
+          "imputed_rare_call",
           "chromosome",
           "position",
           "ref",
@@ -299,10 +381,22 @@
           "outside_aggregate": {"type": "boolean"},
           "common_allele_capped": {"type": "boolean"},
           "clinvar_allele_af": {"type": ["number", "null"]},
+          "single_submitter_common_allele": {"type": "boolean"},
+          "imputed_rare_call": {"type": "boolean"},
           "chromosome": {"type": ["string", "null"]},
           "position": {"type": ["integer", "null"]},
           "ref": {"type": "string"},
-          "zygosity": {"type": "string"},
+          "zygosity": {
+            "type": "string",
+            "enum": [
+              "homozygous",
+              "heterozygous",
+              "hemizygous",
+              "hemizygous_deletion",
+              "half_call",
+              "no_call"
+            ]
+          },
           "am_caveat": {"type": "string"}
         }
       }

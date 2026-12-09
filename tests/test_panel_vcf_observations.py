@@ -331,18 +331,35 @@ def test_explicit_panel_id_survives_ambiguous_identity(
     assert (site["state"], site["genotype"]) == ("typed_no_annotation", "A/A")
 
 
-def test_identity_panel_placement_does_not_infer_block_interior(tmp_path: Path) -> None:
+def test_identity_panel_placement_reads_passing_gvcf_block_interior(tmp_path: Path) -> None:
+    """Passing gVCF SNV blocks establish panel coverage; missing DP fails closed (ADR-0075)."""
     identity = _identity(tmp_path)
-    block = "1\t90\t.\tA\t<NON_REF>\t50\tPASS\tEND=500\tGT:GQ\t0/0:99\n"
-    result = run_analysis(
-        _write(tmp_path, block + _row(4, "0/1")),
+    # Missing DP/MIN_DP fails closed under the block-only quality gate.
+    block_no_dp = "1\t90\t.\tA\t<NON_REF>\t50\tPASS\tEND=500\tGT:GQ\t0/0:99\n"
+    res_no_dp = run_analysis(
+        _write(tmp_path, block_no_dp + _row(4, "0/1")),
         VcfParser(),
         [],
         build_override="GRCh37",
         identity=identity,
         panel_rsids=PANEL,
     )
-    assert _sites(result)["rs990001"]["state"] == "not_on_chip"
+    assert _sites(res_no_dp)["rs990001"]["state"] == "no_call"
+    assert _sites(res_no_dp)["rs990001"]["reason"] == "low_gq_block"
+
+    # Passing block with GQ + DP establishes typed_no_annotation with interior REF from identity.
+    block_ok = "1\t90\t.\tA\t<NON_REF>\t50\tPASS\tEND=500\tGT:GQ:DP\t0/0:99:20\n"
+    res_ok = run_analysis(
+        _write(tmp_path, block_ok + _row(4, "0/1")),
+        VcfParser(),
+        [],
+        build_override="GRCh37",
+        identity=identity,
+        panel_rsids=PANEL,
+    )
+    assert _sites(res_ok)["rs990001"]["state"] == "typed_no_annotation"
+    assert _sites(res_ok)["rs990001"]["genotype"] == "A/A"
+    assert _sites(res_ok)["rs990001"]["reason"] is None
 
 
 def test_array_html_keeps_existing_column_layout(tmp_path: Path) -> None:
@@ -403,7 +420,7 @@ def test_schema10_actual_writer_snapshot_diff_roundtrip(tmp_path: Path) -> None:
     path = tmp_path / "report.json"
     render_json(result, output_path=path)
     payload = json.loads(path.read_text())
-    assert payload["schema_version"] == "18"
+    assert payload["schema_version"] == "19"
     previous = load_previous_report(path)
     assert previous["panel_coverage"]["variants"][0]["genotype"] == "A/A"
     assert not compute_diff(
@@ -433,6 +450,6 @@ def test_snapshot_legacy_and_current_compatibility(tmp_path: Path, version: str)
 
 def test_future_schema_rejected(tmp_path: Path) -> None:
     path = tmp_path / "future.json"
-    path.write_text('{"schema_version":"19","annotations":[]}')
+    path.write_text('{"schema_version":"20","annotations":[]}')
     with pytest.raises(ValueError, match="schema version"):
         load_previous_report(path)

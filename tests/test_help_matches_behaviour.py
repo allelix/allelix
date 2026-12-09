@@ -28,14 +28,11 @@ def _flat_help(*args: str) -> str:
 
 
 PLACED = "it is placed on GRCh38, and any other build stops."
-REFUSED = (
-    "has no positions and is refused here; analyze, methylation and pharmacogenomics read it."
-)
+REFUSED = "has no positions and is refused here; analyze reads it."
 
 
-@pytest.mark.parametrize("command", [("analyze",), ("methylation",), ("pharmacogenomics",)])
-def test_analysis_commands_say_an_rsid_list_is_placed(command: tuple[str, ...]) -> None:
-    text = _flat_help(*command)
+def test_analyze_says_an_rsid_list_is_placed() -> None:
+    text = _flat_help("analyze")
     assert PLACED in text
     assert REFUSED not in text
 

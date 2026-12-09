@@ -41,7 +41,16 @@ def _data(path):
     return path
 
 
-def _run(tmp_path, monkeypatch, command, source, *, stale=True, no_update=False):
+def _run(
+    tmp_path,
+    monkeypatch,
+    command,
+    source,
+    *,
+    stale=True,
+    no_update=False,
+    extra_args=(),
+):
     data = _data(tmp_path / "data")
     calls = []
     for name, cls in CLASSES.items():
@@ -64,6 +73,7 @@ def _run(tmp_path, monkeypatch, command, source, *, stale=True, no_update=False)
     args = [
         command,
         str(FIXTURES_DIR / "mock_23andme.txt"),
+        *extra_args,
         "--data-dir",
         str(data),
         "--build",
@@ -81,42 +91,25 @@ def _run(tmp_path, monkeypatch, command, source, *, stale=True, no_update=False)
     return " ".join(run.output.lower().split()), calls
 
 
-@pytest.mark.parametrize(
-    "source,command",
-    [
-        (source, command)
-        for source in ("clinvar", "gwas", "pharmgkb")
-        for command in ("analyze", "methylation", "pharmacogenomics")
-        if source != "gwas" or command == "analyze"
-    ],
-)
-def test_each_auto_refresh_command_describes_unverifiable_source(
-    tmp_path, monkeypatch, command, source
-):
-    output, calls = _run(tmp_path, monkeypatch, command, source)
+@pytest.mark.parametrize("source", ("clinvar", "gwas", "pharmgkb"))
+def test_each_auto_refresh_command_describes_unverifiable_source(tmp_path, monkeypatch, source):
+    output, calls = _run(tmp_path, monkeypatch, "analyze", source)
     assert calls == [source], "The selected stale source must really be probed"
     assert "when online" not in output
     assert "verif" in output and "allelix db update" in output
     assert "cache" in output and ("retry" in output or "cached data is used" in output)
 
 
-@pytest.mark.parametrize("command", ["analyze", "methylation", "pharmacogenomics"])
-@pytest.mark.parametrize("mode", ["fresh", "no_update"])
-def test_fresh_or_offline_mode_does_not_probe_or_warn(tmp_path, monkeypatch, command, mode):
+@pytest.mark.parametrize("mode", ["fresh", "no_update", "unused_source"])
+def test_fresh_offline_or_unused_source_does_not_probe_or_warn(tmp_path, monkeypatch, mode):
     output, calls = _run(
         tmp_path,
         monkeypatch,
-        command,
+        "analyze",
         "gwas",
         stale=mode != "fresh",
         no_update=mode == "no_update",
+        extra_args=("--only", "clinpgx") if mode == "unused_source" else (),
     )
     assert not calls
-    assert "when online" not in output and "freshness can't be verified" not in output
-
-
-@pytest.mark.parametrize("command", ["methylation", "pharmacogenomics"])
-def test_default_focused_command_does_not_probe_unused_gwas(tmp_path, monkeypatch, command):
-    output, calls = _run(tmp_path, monkeypatch, command, "gwas")
-    assert not calls, "A stale cache of an unused source must not trigger freshness traffic"
     assert "when online" not in output and "freshness can't be verified" not in output

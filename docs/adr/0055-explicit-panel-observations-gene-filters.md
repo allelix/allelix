@@ -1,6 +1,6 @@
 # ADR-0055: Explicit VCF panel observations and constituent gene filters
 
-**Status:** Accepted (2026-10-22)
+**Status:** Accepted (2026-10-22); superseded in part by ADR-0075 (passing gVCF SNV reference blocks establish `typed_no_annotation` panel coverage)
 **Date:** 2026-10-20
 
 ## Context

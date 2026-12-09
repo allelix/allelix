@@ -134,13 +134,26 @@ class CpicIncompleteError(ValueError):
 
 _CONTENT_RANGE = re.compile(r"(?:(\d+)-(\d+)|\*)/(\d+|\*)")
 
-# The type of each column read from the three tables. A value of another type
-# (a number where a string is read, a list where a key is) is no CPIC table
-# either; null is allowed, and the row is skipped (2.6.1).
+# The type of each column read from the four CPIC tables. A value of another
+# type (a number where a string is read, a list where a key is) is no CPIC table
+# either; null is allowed, and the row is skipped.
 _COLUMN_TYPES: dict[str, dict[str, type]] = {
     "sequence_location": {"id": int, "dbsnpid": str},
     "allele_location_value": {"alleledefinitionid": int, "locationid": int, "variantallele": str},
-    "allele": {"definitionid": int, "clinicalfunctionalstatus": str},
+    "allele_definition": {
+        "id": int,
+        "genesymbol": str,
+        "name": str,
+        "matchesreferencesequence": bool,
+        "structuralvariation": bool,
+    },
+    "allele": {
+        "id": int,
+        "genesymbol": str,
+        "name": str,
+        "definitionid": int,
+        "clinicalfunctionalstatus": str,
+    },
 }
 
 
@@ -164,7 +177,9 @@ def _check_whole_table(url: str, rows: object, content_range: str | None) -> Non
     for row in rows:
         for column, kind in _COLUMN_TYPES.get(endpoint, {}).items():
             value = row.get(column)
-            if value is not None and (not isinstance(value, kind) or isinstance(value, bool)):
+            if value is not None and (
+                not isinstance(value, kind) or (kind is not bool and isinstance(value, bool))
+            ):
                 raise CpicIncompleteError(
                     f"CPIC {endpoint}: {column} is a {type(value).__name__}, not a {kind.__name__}"
                 )
@@ -244,12 +259,21 @@ def fetch_cpic_allele_functions(
 ) -> dict[tuple[str, str], str]:
     """Build the `(rsid, base) → function_class` lookup from CPIC's API.
 
-    ADR-0020: this IS the ClinPGx non-finding filter's data source.
-    Three CPIC tables are fetched and joined client-side:
+    ADR-0020 & ADR-0076: this IS the ClinPGx non-finding filter's data source.
+    Four CPIC tables are fetched and joined client-side:
 
       - `sequence_location` (id, dbsnpid)
       - `allele_location_value` (alleledefinitionid, locationid, variantallele)
-      - `allele` (definitionid, clinicalfunctionalstatus)
+      - `allele_definition` (id, genesymbol, name, matchesreferencesequence, structuralvariation)
+      - `allele` (id, genesymbol, name, definitionid, clinicalfunctionalstatus)
+
+    Copy-number duplications (`allele.name != allele_definition.name`, e.g.
+    `CYP2D6 *1x2` sharing `definitionid` with `*1`) and structural-variation
+    definitions (`structuralvariation = true`) are excluded. For non-reference
+    definitions (`matchesreferencesequence = false`), bases matching the gene's
+    reference sequence at the same location are skipped so multi-SNP non-normal
+    haplotypes never overwrite wild-type `*1` bases while genuine reference
+    statuses (such as `NAT2 *1` Increased function) are preserved.
 
     Only single-base alleles (A/C/G/T) are emitted; CPIC's tables also
     contain multi-base haplotype components which don't apply to the
@@ -263,10 +287,17 @@ def fetch_cpic_allele_functions(
     loc_url = (
         f"{api_base}/allele_location_value?select=alleledefinitionid,locationid,variantallele"
     )
-    allele_url = f"{api_base}/allele?select=definitionid,clinicalfunctionalstatus"
+    def_url = (
+        f"{api_base}/allele_definition"
+        "?select=id,genesymbol,name,matchesreferencesequence,structuralvariation"
+    )
+    allele_url = (
+        f"{api_base}/allele?select=id,genesymbol,name,definitionid,clinicalfunctionalstatus"
+    )
 
     sequence_locations = _http_get_json(seq_url)
     location_values = _http_get_json(loc_url)
+    allele_definitions = _http_get_json(def_url)
     alleles = _http_get_json(allele_url)
 
     location_to_rsid: dict[int, str] = {}
@@ -276,29 +307,86 @@ def fetch_cpic_allele_functions(
         if loc_id is not None and rsid:
             location_to_rsid[loc_id] = rsid
 
+    # def_id -> (gene_symbol, def_name, matches_reference_sequence)
+    definitions: dict[int, tuple[str, str, bool]] = {}
+    # Keep unnamed reference definitions in the wild-type backbone map so named
+    # non-reference haplotypes sharing unchanged WT bases cannot overwrite them,
+    # while still skipping function projection for unnamed definitions.
+    ref_def_genes: dict[int, str] = {}
+    for row in allele_definitions:
+        def_id = row.get("id")
+        if def_id is None or row.get("structuralvariation"):
+            continue
+        gene = (row.get("genesymbol") or "").strip()
+        is_ref = bool(row.get("matchesreferencesequence"))
+        if is_ref and gene:
+            ref_def_genes[def_id] = gene
+        def_name = (row.get("name") or "").strip()
+        if not def_name:
+            continue
+        definitions[def_id] = (gene, def_name, is_ref)
+
     allele_to_function: dict[int, str] = {}
     for row in alleles:
         definition_id = row.get("definitionid")
+        if definition_id is None or definition_id not in definitions:
+            continue
+        _gene, def_name, _is_ref = definitions[definition_id]
+        allele_name = (row.get("name") or "").strip()
+        if not allele_name or allele_name != def_name:
+            # Require non-empty matching names; excludes copy-number rows (*1x2)
+            # and unverifiable null/empty definition or allele names.
+            continue
         function_class = _classify_cpic_status(row.get("clinicalfunctionalstatus"))
-        if definition_id is not None and function_class is not None:
+        if function_class is None:
+            continue
+        prev_fn = allele_to_function.get(definition_id)
+        if prev_fn is None:
             allele_to_function[definition_id] = function_class
+        elif prev_fn != function_class and FUNCTION_CLASS_NORMAL in (prev_fn, function_class):
+            allele_to_function[definition_id] = (
+                function_class if prev_fn == FUNCTION_CLASS_NORMAL else prev_fn
+            )
+
+    # Record single-base alleles belonging to each gene's reference haplotype so
+    # non-reference haplotypes cannot overwrite wild-type backbone bases.
+    ref_bases: dict[tuple[str, int], set[str]] = {}
+    for row in location_values:
+        def_id = row.get("alleledefinitionid")
+        loc_id = row.get("locationid")
+        gene = ref_def_genes.get(def_id)  # type: ignore[arg-type]
+        if not gene or loc_id is None:
+            continue
+        base = (row.get("variantallele") or "").strip().upper()
+        if len(base) == 1 and base in "ACGT":
+            ref_bases.setdefault((gene, loc_id), set()).add(base)
 
     out: dict[tuple[str, str], str] = {}
     for row in location_values:
-        rsid = location_to_rsid.get(row.get("locationid"))  # type: ignore[arg-type]
-        function_class = allele_to_function.get(row.get("alleledefinitionid"))  # type: ignore[arg-type]
+        def_id = row.get("alleledefinitionid")
+        loc_id = row.get("locationid")
+        defn = definitions.get(def_id)  # type: ignore[arg-type]
+        rsid = location_to_rsid.get(loc_id)  # type: ignore[arg-type]
+        function_class = allele_to_function.get(def_id)  # type: ignore[arg-type]
         base = (row.get("variantallele") or "").strip().upper()
-        if not rsid or function_class is None:
+        if defn is None or not rsid or function_class is None:
             continue
         if len(base) != 1 or base not in "ACGT":
+            continue
+        gene, _def_name, is_ref = defn
+        if (
+            gene
+            and not is_ref
+            and loc_id is not None
+            and base in ref_bases.get((gene, loc_id), ())
+        ):
             continue
         # Conflict policy: when the same (rsid, base) appears under multiple
         # allele definitions with different function classes, prefer the
         # non-Normal classification. Suppressing happens only when EVERY
         # base maps to Normal, so when CPIC's own data has a Normal-vs-non-
         # Normal conflict the safe choice is "treat as variant and emit"
-        # — never silently suppress a real variant. In practice CPIC's
-        # tables are internally consistent; this is defense in depth.
+        # — never silently suppress a real variant.
         prev = out.get((rsid, base))
         if prev is None:
             out[(rsid, base)] = function_class

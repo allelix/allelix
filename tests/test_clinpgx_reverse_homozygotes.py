@@ -158,9 +158,11 @@ def test_existing_matching_and_suppression_stay_in_scope(tmp_path, build, path, 
 
 
 @pytest.mark.parametrize("build", BUILDS)
-@pytest.mark.parametrize("command", ["analyze", "pharmacogenomics"])
+@pytest.mark.parametrize("extra_args", [[], ["--only", "clinpgx"]])
 @pytest.mark.parametrize("surface", ["json", "html", "terminal"])
-def test_cli_reports_the_reverse_hom_alt_in_input_orientation(tmp_path, build, command, surface):
+def test_cli_reports_the_reverse_hom_alt_in_input_orientation(
+    tmp_path, build, extra_args, surface
+):
     data = _data(tmp_path / "data")
     call = _call(build)
     src = tmp_path / "input.vcf"
@@ -168,7 +170,16 @@ def test_cli_reports_the_reverse_hom_alt_in_input_orientation(tmp_path, build, c
         "##fileformat=VCFv4.2\n#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS\n"
         f"1\t{call.position}\t{RS}\tG\tA\t.\tPASS\t.\tGT\t1/1\n"
     )
-    args = [command, str(src), "--build", build.lower(), "--data-dir", str(data), "--no-update"]
+    args = [
+        "analyze",
+        str(src),
+        *extra_args,
+        "--build",
+        build.lower(),
+        "--data-dir",
+        str(data),
+        "--no-update",
+    ]
     output = tmp_path / f"report.{surface}"
     if surface != "terminal":
         args += ["--output", str(output)]

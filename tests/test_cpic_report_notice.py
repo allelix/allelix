@@ -115,7 +115,7 @@ def _report(tmp_path, cache, monkeypatch, *, command, surface, build, extra=()):
     return [result.output], result.output
 
 
-@pytest.mark.parametrize("command", ["analyze", "pharmacogenomics", "methylation"])
+@pytest.mark.parametrize("command", ["analyze"])
 @pytest.mark.parametrize("surface", ["json", "html", "terminal"])
 @pytest.mark.parametrize("build", ["GRCh37", "GRCh38"])
 @pytest.mark.parametrize(
@@ -138,7 +138,7 @@ def test_missing_cpic_is_disclosed_without_repair(
         assert len(notices) == 1, notices
 
 
-@pytest.mark.parametrize("command", ["analyze", "pharmacogenomics", "methylation"])
+@pytest.mark.parametrize("command", ["analyze"])
 @pytest.mark.parametrize("surface", ["json", "html", "terminal"])
 @pytest.mark.parametrize("mode", ["healthy", "disabled-config", "absent"])
 def test_unused_or_healthy_cpic_has_no_degraded_filter_notice(

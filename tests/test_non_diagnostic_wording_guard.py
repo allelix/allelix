@@ -115,7 +115,8 @@ def test_all_cli_help_texts_pass_non_diagnostic_wording_guard() -> None:
     [
         "high_value_snps.yaml",
         "acmg_sf.yaml",
-        "report_schema_v18.json",
+        "methylation.yaml",
+        "report_schema_v19.json",
         "progress_events_schema_v1.json",
     ],
 )
@@ -634,7 +635,9 @@ def test_printable_summary_deletions_aggregate_stars_unchecked_and_faf95(
         assert "AF 0.00012, FAF95 9e-05" in faf_html
 
 
-@pytest.mark.parametrize("rel_path", ["README.md", "docs/formats.md"])
+@pytest.mark.parametrize(
+    "rel_path", ["README.md", "docs/formats.md", "docs/migration-v3.md", "examples/README.md"]
+)
 def test_user_facing_docs_pass_non_diagnostic_wording_guard(rel_path: str) -> None:
     """User-facing repository docs enforce the same non-diagnostic wording contract."""
     from pathlib import Path

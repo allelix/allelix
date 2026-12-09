@@ -11,8 +11,6 @@ from allelix.config import AllelixConfig, save_config
 
 COMMANDS = [
     "analyze",
-    "methylation",
-    "pharmacogenomics",
     "stats",
     "extract",
     "export plink",
@@ -29,7 +27,7 @@ COMMANDS = [
 
 def _args(case, command):
     args = command.split()
-    if command in ("analyze", "methylation", "pharmacogenomics"):
+    if command == "analyze":
         return [
             *args,
             case.source,

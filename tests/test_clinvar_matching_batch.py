@@ -186,12 +186,28 @@ def test_hom_ref_call_at_a_reference_carried_site_is_the_variant(
 
 
 def test_reference_block_over_a_reference_carried_site(data: Path, tmp_path: Path) -> None:
+    from allelix.annotators.rsid_identity import RsidIdentityAnnotator
+    from allelix.databases.rsid_identity_loader import (
+        RSID_IDENTITY_DB_FILENAME,
+        write_identity_db,
+    )
+
+    write_identity_db(
+        [("rs900230001", "2", 2000, "T", "C", 2000, "T", "C", 0)],
+        data / RSID_IDENTITY_DB_FILENAME,
+        version="synthetic",
+        source_url="test://synthetic",
+        downloaded_at="2026-01-01T00:00:00Z",
+    )
     vcf = _vcf(
         tmp_path / "x.g.vcf",
-        ["2\t1990\t.\tA\t<NON_REF>\t.\tPASS\tEND=2010\tGT:GQ\t0/0:50"],
+        ["2\t1990\t.\tA\t<NON_REF>\t.\tPASS\tEND=2010\tGT:GQ:DP\t0/0:50:20"],
         gvcf=True,
     )
-    result = _run(data, vcf)
+    with RsidIdentityAnnotator(data) as identity:
+        result = run_analysis(
+            vcf, VcfParser(), [ClinVarAnnotator(data)], build_override="GRCh37", identity=identity
+        )
     assert _clinvar(result) == [("rs900230001", "clinvar_pathogenic", "TT")]
 
 
@@ -216,7 +232,7 @@ def test_plain_vcf_without_a_record_counts_the_site(data: Path, tmp_path: Path) 
 def test_gvcf_without_coverage_is_not_counted_as_not_in_file(data: Path, tmp_path: Path) -> None:
     vcf = _vcf(
         tmp_path / "x.g.vcf",
-        ["2\t1\t.\tA\t<NON_REF>\t.\tPASS\tEND=100\tGT:GQ\t0/0:50"],
+        ["2\t1\t.\tA\t<NON_REF>\t.\tPASS\tEND=100\tGT:GQ:DP\t0/0:50:20"],
         gvcf=True,
     )
     result = _run(data, vcf)

@@ -442,13 +442,15 @@ class TestMethylationSanity:
             ClinVarAnnotator(all_annotators_data_dir),
             PharmGKBAnnotator(all_annotators_data_dir),
         ]
-        from allelix.reports.methylation import METHYLATION_PANEL_GENES
+        from allelix.reports.panels import load_builtin_panel
+
+        methylation_genes = load_builtin_panel("methylation").genes
 
         with contextlib.ExitStack() as stack:
             bound = [stack.enter_context(a) for a in annotators]
             result = run_analysis(mock_mhg_path, parser, bound)
 
-        rendered = result.filter(min_magnitude=5.0, genes=METHYLATION_PANEL_GENES)
+        rendered = result.filter(min_magnitude=5.0, genes=methylation_genes)
         assert len(rendered) < 20, (
             f"Methylation report (no GWAS) rendered {len(rendered)} rows, "
             f"exceeding the 20-row threshold. Investigate whether new fixture "

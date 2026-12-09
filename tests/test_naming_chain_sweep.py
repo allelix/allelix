@@ -322,6 +322,8 @@ def _genotype(case: Case, i: int, alt: str) -> str:
     ]
     if len(shown) == 1 and shown[0] == "-":
         shown = shown * 2
+    if "*" in shown and any(x not in ("*", "-") for x in shown):
+        return "/".join("del" if x == "*" else x for x in shown)
     return "/".join("-" if x == "*" else x for x in shown)
 
 
@@ -386,12 +388,18 @@ def expect(case, input_rows: list[dict], *, model=names) -> dict:
                 else row["source_id"],
             }
         )
-        # a PLINK row needs both alleles in bases: a missing or symbolic GT slot gives none
+        # a PLINK row needs both alleles in bases, or a hemizygous spanning deletion
+        # (ALT/* written as missing genotype 0b01 with SNV REF/ALT alleles, ADR-0076)
         alts = rec.alts.split(",")
         coded = all(
             x == "0" or (x.isdigit() and not symbolic(alts[int(x) - 1])) for x in rec.slots()
         )
-        if called and coded:
+        star_half = (
+            len(called) == 1
+            and len(rec.slots()) == 2
+            and any(x.isdigit() and int(x) > 0 and alts[int(x) - 1] == "*" for x in rec.slots())
+        )
+        if called and (coded or star_half):
             if len(called) == 2:
                 # one row for two ALTs: their one name, else the generated ID (as 2.7.1); a
                 # conflict ALT has no name

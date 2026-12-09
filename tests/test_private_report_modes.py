@@ -51,9 +51,9 @@ def test_report_modes_do_not_depend_on_extension_or_permissive_umask(
     assert not list(tmp_path.glob(".*.tmp"))
 
 
-@pytest.mark.parametrize("command", ["analyze", "methylation", "pharmacogenomics"])
+@pytest.mark.parametrize("extra_args", [[], ["--panel", "methylation"], ["--only", "clinvar"]])
 @pytest.mark.parametrize("prior", [None, 0o640])
-def test_report_and_vcf_out_use_the_same_privacy_rule(tmp_path, command, prior):
+def test_report_and_vcf_out_use_the_same_privacy_rule(tmp_path, extra_args, prior):
     source, data = tmp_path / "input.vcf", tmp_path / "data"
     source.write_text(VCF)
     _ready_cache(data)
@@ -63,8 +63,9 @@ def test_report_and_vcf_out_use_the_same_privacy_rule(tmp_path, command, prior):
             path.write_text("old report")
             path.chmod(prior)
     args = [
-        command,
+        "analyze",
         str(source),
+        *extra_args,
         "--no-update",
         "--build",
         "grch37",
@@ -75,21 +76,17 @@ def test_report_and_vcf_out_use_the_same_privacy_rule(tmp_path, command, prior):
         "--vcf-out",
         str(vcf),
     ]
-    # --vcf-out belongs to analyze only; focused commands still own reports.
-    if command != "analyze":
-        args = args[:-2]
     with _umask(0o022):
         run = CliRunner().invoke(main, args)
-    if command == "analyze" and prior is not None:
+    if prior is not None:
         assert run.exit_code != 0 and "refuses to overwrite" in run.output
         for path in (report, vcf):
             assert path.read_text() == "old report" and _mode(path) == prior
         return
     assert run.exit_code == 0, (run.output, run.exception)
-    assert _mode(report) == (0o600 if prior is None else prior)
-    if command == "analyze":
-        assert _mode(vcf) == (0o600 if prior is None else prior)
-        assert vcf.read_text().startswith("##fileformat=VCF")
+    assert _mode(report) == 0o600
+    assert _mode(vcf) == 0o600
+    assert vcf.read_text().startswith("##fileformat=VCF")
 
 
 @pytest.mark.parametrize("explicit_prefix", [False, True])

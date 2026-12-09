@@ -27,6 +27,7 @@ from allelix.cli._options import (
     _NO_CADD_OPT,
     _NO_GNOMAD_OPT,
     _NO_UPDATE_OPT,
+    _ONLY_OPT,
     _OUTPUT_OPT,
     _PANEL_OPT,
     _PROGRESS_JSON_OPT,
@@ -59,6 +60,7 @@ if TYPE_CHECKING:
 @_GWAS_MIN_MAG_OPT
 @_SNPEDIA_MIN_MAG_OPT
 @_GWAS_ALL_OPT
+@_ONLY_OPT
 @_EXCLUDE_SNPEDIA_OPT
 @_DIFF_OPT
 @_FILTER_FILE_OPT
@@ -86,6 +88,7 @@ def analyze(
     gwas_min_magnitude: float,
     snpedia_min_magnitude: float,
     gwas_all: bool,
+    only_sources: tuple[str, ...],
     exclude_snpedia: bool,
     diff_path: Path | None,
     filter_file: Path | None,
@@ -107,6 +110,10 @@ def analyze(
     with progress_json_context(progress_json, initial_stage="parse"):
         if panel is not None and filter_file is not None:
             raise click.UsageError("--panel and --filter-file cannot be used together.")
+
+        canonical_only, internal_only = _helpers._parse_only_sources(only_sources)
+        if internal_only is not None and exclude_snpedia and "snpedia" in internal_only:
+            raise click.UsageError("--only snpedia cannot be combined with --exclude-snpedia.")
 
         filter_genes: frozenset[str] | None = None
         filter_rsids: frozenset[str] | None = None
@@ -137,6 +144,8 @@ def analyze(
             gwas_min_magnitude=gwas_min_magnitude,
             snpedia_min_magnitude=snpedia_min_magnitude,
             exclude_sources=frozenset({"snpedia"}) if exclude_snpedia else None,
+            only_sources=canonical_only,
+            only_internal=internal_only,
             gwas_all=gwas_all,
             diff_path=diff_path,
             no_update=no_update,

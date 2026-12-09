@@ -141,12 +141,16 @@ def get_annotators(
         reference_prefetch=references.prefetch,
         forward_site_provider=identity.forward_sites,
     )
+    gnomad_enabled = "gnomad" not in switched_off
     gwas = GWASCatalogAnnotator(
         data_dir,
         filter_traits=gwas_filter_traits,
         forward_site_provider=identity.forward_sites,
-        # GWAS only: gnomAD-rare third ALTs are set aside for its strand reading.
-        rare_allele_provider=RareThirdAlleles(identity, gnomad_ref),
+        gnomad_enabled=gnomad_enabled,
+    )
+    # GWAS only: gnomAD-rare third ALTs are set aside for its strand reading.
+    gwas._rare_allele_provider = RareThirdAlleles(
+        identity, gnomad_ref, genome_af=gwas.genome_af_cache
     )
     snpedia = SNPediaAnnotator(
         data_dir,

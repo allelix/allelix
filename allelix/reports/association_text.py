@@ -112,20 +112,3 @@ def forward_conflict_line(abstentions: dict[str, dict[str, int]]) -> str:
         f"{start} not assessed: rows for the same variant and trait name different "
         "alleles on the forward strand."
     )
-
-
-def direction_conflict_line(count: int) -> str:
-    """The GWAS Catalog rows left out because they disagreed on the odds-raising allele, or ""."""
-    if not count:
-        return ""
-    start = (
-        "1 GWAS Catalog row was left out"
-        if count == 1
-        else f"{count:,} GWAS Catalog rows were left out"
-    )
-    pronoun = "it" if count == 1 else "them"
-    return (
-        f"{start}: other rows for the same variant and trait named a different allele "
-        f"as the one raising the odds, and more of {pronoun} did. When the two sides "
-        "had the same number of rows, both were left out."
-    )

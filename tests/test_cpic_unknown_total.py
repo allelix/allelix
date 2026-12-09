@@ -7,7 +7,8 @@ from allelix.databases import cpic_loader
 
 
 @pytest.mark.parametrize(
-    "endpoint", ["/sequence_location?", "/allele_location_value?", "/allele?"]
+    "endpoint",
+    ["/sequence_location?", "/allele_location_value?", "/allele_definition?", "/allele?"],
 )
 @pytest.mark.parametrize("status", [200, 206])
 @pytest.mark.parametrize("content_range", ["unknown", None])

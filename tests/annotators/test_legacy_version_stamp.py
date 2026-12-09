@@ -46,16 +46,13 @@ def test_legacy_stamp_only_for_the_current_baked_version(
         conn.commit()
 
     with annotator_cls(tmp_path) as annotator:
-        # The stamp is written in the update step, never by is_ready() (ADR-0048).
+        # Pre-2.x caches without local_version_tag are never silently promoted (ADR-0077).
         assert annotator.is_ready() is False
-        assert annotator.prepare_cache() is (baked == "current")
-        assert annotator.is_ready() is (baked == "current")
+        assert annotator.prepare_cache() is False
+        assert annotator.is_ready() is False
     with contextlib.closing(sqlite3.connect(db_path)) as conn:
-        tag, signal = conn.execute(
+        tag, _signal = conn.execute(
             "SELECT local_version_tag, remote_signal FROM database_versions WHERE name = ?",
             (source,),
         ).fetchone()
-    if baked == "current":
-        assert (tag, signal) == (f"{kind}:{current}", "etag:abc")
-    else:
-        assert tag is None
+    assert tag is None

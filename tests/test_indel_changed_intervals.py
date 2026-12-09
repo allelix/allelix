@@ -91,7 +91,7 @@ def _compound(report, sites=1):
     assert not any(w["code"] == "split_site_calls" for w in report["report_warnings"])
     quality = report["input"]["vcf_quality"]
     assert quality["half_calls"] == quality["split_site_half_calls"] == 0
-    assert report["schema_version"] == "18", "No further schema bump"
+    assert report["schema_version"] == "19", "No further schema bump"
 
 
 @pytest.mark.parametrize("build", POS)

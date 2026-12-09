@@ -748,7 +748,16 @@ class TestDbCommands:
         assert not (cache_dir / "gwas_catalog_associations.zip").exists()
         assert not (cache_dir / "clinicalAnnotations.zip").exists()
         assert (cache_dir / "gwas_catalog_associations.tsv").exists()
-        assert not [p.name for p in cache_dir.iterdir() if p.name.startswith(".")]
+        import sys
+
+        from allelix.databases.staging import WIN32_LOCK_FILENAME
+
+        ignored_dots = {WIN32_LOCK_FILENAME} if sys.platform == "win32" else set()
+        assert not [
+            p.name
+            for p in cache_dir.iterdir()
+            if p.name.startswith(".") and p.name not in ignored_dots
+        ]
 
         for build, db_path in (
             ("GRCh37", clinvar_sqlite_grch37),
@@ -1549,26 +1558,41 @@ class TestAnalyzeOutputDispatch:
         _json.loads(out.read_text())  # parses cleanly
 
 
-class TestMethylationCommand:
+class TestMethylationPanel:
     def test_filters_to_methylation_panel(self, mock_mhg_path, all_annotators_data_dir: Path):
         runner = CliRunner(env={"COLUMNS": "200"})
         result = runner.invoke(
             main,
-            ["methylation", str(mock_mhg_path), "--data-dir", str(all_annotators_data_dir)],
+            [
+                "analyze",
+                str(mock_mhg_path),
+                "--panel",
+                "methylation",
+                "--min-magnitude",
+                "3",
+                "--data-dir",
+                str(all_annotators_data_dir),
+            ],
         )
         assert result.exit_code == 0, result.output
         # MTHFR is in the panel; BRCA1 is not.
         assert "MTHFR" in result.output
         assert "BRCA1" not in result.output
 
-    def test_gwas_excluded_by_default(self, mock_mhg_path, all_annotators_data_dir: Path):
-        """Methylation excludes GWAS by default — biology from ClinVar + ClinPGx only."""
+    def test_only_clinvar_clinpgx_excludes_gwas(
+        self, mock_mhg_path, all_annotators_data_dir: Path
+    ):
+        """--panel methylation --only clinvar,clinpgx excludes GWAS findings."""
         runner = CliRunner(env={"COLUMNS": "200"})
         result = runner.invoke(
             main,
             [
-                "methylation",
+                "analyze",
                 str(mock_mhg_path),
+                "--panel",
+                "methylation",
+                "--only",
+                "clinvar,clinpgx",
                 "--data-dir",
                 str(all_annotators_data_dir),
                 "--min-magnitude",
@@ -1576,39 +1600,28 @@ class TestMethylationCommand:
             ],
         )
         assert result.exit_code == 0, result.output
-        assert "GWAS" not in result.output
         assert "Homocysteine levels" not in result.output
 
-    def test_include_gwas_flag(self, mock_mhg_path, all_annotators_data_dir: Path):
-        """--include-gwas + --gwas-all restores all GWAS annotations in methylation report.
-
-        --include-gwas re-enables the GWAS annotator (excluded by default
-        in focused reports). --gwas-all disables trait-category filtering
-        so measurement traits like "Homocysteine levels" appear.
-        """
+    def test_panel_methylation_with_gwas_all(self, mock_mhg_path, all_annotators_data_dir: Path):
+        """--panel methylation + --gwas-all surfaces GWAS traits on methylation genes."""
         runner = CliRunner(env={"COLUMNS": "200"})
         result = runner.invoke(
             main,
             [
-                "methylation",
+                "analyze",
                 str(mock_mhg_path),
+                "--panel",
+                "methylation",
                 "--data-dir",
                 str(all_annotators_data_dir),
                 "--min-magnitude",
                 "0",
-                "--include-gwas",
                 "--gwas-all",
                 "--gwas-min-magnitude",
                 "0",
             ],
         )
         assert result.exit_code == 0, result.output
-        # Width-independent assertion — at narrow widths Rich wraps the
-        # Condition column cell into "Homocysteine │ │ │ │ levels" (the
-        # box-drawing chars and whitespace from neighboring columns
-        # interleave between the two words). Strip everything except
-        # letters and spaces, then collapse whitespace, then check.
-        # Assertions on wrapped Rich output are width-fragile (see cli/db.py).
         import re
 
         letters_only = re.sub(r"[^A-Za-z ]+", " ", result.output)
@@ -1616,91 +1629,100 @@ class TestMethylationCommand:
         assert "Homocysteine levels" in flat
 
     def test_default_output_below_threshold(self, mock_mhg_path, all_annotators_data_dir: Path):
-        """Default methylation (no flags) on canonical mocks stays under 20 rows."""
+        """analyze --panel methylation on canonical mocks stays under 20 rows."""
         runner = CliRunner(env={"COLUMNS": "200"})
         result = runner.invoke(
             main,
-            ["methylation", str(mock_mhg_path), "--data-dir", str(all_annotators_data_dir)],
+            [
+                "analyze",
+                str(mock_mhg_path),
+                "--panel",
+                "methylation",
+                "--data-dir",
+                str(all_annotators_data_dir),
+            ],
         )
         assert result.exit_code == 0, result.output
         lines = [
             line for line in result.output.splitlines() if "rs" in line.lower() and "│" in line
         ]
         assert len(lines) < 20, (
-            f"Methylation default produced {len(lines)} annotation rows, "
+            f"Methylation panel produced {len(lines)} annotation rows, "
             f"exceeding the 20-row sanity threshold."
         )
 
-    def test_default_floor_surfaces_loe_3_hits(self, mock_mhg_path, all_annotators_data_dir: Path):
-        """Methylation default --min-magnitude is 3.0, not analyze's 5.0.
-
-        ClinPGx LoE 3 hits (magnitude 4.0) on COMT / MTHFR / MTR / CBS are
-        exactly the signal a user running the focused subcommand wants to
-        see. The old 5.0 default — inherited from the noise-prone general
-        report — filtered them out.
-        """
-        runner = CliRunner(env={"COLUMNS": "200"})
-        result = runner.invoke(
-            main,
-            ["methylation", str(mock_mhg_path), "--data-dir", str(all_annotators_data_dir)],
-        )
-        assert result.exit_code == 0, result.output
-        # loe_3 → "Reduced response" cell in the mock; magnitude 4.0.
-        # Would not appear at the old 5.0 floor.
-        assert "loe_3" in result.output
-
-    def test_explicit_min_magnitude_5_still_filters_loe_3(
+    def test_min_magnitude_3_surfaces_loe_3_hits(
         self, mock_mhg_path, all_annotators_data_dir: Path
     ):
-        """Users keep the escape hatch — passing --min-magnitude 5 restores the
-        old behavior. The default changed, the flag didn't."""
+        """--panel methylation --min-magnitude 3 surfaces ClinPGx LoE 3 hits (mag 4.0)."""
         runner = CliRunner(env={"COLUMNS": "200"})
         result = runner.invoke(
             main,
             [
-                "methylation",
+                "analyze",
                 str(mock_mhg_path),
+                "--panel",
+                "methylation",
+                "--min-magnitude",
+                "3",
                 "--data-dir",
                 str(all_annotators_data_dir),
-                "--min-magnitude",
-                "5",
+            ],
+        )
+        assert result.exit_code == 0, result.output
+        assert "loe_3" in result.output
+
+    def test_default_min_magnitude_5_filters_loe_3(
+        self, mock_mhg_path, all_annotators_data_dir: Path
+    ):
+        """Default --min-magnitude 5.0 filters LoE 3 hits on analyze --panel methylation."""
+        runner = CliRunner(env={"COLUMNS": "200"})
+        result = runner.invoke(
+            main,
+            [
+                "analyze",
+                str(mock_mhg_path),
+                "--panel",
+                "methylation",
+                "--data-dir",
+                str(all_annotators_data_dir),
             ],
         )
         assert result.exit_code == 0, result.output
         assert "loe_3" not in result.output
 
 
-class TestPharmacogenomicsCommand:
-    def test_filters_to_pharma_category(self, mock_mhg_path, all_annotators_data_dir: Path):
+class TestOnlyClinpgx:
+    def test_filters_to_clinpgx_source(self, mock_mhg_path, all_annotators_data_dir: Path):
         runner = CliRunner(env={"COLUMNS": "200"})
         result = runner.invoke(
             main,
             [
-                "pharmacogenomics",
+                "analyze",
                 str(mock_mhg_path),
+                "--only",
+                "clinpgx",
+                "--min-magnitude",
+                "3",
                 "--data-dir",
                 str(all_annotators_data_dir),
             ],
         )
         assert result.exit_code == 0, result.output
-        # ClinPGx rows have category=pharma; ClinVar rows don't.
-        # terminal strips the source_ prefix; check the stripped form.
         assert "ClinPGx" in result.output
         assert "loe_" in result.output
-        # No ClinVar row should surface. ``ClinVar`` itself appears in the
-        # database-status header banner regardless of filter, so check the
-        # raw significance string instead — it would only appear in a
-        # rendered table cell, which the pharma filter excludes.
         assert "clinvar_pathogenic" not in result.output
 
-    def test_gwas_excluded_by_default(self, mock_mhg_path, all_annotators_data_dir: Path):
-        """Pharmacogenomics excludes GWAS by default."""
+    def test_excludes_gwas_findings(self, mock_mhg_path, all_annotators_data_dir: Path):
+        """--only clinpgx omits GWAS findings."""
         runner = CliRunner(env={"COLUMNS": "200"})
         result = runner.invoke(
             main,
             [
-                "pharmacogenomics",
+                "analyze",
                 str(mock_mhg_path),
+                "--only",
+                "clinpgx",
                 "--data-dir",
                 str(all_annotators_data_dir),
                 "--min-magnitude",
@@ -1708,7 +1730,7 @@ class TestPharmacogenomicsCommand:
             ],
         )
         assert result.exit_code == 0, result.output
-        assert "GWAS" not in result.output
+        assert "Homocysteine levels" not in result.output
 
 
 class TestExtractCommand:
@@ -1948,18 +1970,20 @@ class TestDiffOption:
         assert result.exit_code != 0
         assert "schema version" in result.output
 
-    def test_diff_on_methylation_command(
+    def test_diff_on_methylation_panel(
         self, mock_mhg_path, all_annotators_data_dir: Path, tmp_path: Path
     ):
-        """--diff works on the methylation subcommand."""
+        """--diff works with --panel methylation."""
 
         baseline = tmp_path / "baseline.json"
         runner = CliRunner(env={"COLUMNS": "200"})
         runner.invoke(
             main,
             [
-                "methylation",
+                "analyze",
                 str(mock_mhg_path),
+                "--panel",
+                "methylation",
                 "--data-dir",
                 str(all_annotators_data_dir),
                 "--output",
@@ -1969,8 +1993,10 @@ class TestDiffOption:
         result = runner.invoke(
             main,
             [
-                "methylation",
+                "analyze",
                 str(mock_mhg_path),
+                "--panel",
+                "methylation",
                 "--data-dir",
                 str(all_annotators_data_dir),
                 "--diff",
@@ -1980,18 +2006,20 @@ class TestDiffOption:
         assert result.exit_code == 0, result.output
         assert "No changes" in result.output
 
-    def test_diff_on_pharmacogenomics_command(
+    def test_diff_on_only_clinpgx(
         self, mock_mhg_path, all_annotators_data_dir: Path, tmp_path: Path
     ):
-        """--diff works on the pharmacogenomics subcommand."""
+        """--diff works with --only clinpgx."""
 
         baseline = tmp_path / "baseline.json"
         runner = CliRunner(env={"COLUMNS": "200"})
         runner.invoke(
             main,
             [
-                "pharmacogenomics",
+                "analyze",
                 str(mock_mhg_path),
+                "--only",
+                "clinpgx",
                 "--data-dir",
                 str(all_annotators_data_dir),
                 "--output",
@@ -2001,8 +2029,10 @@ class TestDiffOption:
         result = runner.invoke(
             main,
             [
-                "pharmacogenomics",
+                "analyze",
                 str(mock_mhg_path),
+                "--only",
+                "clinpgx",
                 "--data-dir",
                 str(all_annotators_data_dir),
                 "--diff",
@@ -2014,7 +2044,7 @@ class TestDiffOption:
 
 
 class TestExcludeSnpedia:
-    """SNPedia exclusion works on analyze/methylation; pharma refuses the option."""
+    """SNPedia exclusion works on analyze and conflicts with --only snpedia."""
 
     def test_analyze_passes_exclude_sources(self, mock_mhg_path, monkeypatch):
         captured: dict = {}
@@ -2028,7 +2058,7 @@ class TestExcludeSnpedia:
         assert result.exit_code == 0, result.output
         assert captured["exclude_sources"] == frozenset({"snpedia"})
 
-    def test_methylation_passes_exclude_sources(self, mock_mhg_path, monkeypatch):
+    def test_only_snpedia_conflicts_with_exclude_snpedia(self, mock_mhg_path, monkeypatch):
         captured: dict = {}
 
         def fake_run(**kwargs):
@@ -2036,39 +2066,16 @@ class TestExcludeSnpedia:
 
         monkeypatch.setattr("allelix.cli._helpers._run_analysis_command", fake_run)
         runner = CliRunner()
-        result = runner.invoke(main, ["methylation", str(mock_mhg_path), "--exclude-snpedia"])
-        assert result.exit_code == 0, result.output
-        assert "snpedia" in captured["exclude_sources"]
-
-    def test_pharmacogenomics_refuses_exclude_snpedia(self, mock_mhg_path, monkeypatch):
-        captured: dict = {}
-
-        def fake_run(**kwargs):
-            captured.update(kwargs)
-
-        monkeypatch.setattr("allelix.cli._helpers._run_analysis_command", fake_run)
-        runner = CliRunner()
-        result = runner.invoke(main, ["pharmacogenomics", str(mock_mhg_path), "--exclude-snpedia"])
+        result = runner.invoke(
+            main, ["analyze", str(mock_mhg_path), "--only", "snpedia", "--exclude-snpedia"]
+        )
         assert result.exit_code == 2, result.output
         assert "--exclude-snpedia" in result.output
         assert captured == {}
 
-    def test_methylation_exclude_snpedia_and_gwas(self, mock_mhg_path, monkeypatch):
-        """Both --exclude-snpedia and default GWAS exclusion coexist."""
-        captured: dict = {}
-
-        def fake_run(**kwargs):
-            captured.update(kwargs)
-
-        monkeypatch.setattr("allelix.cli._helpers._run_analysis_command", fake_run)
-        runner = CliRunner()
-        result = runner.invoke(main, ["methylation", str(mock_mhg_path), "--exclude-snpedia"])
-        assert result.exit_code == 0, result.output
-        assert captured["exclude_sources"] == frozenset({"snpedia", "gwas"})
-
 
 class TestNoCaddFlag:
-    """--no-cadd wires through to no_cadd on all three analysis commands."""
+    """--no-cadd wires through to no_cadd on analyze."""
 
     def test_analyze_passes_no_cadd(self, mock_mhg_path, monkeypatch):
         captured: dict = {}
@@ -2093,30 +2100,6 @@ class TestNoCaddFlag:
         result = runner.invoke(main, ["analyze", str(mock_mhg_path)])
         assert result.exit_code == 0, result.output
         assert captured["no_cadd"] is False
-
-    def test_methylation_passes_no_cadd(self, mock_mhg_path, monkeypatch):
-        captured: dict = {}
-
-        def fake_run(**kwargs):
-            captured.update(kwargs)
-
-        monkeypatch.setattr("allelix.cli._helpers._run_analysis_command", fake_run)
-        runner = CliRunner()
-        result = runner.invoke(main, ["methylation", str(mock_mhg_path), "--no-cadd"])
-        assert result.exit_code == 0, result.output
-        assert captured["no_cadd"] is True
-
-    def test_pharmacogenomics_passes_no_cadd(self, mock_mhg_path, monkeypatch):
-        captured: dict = {}
-
-        def fake_run(**kwargs):
-            captured.update(kwargs)
-
-        monkeypatch.setattr("allelix.cli._helpers._run_analysis_command", fake_run)
-        runner = CliRunner()
-        result = runner.invoke(main, ["pharmacogenomics", str(mock_mhg_path), "--no-cadd"])
-        assert result.exit_code == 0, result.output
-        assert captured["no_cadd"] is True
 
 
 class TestParseFilterFile:
@@ -2295,27 +2278,27 @@ class TestFilterFileOnAnalyze:
         )
         assert result.exit_code != 0
 
-    def test_methylation_does_not_have_filter_file(self, mock_mhg_path):
+    @pytest.mark.parametrize("retired", ["methylation", "pharmacogenomics"])
+    def test_retired_subcommands_exit_nonzero(self, mock_mhg_path, retired):
         runner = CliRunner()
-        result = runner.invoke(
-            main,
-            ["methylation", str(mock_mhg_path), "--filter-file", "/tmp/x.txt"],
-        )
-        assert result.exit_code != 0
-        assert "no such option" in result.output.lower()
+        result = runner.invoke(main, [retired, str(mock_mhg_path)])
+        assert result.exit_code == 2
+        assert "no such command" in result.output.lower()
 
-    def test_pharmacogenomics_does_not_have_filter_file(self, mock_mhg_path):
+    def test_panel_methylation_and_filter_file_refused(self, mock_mhg_path, tmp_path):
+        flt = tmp_path / "f.txt"
+        flt.write_text("MTHFR\n")
         runner = CliRunner()
         result = runner.invoke(
             main,
-            ["pharmacogenomics", str(mock_mhg_path), "--filter-file", "/tmp/x.txt"],
+            ["analyze", str(mock_mhg_path), "--panel", "methylation", "--filter-file", str(flt)],
         )
-        assert result.exit_code != 0
-        assert "no such option" in result.output.lower()
+        assert result.exit_code == 2
+        assert "--panel" in result.output and "--filter-file" in result.output
 
 
 class TestSampleOptionOnVcf:
-    """``--sample`` is wired into analyze, methylation, and pharmacogenomics.
+    """``--sample`` is wired into analyze.
 
     Pre-flight checks happen in ``_resolve_parser``: a multi-sample VCF
     without ``--sample`` fails before the analysis pipeline kicks off,
@@ -2363,19 +2346,7 @@ class TestSampleOptionOnVcf:
         assert result.exit_code == 0, result.output
         assert captured["sample"] == "SAMPLE_B"
 
-    def test_methylation_has_sample_option(self, multisample_vcf, monkeypatch):
-        captured: dict = {}
-
-        def fake_run(**kwargs):
-            captured.update(kwargs)
-
-        monkeypatch.setattr("allelix.cli._helpers._run_analysis_command", fake_run)
-        runner = CliRunner()
-        result = runner.invoke(main, ["methylation", str(multisample_vcf), "--sample", "SAMPLE_A"])
-        assert result.exit_code == 0, result.output
-        assert captured["sample"] == "SAMPLE_A"
-
-    def test_pharmacogenomics_has_sample_option(self, multisample_vcf, monkeypatch):
+    def test_analyze_panel_methylation_has_sample_option(self, multisample_vcf, monkeypatch):
         captured: dict = {}
 
         def fake_run(**kwargs):
@@ -2384,7 +2355,23 @@ class TestSampleOptionOnVcf:
         monkeypatch.setattr("allelix.cli._helpers._run_analysis_command", fake_run)
         runner = CliRunner()
         result = runner.invoke(
-            main, ["pharmacogenomics", str(multisample_vcf), "--sample", "SAMPLE_C"]
+            main,
+            ["analyze", str(multisample_vcf), "--panel", "methylation", "--sample", "SAMPLE_A"],
+        )
+        assert result.exit_code == 0, result.output
+        assert captured["sample"] == "SAMPLE_A"
+
+    def test_analyze_only_clinpgx_has_sample_option(self, multisample_vcf, monkeypatch):
+        captured: dict = {}
+
+        def fake_run(**kwargs):
+            captured.update(kwargs)
+
+        monkeypatch.setattr("allelix.cli._helpers._run_analysis_command", fake_run)
+        runner = CliRunner()
+        result = runner.invoke(
+            main,
+            ["analyze", str(multisample_vcf), "--only", "clinpgx", "--sample", "SAMPLE_C"],
         )
         assert result.exit_code == 0, result.output
         assert captured["sample"] == "SAMPLE_C"

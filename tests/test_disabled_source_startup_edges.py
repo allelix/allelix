@@ -10,7 +10,7 @@ from test_disabled_source_reports import CHOICES, _configure, _floors, _prepare
 from allelix.annotators import get_annotators
 from allelix.cli import main
 
-COMMANDS = ("analyze", "methylation", "pharmacogenomics")
+COMMANDS = ("analyze",)
 
 
 def _caches(data, source):

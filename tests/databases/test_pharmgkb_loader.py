@@ -27,7 +27,6 @@ from allelix.databases.pharmgkb_loader import (
     is_nonfinding_for_row,
     iter_pharmgkb_records,
     load_pharmgkb_tsv,
-    schema_is_current,
 )
 
 if TYPE_CHECKING:
@@ -211,55 +210,6 @@ class TestIsNonfindingForRow:
             is_nonfinding_for_row("", rsid="rs999", genotype="AA", allele_function_lookup={})
             is False
         )
-
-
-class TestSchemaIsCurrent:
-    """ADR-0016 schema migration: pre-v0.6.0 caches lack `function_class`."""
-
-    def test_returns_false_for_missing_file(self, tmp_path: Path):
-        assert not schema_is_current(tmp_path / "missing.sqlite")
-
-    def test_returns_true_for_v060_cache(self, tmp_path: Path, mock_pharmgkb_dir: Path):
-        db = tmp_path / "pharmgkb.sqlite"
-        load_pharmgkb_tsv(mock_pharmgkb_dir, db, source_url="test")
-        assert schema_is_current(db)
-
-    def test_returns_false_for_v05x_cache(self, tmp_path: Path):
-        """A v0.5.x cache has `is_nonfinding` + `is_somatic` but no `function_class`."""
-        db = tmp_path / "legacy.sqlite"
-        with contextlib.closing(sqlite3.connect(db)) as conn:
-            conn.executescript(
-                """
-                CREATE TABLE pharmgkb_annotations (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    rsid TEXT NOT NULL, genotype TEXT NOT NULL, gene TEXT,
-                    drugs TEXT, phenotype TEXT, phenotype_category TEXT,
-                    annotation_text TEXT, level_of_evidence TEXT, score REAL,
-                    pgkb_annotation_id TEXT, allele_function TEXT,
-                    is_nonfinding INTEGER NOT NULL, is_somatic INTEGER NOT NULL
-                );
-                """
-            )
-            conn.commit()
-        assert not schema_is_current(db)
-
-    def test_returns_false_for_v04x_cache(self, tmp_path: Path):
-        """A v0.4.x cache lacks both `function_class` AND `is_nonfinding`."""
-        db = tmp_path / "legacy.sqlite"
-        with contextlib.closing(sqlite3.connect(db)) as conn:
-            conn.executescript(
-                """
-                CREATE TABLE pharmgkb_annotations (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    rsid TEXT NOT NULL, genotype TEXT NOT NULL, gene TEXT,
-                    drugs TEXT, phenotype TEXT, phenotype_category TEXT,
-                    annotation_text TEXT, level_of_evidence TEXT, score REAL,
-                    pgkb_annotation_id TEXT
-                );
-                """
-            )
-            conn.commit()
-        assert not schema_is_current(db)
 
 
 class TestSafeFloat:

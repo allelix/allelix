@@ -40,11 +40,23 @@ def test_each_resolved_record_keeps_only_its_own_allele(data, tmp_path, rsid, re
 
 
 @pytest.mark.parametrize("reverse", [False, True])
-@pytest.mark.parametrize("alt", [".", "<NON_REF>"])
+@pytest.mark.parametrize("alt", [".", "C"])
 def test_end_block_cannot_borrow_reference_stamp(data, tmp_path, reverse, alt):
+    from allelix.databases.rsid_identity_loader import (
+        RSID_IDENTITY_DB_FILENAME,
+        write_identity_db,
+    )
+
+    write_identity_db(
+        [("rs900252004", "1", 4000, "T", "C", 4000, "T", "C", 0)],
+        data / RSID_IDENTITY_DB_FILENAME,
+        version="synthetic",
+        source_url="test://synthetic",
+        downloaded_at="2026-01-01T00:00:00Z",
+    )
     rows = [
         b._row(4000, "rs900252004", "T", alt, "0/0"),
-        b._row(4000, "rs900252004", "T", alt, "0/0", info="END=4001;KEEP=x"),
+        b._row(4000, "rs900252004", "T", "<NON_REF>", "0/0", info="END=4001;KEEP=x"),
     ]
     if reverse:
         rows.reverse()

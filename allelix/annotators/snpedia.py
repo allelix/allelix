@@ -230,7 +230,12 @@ class SNPediaAnnotator(Annotator):
             download(SNPEDIA_CACHE_URL, gz_path)
             verify_file_hash(gz_path, "sha256", SNPEDIA_EXPECTED_SHA256)
             staged = staging / SNPEDIA_DB_FILENAME
-            install_prebuilt_cache(gz_path, staged, source_url=SNPEDIA_CACHE_URL)
+            install_prebuilt_cache(
+                gz_path,
+                staged,
+                source_url=SNPEDIA_CACHE_URL,
+                remote_signal=f"sha256:{SNPEDIA_EXPECTED_SHA256}",
+            )
             gz_path.unlink()
             self._parse_and_publish(staged)
 
@@ -245,7 +250,6 @@ class SNPediaAnnotator(Annotator):
 
         with contextlib.closing(sqlite3.connect(staged)) as conn:
             has_rows = has_structured_table(conn)
-            # A legacy `|pv:` signal is stamped as the tag here, not re-parsed.
             current = has_rows and parser_is_current(conn)
             raw_table = None if current else detect_raw_table(conn)
             if raw_table is not None:
@@ -281,6 +285,27 @@ class SNPediaAnnotator(Annotator):
         rows = self._connection().execute("SELECT DISTINCT rsid FROM snpedia_genotypes")
         return (rsid for (rsid,) in rows if rsid)
 
+    def reference_block_allele_masks(self) -> Iterable[tuple[str, int]]:
+        """Stream ``(rsid, ref_base_mask)`` for ref-actionable SNPedia SNV sites (ADR-0075)."""
+        if not self.is_ready():
+            return ()
+        from allelix.annotators.base import REF_PAIR_MASK
+
+        rows = self._connection().execute(
+            "SELECT DISTINCT rsid, allele1 FROM snpedia_genotypes "
+            "WHERE UPPER(allele1) = UPPER(allele2) AND LENGTH(allele1) = 1"
+        )
+
+        def _iter() -> Iterator[tuple[str, int]]:
+            for rsid, a1 in rows:
+                if not rsid or not a1:
+                    continue
+                base = a1.upper()
+                if base in REF_PAIR_MASK:
+                    yield (rsid, REF_PAIR_MASK[base])
+
+        return _iter()
+
     def is_ready(self) -> bool:
         """Return True when the parsed SNPedia genotype table exists and has data."""
         return self.cache_status().ready
@@ -301,13 +326,13 @@ class SNPediaAnnotator(Annotator):
         from allelix.databases.snpedia_parser import (
             detect_raw_table,
             has_structured_table,
-            parser_tag_is_current,
+            parser_is_current,
         )
 
         try:
             with contextlib.closing(connect_readonly(path)) as conn:
                 if has_structured_table(conn):
-                    if parser_tag_is_current(conn):
+                    if parser_is_current(conn):
                         return READY
                     return CacheStatus(CacheState.OUTDATED, path, "parser version changed")
                 if detect_raw_table(conn) is not None:
@@ -321,12 +346,10 @@ class SNPediaAnnotator(Annotator):
     def prepare_cache(self) -> bool:
         """Parse the raw pages into structured rows (one-time, ~2 minutes).
 
-        Also runs when the parser version changed. A legacy cache whose
-        ``remote_signal`` carries the current ``|pv:`` marker is stamped
-        instead of re-parsed. The work is done on a copy in this
-        operation's own staging directory and moved onto the cache once
-        ready (2.6.1); if it fails, the cache is left as it was, and the
-        reason is printed.
+        Also runs when the parser version changed. The work is done on a copy
+        in this operation's own staging directory and moved onto the cache once
+        ready; if it fails, the cache is left as it was, and the reason is
+        printed.
         """
         if self.cache_status().state is not CacheState.OUTDATED:
             return False

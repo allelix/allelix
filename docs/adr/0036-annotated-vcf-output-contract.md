@@ -1,6 +1,6 @@
 # ADR-0036: Annotated VCF Output Contract
 
-**Status:** Accepted
+**Status:** Superseded in part by ADR-0077 (`VCF_SCHEMA_VERSION = "1.0.0"` stable contract and reserved `ALLELIX_EXT_<NAME>` prefix)
 **Date:** 2026-07-02
 
 ## Context

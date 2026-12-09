@@ -7,7 +7,7 @@ import pytest
 from allelix.annotators.clinvar import ClinVarAnnotator
 
 
-@pytest.mark.parametrize("command", ["analyze", "methylation", "pharmacogenomics"])
+@pytest.mark.parametrize("command", ["analyze"])
 @pytest.mark.parametrize("report_format", ["json", "html"])
 @pytest.mark.parametrize("blocked", ["file", "directory"])
 def test_report_permission_failure_precedes_analysis(

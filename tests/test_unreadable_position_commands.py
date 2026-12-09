@@ -6,7 +6,7 @@ from revision_contract_helpers import P37, P38, R1, analyze, caches, invoke, vcf
 
 @pytest.mark.parametrize("build,pos", [("GRCh37", P37), ("GRCh38", P38)])
 @pytest.mark.parametrize("bad", ["1e3", "", "1,000", "0x10"])
-@pytest.mark.parametrize("command", ["analyze", "extract", "methylation", "pharmacogenomics"])
+@pytest.mark.parametrize("command", ["analyze", "extract"])
 def test_unreadable_group_keeps_valid_records(tmp_path, build, pos, bad, command):
     data = caches(tmp_path / "data", clinvar=[(R1, "G", "A")], identity=[(R1, P38, "G", "A")])
     valid = [(pos, R1, "G", "A", "0/1")]

@@ -261,7 +261,14 @@ def test_single_reading_and_existing_exclusions_are_not_counted(cache, build, pa
 
 
 def _cli(
-    tmp_path, build, *, command="analyze", explicit=True, surface="json", clinvar=False, floor="0"
+    tmp_path,
+    build,
+    *,
+    extra_args: tuple[str, ...] = (),
+    explicit=True,
+    surface="json",
+    clinvar=False,
+    floor="0",
 ):
     data = _data(tmp_path / "data", clinvar=clinvar, duplicate=True)
     source = tmp_path / "input.vcf"
@@ -271,7 +278,16 @@ def _cli(
         "#CHROM\tPOS\tID\tREF\tALT\tQUAL\tFILTER\tINFO\tFORMAT\tS\n"
         f"1\t{POS[build]}\t{RS}\tG\tA\t.\tPASS\t.\tGT\t0/1\n"
     )
-    args = [command, str(source), "--data-dir", str(data), "--no-update", "--min-magnitude", floor]
+    args = [
+        "analyze",
+        str(source),
+        *extra_args,
+        "--data-dir",
+        str(data),
+        "--no-update",
+        "--min-magnitude",
+        floor,
+    ]
     if explicit:
         args += ["--build", build.lower()]
     out = tmp_path / ("report." + surface)
@@ -284,12 +300,14 @@ def _cli(
 
 @pytest.mark.parametrize("build", BUILDS)
 @pytest.mark.parametrize("explicit", (False, True))
-@pytest.mark.parametrize("command", ("analyze", "pharmacogenomics"))
+@pytest.mark.parametrize("extra_args", ((), ("--only", "clinpgx")))
 @pytest.mark.parametrize("clinvar", (False, True))
 def test_pipeline_reports_one_ambiguity_in_the_current_schema_and_keeps_other_sources(
-    tmp_path, build, explicit, command, clinvar
+    tmp_path, build, explicit, extra_args, clinvar
 ):
-    report = json.loads(_cli(tmp_path, build, explicit=explicit, command=command, clinvar=clinvar))
+    report = json.loads(
+        _cli(tmp_path, build, explicit=explicit, extra_args=extra_args, clinvar=clinvar)
+    )
     assert report["schema_version"] == SCHEMA_VERSION
     assert report["input"]["build"] == build
     warnings = [w for w in report["report_warnings"] if w["code"] == WARNING]
@@ -297,7 +315,7 @@ def test_pipeline_reports_one_ambiguity_in_the_current_schema_and_keeps_other_so
     text = warnings[0]["message"].lower()
     assert "clinpgx" in text and ("strand" in text or "reading" in text)
     assert not [a for a in report["annotations"] if a["source"] == "pharmgkb"]
-    if clinvar and command == "analyze":
+    if clinvar and not extra_args:
         assert [a for a in report["annotations"] if a["source"] == "clinvar"]
 
 

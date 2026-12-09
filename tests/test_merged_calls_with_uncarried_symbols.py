@@ -30,7 +30,11 @@ def test_real_called_alleles_keep_their_own_names(tmp_path, build, pos, symbol, 
     elif gt == "2/2":
         expected = {(R2, "T", "homozygous")}
     elif symbol == "*":
-        expected = {(R1, "A", "half_call")} if gt == "1/3" else {(R2, "T", "half_call")}
+        expected = (
+            {(R1, "A", "hemizygous_deletion")}
+            if gt == "1/3"
+            else {(R2, "T", "hemizygous_deletion")}
+        )
     else:
         expected = set()
     for source_name in ("clinvar", "gwas"):
@@ -44,12 +48,24 @@ def test_real_called_alleles_keep_their_own_names(tmp_path, build, pos, symbol, 
         if gt in ("0/1", "2/2"):
             plain_gt = gt
         elif symbol == "*":
+            known = "A" if gt == "1/3" else "T"
             plain_gt = "1/." if gt == "1/3" else "2/."
+            plain = vcf(tmp_path / "plain.vcf", [(pos, ids, "G", "A,T", plain_gt)])
+            control = extract(data, plain, build, [R1, R2])
+            expected_extract = {
+                k: f"{known}/del" if v in (f"{known}/-", f"-/{known}") else v
+                for k, v in _extract_genotypes(control).items()
+            }
+            assert _extract_genotypes(text) == expected_extract, (text, control)
         else:
             plain_gt = "./."
-        plain = vcf(tmp_path / "plain.vcf", [(pos, ids, "G", "A,T", plain_gt)])
-        control = extract(data, plain, build, [R1, R2])
-        assert _extract_genotypes(text) == _extract_genotypes(control), (text, control)
+            plain = vcf(tmp_path / "plain.vcf", [(pos, ids, "G", "A,T", plain_gt)])
+            control = extract(data, plain, build, [R1, R2])
+            assert _extract_genotypes(text) == _extract_genotypes(control), (text, control)
+        if gt in ("0/1", "2/2"):
+            plain = vcf(tmp_path / "plain.vcf", [(pos, ids, "G", "A,T", plain_gt)])
+            control = extract(data, plain, build, [R1, R2])
+            assert _extract_genotypes(text) == _extract_genotypes(control), (text, control)
     if gt == "1/2":
         assert "A/T" in text, text
     elif gt == "0/1":
@@ -58,7 +74,7 @@ def test_real_called_alleles_keep_their_own_names(tmp_path, build, pos, symbol, 
         assert "T/T" in text, text
     elif symbol == "*":
         known = "A" if gt == "1/3" else "T"
-        assert f"{known}/-" in text or f"-/{known}" in text, text
+        assert f"{known}/del" in text, text
     else:
         assert "-/-" in text, text
 

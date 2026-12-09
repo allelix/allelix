@@ -106,8 +106,8 @@ def current_umask() -> int:
     return mask
 
 
-def validate_output_path(input_path: Path, output_path: Path, *, legacy_temp: bool = True) -> None:
-    """Refuse input aliases, including the former fixed temp when applicable.
+def validate_output_path(input_path: Path, output_path: Path) -> None:
+    """Refuse output destinations that alias an input path.
 
     Missing paths can be compared by resolved identity. Real resolution/stat
     errors propagate rather than certifying an unknown path safe.
@@ -119,23 +119,17 @@ def validate_output_path(input_path: Path, output_path: Path, *, legacy_temp: bo
         source_exists = False
     else:
         source_exists = True
-    candidates = [output_path]
-    if legacy_temp:
-        candidates.append(output_path.with_name(output_path.name + ".tmp"))
-    for candidate in candidates:
-        same = candidate.resolve() == source
-        if not same:
-            try:
-                candidate.stat()
-            except FileNotFoundError:
-                pass
-            else:
-                if source_exists:
-                    same = candidate.samefile(input_path)
-        if same:
-            raise ValueError(
-                f"Output {output_path} aliases input {input_path} through {candidate}."
-            )
+    same = output_path.resolve() == source
+    if not same:
+        try:
+            output_path.stat()
+        except FileNotFoundError:
+            pass
+        else:
+            if source_exists:
+                same = output_path.samefile(input_path)
+    if same:
+        raise ValueError(f"Output {output_path} aliases input {input_path} through {output_path}.")
 
 
 # ``os.link`` errors meaning the file system has no hard links.
@@ -402,12 +396,6 @@ def vcf_quality_lines(
             f"{stats.low_quality_calls:,} call(s) reported as no-calls: genotype quality "
             f"below {stats.min_gq} or no reads."
         )
-    if stats.spanning_deletion_calls:
-        lines.append(
-            f"{stats.spanning_deletion_calls:,} call(s) with a spanning deletion (*): the star "
-            "allele is not assessed; a passing real ALT paired with it is assessed as a half "
-            "call. The JSON report lists their positions."
-        )
     ran_single = (
         ["ClinVar", "the GWAS Catalog"]
         if sources_ran is None
@@ -417,6 +405,27 @@ def vcf_quality_lines(
             if key in sources_ran
         ]
     )
+    if stats.spanning_deletion_calls:
+        if len(ran_single) == 2:
+            span_detail = (
+                "ClinVar and the GWAS Catalog assessed the called allele; "
+                "ClinPGx and SNPedia, which need both alleles, did not."
+            )
+        elif len(ran_single) == 1:
+            span_detail = (
+                f"{ran_single[0]} assessed the called allele; "
+                "ClinPGx and SNPedia, which need both alleles, did not."
+            )
+        else:
+            span_detail = (
+                "no active source in this run assesses single-allele spanning-deletion calls; "
+                "ClinPGx and SNPedia need both alleles."
+            )
+        lines.append(
+            f"{stats.spanning_deletion_calls:,} call(s) with a spanning deletion (*): the star "
+            "allele is not assessed; a passing real ALT paired with it is assessed as hemizygous "
+            f"over a deletion (e.g. G/del): {span_detail} The JSON report lists their positions."
+        )
     if stats.half_calls:
         if len(ran_single) == 2:
             detail = (
@@ -473,7 +482,7 @@ def vcf_quality_lines(
         lines.append(
             f"{stats.reference_carried_calls:,} homozygous-reference call(s) at sites where "
             "a ClinVar record describes the allele the reference genome itself carries "
-            "were made for ClinVar with the ploidy declared by the file; one whose record "
+            "were reconstructed with the ploidy declared by the file; one whose record "
             "names an rsID ClinVar places elsewhere is then withheld and counted on its own."
         )
     if stats.reference_source_conflicts:
@@ -512,6 +521,12 @@ def vcf_quality_lines(
         lines.append(
             f"{stats.symbolic_allele_calls:,} call(s) named a symbolic allele (such as "
             "<NON_REF>) and were not assessed."
+        )
+    if stats.gvcf_block_low_quality_targets:
+        lines.append(
+            f"{stats.gvcf_block_low_quality_targets:,} watched SNV target(s) inside gVCF "
+            f"reference blocks were left unassessed because block quality was below "
+            f"GQ {stats.min_gq} or depth was missing or zero."
         )
     if stats.symbolic_rows:
         lines.append(
@@ -632,6 +647,7 @@ def input_left_unchecked(
         or stats.unusable_genotype_calls
         or stats.symbolic_allele_calls
         or stats.symbolic_rows
+        or stats.gvcf_block_low_quality_targets
     ):
         return True
     if probe_classes and (
@@ -668,3 +684,27 @@ def input_method_label(method: str) -> str:
 def is_imputed(method: str) -> bool:
     """True when the input's genotypes are imputed rather than directly called."""
     return method.endswith("-imputed")
+
+
+# ADR-0076: Concise 2-line research and educational notice for ClinPGx sections.
+SINGLE_SNP_PGX_NOTICE = (
+    "Single-SNP pharmacogenomic lookups do not phase multi-variant star alleles "
+    "or detect CYP2D6 copy-number or hybrid structural variants.\n"
+    "Research and educational reference only — confirm any pharmacogenomic finding "
+    "with a dedicated star-allele assay before making medication decisions."
+)
+
+
+def unplaced_contig_line(count: int) -> str:
+    """Return a summary line for calls on unplaced/unknown contigs, or '' when 0."""
+    if count <= 0:
+        return ""
+    noun = (
+        "call on an unplaced or unknown contig"
+        if count == 1
+        else "calls on unplaced or unknown contigs"
+    )
+    return (
+        f"{count:,} {noun} (not on chromosomes 1-22, X, Y, or MT); "
+        "coordinate-based lookups cover canonical chromosomes only."
+    )

@@ -1,6 +1,6 @@
 # ADR-0047: VCF calls that were dropped silently are matched or counted
 
-**Status:** Accepted
+**Status:** Superseded in part by ADR-0059 (reference-carried `--vcf-out` stamps) and ADR-0076 (`ALT/*` spanning-deletion calls promoted to `hemizygous_deletion`)
 **Date:** 2026-10-14
 **Builds on:** ADR-0007 (carrier rule), ADR-0011 (indel-anchor protection),
 ADR-0039 (locus-keyed ClinVar selection), ADR-0041 (plausibility flag),

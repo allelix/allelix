@@ -191,15 +191,21 @@ def test_f5_noncarrier_filter_does_not_depend_on_installed_clinvar_builds(
     [((), False), ((), True), (("GRCh37",), False), (("GRCh38",), False), (BUILDS, False)],
     ids=["none-no-gnomad", "none-with-gnomad", "only37", "only38", "both"],
 )
-@pytest.mark.parametrize("command", ["analyze", "pharmacogenomics"])
+@pytest.mark.parametrize("extra_only", [(), ("--only", "clinpgx")])
 def test_cli_f5_noncarrier_is_suppressed_only_with_normal_allele_evidence(
-    tmp_path, installed, with_gnomad, command
+    tmp_path, installed, with_gnomad, extra_only
 ):
     data = tmp_path / "data"
     _f5(data, installed, with_gnomad=with_gnomad)
     source = _vcf(tmp_path / "input.vcf", [("rs6025", "1", 169519049, "T", "C", "1/1", ".")])
     report, _ = _run(
-        tmp_path, data, source, "GRCh37", "json", command=command, extra=("--min-magnitude", "0")
+        tmp_path,
+        data,
+        source,
+        "GRCh37",
+        "json",
+        command="analyze",
+        extra=("--min-magnitude", "0", *extra_only),
     )
     rows = [row for row in report["annotations"] if row["source"] == "pharmgkb"]
     assert len(rows) == (0 if installed or with_gnomad else 1), rows

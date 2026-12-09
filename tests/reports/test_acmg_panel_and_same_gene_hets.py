@@ -298,7 +298,7 @@ def test_mark_haploid_stamps_multiallelic_1_pipe_2_haplotypes_in_trans() -> None
 
 
 def test_json_html_terminal_render_panel_and_same_gene_hets(tmp_path: Path) -> None:
-    assert SCHEMA_VERSION == "18"
+    assert SCHEMA_VERSION == "19"
     panel = load_builtin_panel("acmg-sf")
     anns = [
         _clinvar_ann(rsid="rs11", gene="BRCA1", chrom="17", pos=43057062, phased=False),
@@ -317,7 +317,7 @@ def test_json_html_terminal_render_panel_and_same_gene_hets(tmp_path: Path) -> N
     )
     assert count == 2
     payload = json.loads(json_out.read_text(encoding="utf-8"))
-    assert payload["schema_version"] == "18"
+    assert payload["schema_version"] == "19"
     assert payload["filters"]["panel"]["name"] == "acmg-sf"
     assert payload["filters"]["panel"]["version"] == "3.3"
     assert payload["filters"]["panel"]["gene_count"] == 84
@@ -325,7 +325,7 @@ def test_json_html_terminal_render_panel_and_same_gene_hets(tmp_path: Path) -> N
     assert payload["same_gene_het_groups"][0]["gene"] == "BRCA1"
     assert payload["same_gene_het_groups"][0]["phase_status"] == PHASE_UNKNOWN
     # Diff loader accepts schema 18 cleanly.
-    assert load_previous_report(json_out)["schema_version"] == "18"
+    assert load_previous_report(json_out)["schema_version"] == "19"
 
     # Full HTML report includes ACMG SF toggle chip + data-acmg attributes + same-gene hets section
     html_out = tmp_path / "report.html"
@@ -483,7 +483,7 @@ def test_cli_analyze_with_panel_acmg_sf_end_to_end(tmp_path: Path) -> None:
     )
     assert result.exit_code == 0, result.output
     data = json.loads(out.read_text(encoding="utf-8"))
-    assert data["schema_version"] == "18"
+    assert data["schema_version"] == "19"
     assert {a["gene"] for a in data["annotations"]} == {"BRCA1"}
     assert data["filters"]["panel"]["name"] == "acmg-sf"
     assert len(data["same_gene_het_groups"]) == 1
@@ -1706,3 +1706,88 @@ def test_padded_ref_carried_and_mixed_clnsig_spelling_clear_phase(
     assert len(groups_b) == 1
     assert groups_b[0].phase_status == PHASE_UNKNOWN
     assert groups_b[0].phase_set is None
+
+
+def test_same_gene_hets_display_label_and_allele_key_edge_branches() -> None:
+    """Cover unplaced/empty display labels and deduplicated record_key + locus allele keys."""
+    from allelix.reports.same_gene_hets import (
+        SameGeneHetVariant,
+        _variant_display_label,
+        annotation_vcf_allele_keys,
+    )
+
+    unplaced_ref = SameGeneHetVariant(
+        rsid="",
+        chromosome="",
+        position=None,
+        ref="G",
+        alt="A",
+        genotype="G/A",
+        significance="clinvar_pathogenic",
+        condition="Cond",
+        review_status="",
+        magnitude=5.0,
+        phased=False,
+        phase_set=None,
+        haplotype=None,
+    )
+    assert _variant_display_label(unplaced_ref) == "G>A"
+
+    unplaced_alt_only = SameGeneHetVariant(
+        rsid="",
+        chromosome="",
+        position=None,
+        ref="",
+        alt="A",
+        genotype="G/A",
+        significance="clinvar_pathogenic",
+        condition="Cond",
+        review_status="",
+        magnitude=5.0,
+        phased=False,
+        phase_set=None,
+        haplotype=None,
+    )
+    assert _variant_display_label(unplaced_alt_only) == "A"
+
+    empty_var = SameGeneHetVariant(
+        rsid="",
+        chromosome="",
+        position=None,
+        ref="",
+        alt="",
+        genotype="G/A",
+        significance="clinvar_pathogenic",
+        condition="Cond",
+        review_status="",
+        magnitude=5.0,
+        phased=False,
+        phase_set=None,
+        haplotype=None,
+    )
+    assert _variant_display_label(empty_var) == "variant"
+
+    # record_key and locus matching the same trimmed allele deduplicate cleanly.
+    ann = _clinvar_ann(rsid="rs1", gene="CFTR", chrom="7", pos=100, ref="G", alt="A")
+    ann.record_key = ("chr7", 100, "G", "A")
+    assert annotation_vcf_allele_keys(ann) == (("7", 100, "G", "A"),)
+
+    # Reference-carried allele with duplicate carried_alleles deduplicates cleanly.
+    ref_ann = Annotation(
+        rsid="rs2",
+        source="clinvar",
+        gene="F5",
+        significance="clinvar_pathogenic",
+        category="clinical",
+        condition="Thrombophilia",
+        description="Pathogenic",
+        attribution="ClinVar",
+        genotype_match="T/C",
+        alt="T",
+        locus=("1", 200),
+        locus_ref="T",
+        magnitude=5.0,
+        reference_carries_alt=True,
+        carried_alleles=("C", "C", "T", "-"),
+    )
+    assert annotation_vcf_allele_keys(ref_ann) == (("1", 200, "T", "C"),)

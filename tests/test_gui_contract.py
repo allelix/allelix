@@ -150,7 +150,7 @@ def test_schema_command_outputs_valid_report_and_progress_schemas() -> None:
     res_report = runner.invoke(main, ["schema"])
     assert res_report.exit_code == 0, res_report.output
     report_schema = json.loads(res_report.output)
-    assert report_schema["properties"]["schema_version"]["const"] == SCHEMA_VERSION == "18"
+    assert report_schema["properties"]["schema_version"]["const"] == SCHEMA_VERSION == "19"
     assert "same_gene_het_groups" in report_schema["properties"]
 
     res_prog = runner.invoke(main, ["schema", "--progress-events"])

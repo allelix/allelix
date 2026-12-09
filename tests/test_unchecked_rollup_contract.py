@@ -18,7 +18,7 @@ from allelix.cli import _helpers as helpers
 from allelix.cli import main
 
 BUILDS = ("GRCh37", "GRCh38")
-COMMANDS = ("analyze", "methylation", "pharmacogenomics")
+COMMANDS = ("analyze",)
 GROUPS = (
     "site(s) at rsIDs ClinVar classifies Pathogenic or Likely pathogenic with a call "
     "written as D or I, a deletion or insertion code Allelix cannot check against its "
@@ -233,7 +233,7 @@ def test_json_and_warning_are_unchanged_by_the_terminal_flag(tmp_path, build, co
     before.pop("generated_at", None)
     after.pop("generated_at", None)
     assert before == after
-    assert before["schema_version"] == "18"
+    assert before["schema_version"] == "19"
     assert all(
         set(s) == {"rsid", "gene", "name", "reason", "call", "message"}
         for s in before["high_value_unchecked"]

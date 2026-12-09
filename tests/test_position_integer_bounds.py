@@ -90,9 +90,7 @@ def test_positionless_rsid_list_is_not_an_invalid_coordinate(tmp_path):
 @pytest.mark.parametrize("reader", ["vcf", "23andme"])
 @pytest.mark.parametrize("build", ["GRCh37", "GRCh38"])
 @pytest.mark.parametrize("auto", [False, True])
-@pytest.mark.parametrize(
-    "command", ["analyze", "pharmacogenomics", "methylation", "extract", "plink"]
-)
+@pytest.mark.parametrize("command", ["analyze", "extract", "plink"])
 def test_command_with_valid_neighbors_skips_overflow_offline(
     tmp_path, all_annotators_data_dir, reader, build, auto, command, position
 ):
@@ -104,7 +102,7 @@ def test_command_with_valid_neighbors_skips_overflow_offline(
     output = tmp_path / "report.json"
     args = ["export", "plink"] if command == "plink" else [command]
     args += [str(source), "--data-dir", str(data), "--build", "auto" if auto else build]
-    if command in ("analyze", "pharmacogenomics", "methylation"):
+    if command == "analyze":
         args += ["--no-update", "--output", str(output)]
     elif command == "extract":
         args += ["--snps", ",".join(SEEDS[:2])]

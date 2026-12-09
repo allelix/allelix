@@ -72,9 +72,7 @@ FUNCTION_CLASS_NO_FUNCTION = "no_function"
 FUNCTION_CLASS_INCREASED = "increased"
 FUNCTION_CLASS_UNKNOWN = "unknown"
 
-# Schema migration. v0.5.x lacks `function_class`; v0.6.x lacks the
-# `pharmgkb_allele_function` table. `schema_is_current()` returns False on
-# either, so `db update` automatically refreshes into the v0.9.0 schema.
+# Required columns and tables checked by PharmGKBAnnotator cache-state inspection.
 _REQUIRED_PHARMGKB_COLUMNS = frozenset(
     {
         "rsid",
@@ -162,35 +160,6 @@ def is_nonfinding(function_class: str) -> bool:
     prose fallback per ADR-0017.
     """
     return function_class == FUNCTION_CLASS_NORMAL
-
-
-def schema_is_current(db_path: Path) -> bool:
-    """True iff the cache has the v0.7.0 ClinPGx schema.
-
-    v0.7.0 requires both:
-      - all v0.6.0 columns on pharmgkb_annotations
-      - the new pharmgkb_allele_function table (ADR-0018)
-    """
-    from allelix.databases.cache_state import connect_readonly, is_wal
-
-    # A WAL cache is not opened (ADR-0048); the update step converts it first.
-    if not db_path.exists() or is_wal(db_path):
-        return False
-    try:
-        with contextlib.closing(connect_readonly(db_path)) as conn:
-            try:
-                tables = {
-                    row[0]
-                    for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
-                }
-                if not _REQUIRED_PHARMGKB_TABLES.issubset(tables):
-                    return False
-                cols = {row[1] for row in conn.execute("PRAGMA table_info(pharmgkb_annotations)")}
-            except sqlite3.DatabaseError:
-                return False
-            return _REQUIRED_PHARMGKB_COLUMNS.issubset(cols)
-    except sqlite3.DatabaseError:
-        return False
 
 
 def is_nonfinding_by_allele_lookup(

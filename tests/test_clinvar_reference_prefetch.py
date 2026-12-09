@@ -95,7 +95,7 @@ def _fixture(data, build, n=21, *, current=True):
                 ]
             )
             answer = ("G", None)
-        expected.append(answer)
+        expected.append(answer if current else (None, None))
     _write_clinvar(data, build, rows)
     _write_clinvar(data, other, remote)
     _tag(data, build, CURRENT if current else OLD)
@@ -203,28 +203,29 @@ def test_close_discards_prefetched_rows_and_tag(tmp_path, build, initial_current
             )
             conn.commit()
         _tag(tmp_path, build, OLD if initial_current else CURRENT)
+        provider = _fallback(ann)
         provider.prefetch(calls)
-        assert provider.reference_at(calls[0].rsid, build, variant_locus(calls[0])) == "C"
-        assert _answers(provider, [calls[2]]) == [
-            (None, None) if not initial_current else ("T", None)
-        ]
+        assert provider.reference_at(calls[0].rsid, build, variant_locus(calls[0])) == (
+            None if initial_current else "C"
+        )
+        assert _answers(provider, [calls[1]]) == [(None, None) if initial_current else ("C", "C")]
 
 
 @pytest.mark.parametrize("build", BUILDS)
-def test_prepare_cache_discards_prefetched_legacy_normal_flags(tmp_path, build):
+def test_prepare_cache_does_not_promote_legacy_baked_tag_in_prefetch(tmp_path, build):
     calls, _ = _fixture(tmp_path, build, current=False)
     _tag(tmp_path, build, None, baked=True)
     with ClinVarAnnotator(tmp_path) as ann:
         provider = _fallback(ann)
         provider.prefetch(calls)
-        assert _answers(provider, [calls[2]]) == [("T", None)]
-        assert ann.prepare_cache() is True
+        assert _answers(provider, [calls[1], calls[2]]) == [(None, None), (None, None)]
+        assert ann.prepare_cache() is False
         provider.prefetch(calls)
-        assert _answers(provider, [calls[2]]) == [(None, None)]
+        assert _answers(provider, [calls[1], calls[2]]) == [(None, None), (None, None)]
 
 
 @pytest.mark.parametrize("build", BUILDS)
-def test_old_schema_without_normal_column_still_reads(tmp_path, build):
+def test_old_schema_without_normal_column_abstains_cleanly(tmp_path, build):
     calls, expected = _fixture(tmp_path, build, current=False)
     with contextlib.closing(sqlite3.connect(tmp_path / clinvar_db_filename(build))) as conn:
         conn.execute("ALTER TABLE clinvar_variants DROP COLUMN normal_allele")

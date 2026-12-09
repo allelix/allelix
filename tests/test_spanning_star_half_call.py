@@ -20,7 +20,9 @@ from allelix.parsers.vcf import VcfParser
 
 STAR_NOTE = (
     "1 call(s) with a spanning deletion (*): the star allele is not assessed; "
-    "a passing real ALT paired with it is assessed as a half call. "
+    "a passing real ALT paired with it is assessed as hemizygous over a deletion (e.g. G/del): "
+    "ClinVar and the GWAS Catalog assessed the called allele; "
+    "ClinPGx and SNPedia, which need both alleles, did not. "
     "The JSON report lists their positions."
 )
 
@@ -114,11 +116,26 @@ def test_analysis_preserves_findings_counts_and_source_scope(
     actual, _ = analyze(
         d, source(tmp_path / "merged.vcf", build, reverse=reverse), tmp_path / "merged.json", arg
     )
-    assert signature(actual) == signature(expected)
+    assert {a["source"] for a in actual["annotations"]} == {"clinvar", "gwas"}
+    assert len(actual["annotations"]) == 2
+    assert all(
+        a["genotype_match"] == "A/del" and a["zygosity"] == "hemizygous_deletion"
+        for a in actual["annotations"]
+    )
+    # Aside from hemizygous_deletion display & zygosity (and copies=1 plausibility
+    # assessment vs skipped half_call), merged spanning deletion keeps the exact
+    # same ClinVar/GWAS findings as the split half-call control.
+    assert [
+        (a["source"], a["rsid"], a["alt"], a["significance"], a["magnitude"])
+        for a in actual["annotations"]
+    ] == [
+        (a["source"], a["rsid"], a["alt"], a["significance"], a["magnitude"])
+        for a in expected["annotations"]
+    ]
     assert actual["input"]["build"] == build
-    assert actual["input"]["total_variants"] == 3  # two flanks plus one half call
+    assert actual["input"]["total_variants"] == 3  # two flanks plus one spanning-deletion call
     q = actual["input"]["vcf_quality"]
-    assert (q["half_calls"], q["split_site_half_calls"], q["spanning_deletion_calls"]) == (1, 0, 1)
+    assert (q["half_calls"], q["split_site_half_calls"], q["spanning_deletion_calls"]) == (0, 0, 1)
     assert len(q["spanning_deletion_sites"]) == 1
     assert "*" in q["spanning_deletion_sites"][0]
     assert not any(w["code"] == "split_site_calls" for w in actual.get("report_warnings", []))
@@ -172,7 +189,8 @@ def test_extract_matches_split_half_on_actual_reader(
     assert "A/-" in expected[RS]
     merged = source(tmp_path / "merged.vcf", build, reverse=reverse)
     actual = extracted(d, merged, build, [RS], monkeypatch, indexed=indexed)
-    assert actual == expected
+    assert "A/del" in actual[RS]
+    assert [c.replace("A/del", "A/-") for c in actual[RS]] == expected[RS]
 
 
 @pytest.mark.parametrize("build", POS)
@@ -237,7 +255,12 @@ def test_sequence_allele_clinvar_finding_matches_its_split_half(tmp_path, build,
     assert expected["annotations"][0]["zygosity"] == "half_call"
     merged = source(tmp_path / "merged.vcf", build, ref=ref, real=real)
     actual, _ = analyze(d, merged, tmp_path / "merged.json", arg)
-    assert signature(actual) == signature(expected)
+    assert len(actual["annotations"]) == 1
+    assert actual["annotations"][0]["source"] == "clinvar"
+    assert actual["annotations"][0]["zygosity"] == "hemizygous_deletion"
+    assert actual["annotations"][0]["genotype_match"] == f"{real}/del"
+    assert actual["annotations"][0]["alt"] == expected["annotations"][0]["alt"]
+    assert actual["annotations"][0]["rsid"] == expected["annotations"][0]["rsid"]
 
 
 @pytest.mark.parametrize("build", POS)
@@ -269,9 +292,9 @@ def test_dot_filter_and_explicit_keep_filtered_allow_the_half(tmp_path, build, l
     p = source(tmp_path / "input.vcf", build, filter=label)
     parser = VcfParser(keep_filtered=keep)
     actual = [v for v in parser.parse(p) if v.rsid == RS]
-    assert len(actual) == 1 and actual[0].is_half_call
+    assert len(actual) == 1 and actual[0].is_half_call and actual[0].star_half
     assert parser.quality_stats.spanning_deletion_calls == 1
-    assert parser.quality_stats.half_calls == 1
+    assert parser.quality_stats.half_calls == 0
 
 
 @pytest.mark.parametrize("build", POS)
@@ -303,4 +326,7 @@ def test_unnamed_real_alt_is_resolved_by_position_as_a_half(tmp_path, build, aut
     actual, _ = analyze(
         d, source(tmp_path / "merged.vcf", build, id="."), tmp_path / "merged.json", arg
     )
-    assert signature(actual) == signature(expected)
+    assert len(actual["annotations"]) == 2
+    assert {a["rsid"] for a in actual["annotations"]} == {RS}
+    assert all(a["zygosity"] == "hemizygous_deletion" for a in actual["annotations"])
+    assert all(a["genotype_match"] == "A/del" for a in actual["annotations"])

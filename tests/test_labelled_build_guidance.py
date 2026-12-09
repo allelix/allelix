@@ -13,7 +13,7 @@ from allelix.cli import main
 from allelix.parsers import detect_parser
 from allelix.utils.build_detect import NO_SEEDS, decide_build
 
-COMMANDS = ("analyze", "methylation", "pharmacogenomics", "stats", "extract", "plink")
+COMMANDS = ("analyze", "stats", "extract", "plink")
 
 
 def _input(tmp_path, kind, build):
@@ -43,7 +43,7 @@ def _run(tmp_path, data, command, path, override):
     if override:
         args += ["--build", override.lower()]
     output = tmp_path / "report.json"
-    if command in COMMANDS[:3]:
+    if command == "analyze":
         args += ["--no-update", "--output", str(output)]
     elif command == "extract":
         args += ["--snps", "rs900260256"]

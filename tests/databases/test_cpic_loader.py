@@ -46,12 +46,43 @@ class _Response(io.BytesIO):
                 self.headers["Content-Range"] = f"0-{len(rows) - 1}/{len(rows)}" if rows else "*/0"
 
 
-def _stub_responses(seq_locs: list[dict], loc_values: list[dict], alleles: list[dict]):
+def _stub_responses(
+    seq_locs: list[dict],
+    loc_values: list[dict],
+    alleles: list[dict],
+    allele_defs: list[dict] | None = None,
+):
     """Build a urlopen replacement that returns canned JSON per CPIC endpoint."""
+    if allele_defs is None:
+        seen_ids: list[int] = []
+        for row in alleles:
+            did = row.get("definitionid")
+            if isinstance(did, int) and did not in seen_ids:
+                seen_ids.append(did)
+        allele_defs = [
+            {
+                "id": did,
+                "genesymbol": "TEST",
+                "name": f"*{did}",
+                "matchesreferencesequence": False,
+                "structuralvariation": False,
+            }
+            for did in seen_ids
+        ]
+        alleles = [
+            {
+                "id": idx,
+                "genesymbol": "TEST",
+                "name": f"*{row.get('definitionid')}",
+                **row,
+            }
+            for idx, row in enumerate(alleles, 1)
+        ]
 
     payloads = {
         "sequence_location": seq_locs,
         "allele_location_value": loc_values,
+        "allele_definition": allele_defs,
         "allele": alleles,
     }
 

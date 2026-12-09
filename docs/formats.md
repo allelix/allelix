@@ -101,22 +101,25 @@ or `XY` is part of X, so its length does not take part in the build
 check.
 
 `0` (PLINK's and GenomeStudio's code for an unplaced call) and other
-contigs (`GL…`, `chrUn_…`, alt and decoy contigs) are not mapped. Lookups
-drop a `chr` prefix from them as from every name (`chrUn_x` is looked up
-as `Un_x`). A call there is not placed on a standard chromosome: a source
-that looks up by position matches it only where its cache holds a row on
-that same contig (ClinVar can), and a source that matches by rsID (ClinPGx,
-for one) can still report a call on them.
+contigs (`GL…`, `chrUn_…`, alt and decoy contigs) are not mapped to standard
+chromosomes. Lookups drop a `chr` prefix from them as from every name
+(`chrUn_x` is looked up as `Un_x`). Coordinate-based lookups run on canonical
+chromosomes (`1`–`22`, `X`, `Y`, `MT`) only: calls on unplaced, alt, or decoy
+contigs are never matched by contig coordinates, while named calls (rsIDs and
+23andMe internal probes) still reach rsID-keyed sources with their contig
+coordinates preserved on the emitted annotation and `--vcf-out` record.
 An array row at position 0 is unplaced in the same way, on any chromosome:
-it is read as the rsID's call, with no warning, and nothing looks it up by
+it is read as the named call, with no warning, and nothing looks it up by
 position. A negative array position, any position above 2^63 - 1 and a VCF
 POS below 1 are malformed rows, skipped with a warning.
 `--vcf-out` keeps their spelling; `export plink` writes them as the reader
 gives them, as in 2.6.2: the VCF, deCODEme, FTDNA Illumina and FamFinder
 readers drop a `chr` prefix (`chrUn_x` as `Un_x`), and the other readers
 keep the name as the file writes it.
-Their calls count in the report's input total; there is no separate count
-of them, and `stats` and `compare` list them as the reader gives them.
+Their calls count in the report's input total, are counted separately in
+`input.unplaced_contig_calls` (JSON schema 19) with a console and HTML input
+note when non-zero, and `stats` and `compare` list them as the reader gives
+them.
 
 ## Forcing a format
 
@@ -134,12 +137,12 @@ is fine.
 
 `--format <name>` reads a file with the reader you name even when that
 reader does not recognise it (`analyze`, `stats`, `extract`, `export
-plink`, `methylation`, `pharmacogenomics`; `--format1` and `--format2` for
+plink`; `--format1` and `--format2` for
 `compare`, each file checked on its own). The reader names are
 `myhappygenes`, `genesforgood`, `23andme`, `ancestrydna`, `livingdna`,
 `decodeme`, `myheritage`, `ftdna`, `ftdna_famfinder`, `ftdna_illumina`,
 `vcf` and `rsid-genotype` (an rsID and genotype list, read only by
-`analyze`, `methylation` and `pharmacogenomics`). This is an expert override, at your own risk. Allelix cannot check what it would normally check:
+`analyze`). This is an expert override, at your own risk. Allelix cannot check what it would normally check:
 
 - **layout:** the reader takes the columns where its format puts them, so
   a file laid out differently is misread;
@@ -183,8 +186,10 @@ records: every non-reference record, and an explicit reference record
 only at a target site of an enabled source (a watched placement, a
 single-base record naming a source rsID, or a ClinVar reference-carried
 site), at the trimmed site of a padded single-base record and the written
-position of any other. A reference record elsewhere is not counted. gVCF reference blocks are not expanded, and a
-position the file does not mention is never read as reference (ADR-0064).
+position of any other. A reference record elsewhere is not counted. Positions
+the file does not mention are never read as reference (ADR-0064); for gVCF
+reference blocks (`<NON_REF>` / `<*>` or `ALT=.` with `END`), SNV target sites
+inside the block span are evaluated under ADR-0075 as described below.
 
 A homozygous-reference call (`0/0`, or a haploid `0`) is assessed where
 the reference genome itself carries a ClinVar variant allele, such as
@@ -204,6 +209,15 @@ probe's strand. Haploid calls keep one allele and
 are shown as Hemizygous. Reconstructed calls follow the same mitochondrial
 coordinate exclusions as other VCF calls.
 
+When determining whether a homozygous-reference call may be suppressed as a
+non-finding for ClinPGx or SNPedia, Allelix checks all co-located single-base
+ClinVar rows at the variant's locus (both on the input build and across
+builds, including both strand orientations when strand is unresolved). If
+co-located ClinVar evidence contradicts the candidate reference allele (for
+example, when a reference-carried or multi-allelic ClinVar entry disagrees
+with treating the reference base as normal), Allelix abstains from
+suppressing the call and keeps it visible.
+
 Matching reference observations must also agree about ploidy. If usable
 observations disagree between haploid and diploid, the site is left
 unassessed in either row order. JSON schema 10 adds the count of
@@ -216,12 +230,37 @@ position, including a separate state for unusable explicit REF bases.
 With `--vcf-out`, the explicit reference records at watched positions are
 also remembered, one entry each, so the annotated VCF can stamp them.
 
-A reference block has ALT `<NON_REF>`, `<*>` or `.`, a homozygous-reference
-genotype, and an `END` position. Its REF describes the block's start;
-that base is checked only at positions explicitly written in REF, not
-against a different base inside the block. Structural-variant alleles
-such as `<DEL>`, `<DUP>` and breakends never provide reference coverage
-over their `END` span. Their unassessed-record counts are still reported.
+A reference block has ALT `<NON_REF>` or `<*>` (with or without `END`), or
+`ALT=.` with a valid `END` position, and a homozygous-reference genotype
+(`0/0` or haploid `0`). Under ADR-0075, Allelix expands gVCF reference blocks
+at known SNV target loci inside `[POS, END]` without reading a reference FASTA:
+
+- **Block quality gate (fail-closed):** the block must pass `FILTER` and sample
+  `FT` (unless `--keep-filtered`), satisfy `min(GQ, GQX) >= --min-gq` when
+  `--min-gq > 0` (the default `20`) — with `GQ` or `GQX` required to be present,
+  so a block omitting both `GQ` and `GQX` (or having `.` for both) fails closed —
+  and have positive read depth (`MIN_DP > 0` when present, falling back to
+  `DP > 0`). Blocks that fail the quality gate do not supply reference calls and
+  count their covered target sites in
+  `input.vcf_quality.gvcf_block_low_quality_targets`.
+- **Interior REF validation:** at `POS`, the record's own `REF` base is checked;
+  at interior positions (`POS < target <= END`), the reference base comes from
+  the `rsid_identity` cache for the active build, abstaining on any rsID whose
+  build placement mixes SNV and indel alleles or has conflicting REF evidence.
+- **Scope and accounting:** passing blocks assess all reference-actionable SNV
+  targets across ClinPGx, SNPedia, the GWAS Catalog, and ClinVar
+  reference-carried SNV loci (all counted in
+  `input.vcf_quality.gvcf_block_target_calls`), record explicit reference
+  coverage for watched panel SNVs (`watch_panel`), and keep indel targets
+  unassessed (indels cannot be inferred from a block anchor base). Because a
+  reference block spans many positions, `--vcf-out` never stamps any
+  block-derived annotation (`ALLELIX_CLINPGX`, `ALLELIX_GWAS`, `ALLELIX_SNPEDIA`,
+  or `ALLELIX_CLINVAR_REF`) onto an `END=` block row (including malformed `END`
+  tokens).
+
+Structural-variant alleles such as `<DEL>`, `<DUP>` and breakends never provide
+reference coverage over their `END` span. Their unassessed-record counts are
+still reported.
 A symbolic deletion (`<DEL>`, `<DEL:...>`) does say something about its
 span when the selected sample's genotype carries it: the bases after POS
 through `END` are removed on that haplotype. When the genotype may carry
@@ -245,7 +284,7 @@ under `input.vcf_quality`. Reference blocks count as records, not as one
 record for every base they span. Non-reference counts include symbolic
 ALT genotypes; they do not imply those structural calls were assessed.
 Schema 10 also adds a nullable `reason` to panel coverage entries.
-Reports in schemas 1–17 can be used as `--diff` baselines; versions 18
+Reports in schemas 1–19 can be used as `--diff` baselines; versions 20
 and later are rejected. `--diff` identifies a finding by its source, variant
 (rsID, or locus without one), condition, allele and site (the chromosome
 and position the report gives it), whatever the order of either report.
@@ -288,7 +327,7 @@ says so with a warning.
 
 A two-ALT call can be written as one record (`G` `A,T` `1/2`) or split
 over two (`G` `A` `1/0` and `G` `T` `0/1`, as `bcftools norm -m-` writes
-it). `analyze`, `methylation` and `pharmacogenomics` read the records
+it). `analyze` reads the records
 at one position together, as one person's genotype: single-base records,
 and since 2.8 insertions, deletions and padded records too. Records split
 from one merged record write the REF their own ALT needs, so their ALTs
@@ -628,20 +667,30 @@ call keeps its phase's order (`.|1` is `-/T`, `1|.` is `T/-`), as in 2.7.1;
 ### A real ALT beside a spanning deletion
 
 A spanning deletion `*` says a haplotype is deleted by a deletion written
-at an earlier position. A record of a real ALT and `*` called `1/2` (`G`
-`A,*`, either ALT order, phased or not) is read as its split form `1/.`
-plus `./1` is: since 2.8 the real ALT is a half call (`A/.`), and the
-deleted haplotype is unknown, not REF. As for any half call:
-- ClinVar and the GWAS Catalog assess the called allele;
-- ClinPGx and SNPedia, which need both alleles, do not;
-- the quality gate decides it as for any call.
+at an earlier position. Under ADR-0076, a record of a real ALT and `*` called
+`1/2` (`G` `A,*`, either ALT order, phased or unphased) is represented as a
+hemizygous call over a deletion (`<ALT>/del`):
 
-The call is counted in `half_calls` and in `spanning_deletion_calls`, and
-listed in `spanning_deletion_sites`. The star allele itself is not
+- ClinVar and the GWAS Catalog assess the carried allele, with zygosity
+  `"hemizygous_deletion"` in JSON (displayed as `"Hemizygous (over deletion)"`
+  in HTML) and `copies = 1` in plausibility assessment;
+- ClinPGx and SNPedia, which require both haplotypes, do not evaluate the call
+  directly; when a spanning-deletion call overlaps a pharmacogene, a
+  `clinpgx_spanning_deletion_unassessed` report warning is emitted;
+- Qualifying ClinVar Pathogenic / Likely pathogenic `ALT/*` findings participate
+  in `same_gene_het_groups`, preserving VCF phasing (`|` and integer `PS`) when
+  present;
+- The quality gate decides it as for any call (a quality-rejected `ALT/*` call
+  is masked to `-/-` with `hemizygous_deletion` false and `phased` false).
+
+The call is counted in `spanning_deletion_calls` and excluded from `half_calls`,
+and is listed in `spanning_deletion_sites`. The star allele itself is not
 assessed, and the notice says so. `--vcf-out` stamps only the real ALT's
-slot, and `extract` shows `A/-`. A call naming no real ALT gives no call:
-`*` on both haplotypes, REF beside `*` (`0/2`), or an unknown allele
-beside it (`./2`). Before 2.8 the merged record gave no call at all.
+slot, `extract` displays `A/del`, and `export plink` writes SNV `ALT/*` rows
+using `(ref, carried)` alleles with a missing genotype (`0b01`) in `.bed`. A
+call naming no real ALT gives no call: `*` on both haplotypes, REF beside `*`
+(`0/2`), or an unknown allele beside it (`./2`). Before 2.8 the merged record
+gave no call at all.
 
 ## Annotated VCF: reference findings and re-annotation
 
@@ -717,7 +766,10 @@ endings.
 ## Annotated VCF: gene effects (CSQ)
 
 When the transcript caches for the build are installed, `analyze --vcf-out`
-adds each ALT's gene effects in VEP's `CSQ` form (VCF schema 0.8.0), which
+adds each ALT's gene effects in VEP's `CSQ` form (stable VCF schema `1.0.0`,
+ADR-0036 / ADR-0077; future non-breaking extensions use the reserved
+`ALLELIX_EXT_<NAME>` INFO prefix; spanning-deletion `*` and gVCF `END=`
+records remain unstamped), which
 `bcftools +split-vep` and vcf2maf read from the header's `Format:` list. The
 header names the gene map in two lines,
 `##ALLELIX_CSQ_Transcripts=<Name=MANE,Version=1.5,Build=GRCh38,...>` (on
@@ -1492,8 +1544,11 @@ knows (`unknown_alleles`), matches no other rsID's row. At a Pathogenic
 or Likely pathogenic position it is counted and named in
 `high_value_unchecked`. So a call whose rsID only gnomAD knows can get
 another rsID's finding on GRCh38 and is named `unknown_alleles` on
-GRCh37. When gnomAD was asked only for these alleles, it is still listed
-among the sources used (ADR-0051).
+GRCh37. When gnomAD was asked only for these alleles, or when GWAS
+rare-third-allele pruning queried `gwas_genome_af.sqlite` or `gnomad.sqlite`
+(even when `gnomad.sqlite` is not installed), gnomAD is still listed among
+the sources used so its ODbL v1.0 attribution appears in JSON, HTML, and
+VCF outputs (ADR-0051, ADR-0074).
 
 A call, chip or VCF, whose rsID ClinVar holds only at another position
 on the build is not matched to the rows at its own position either (an
@@ -1690,7 +1745,7 @@ name says only that ClinVar could not check the row; it does not claim the
 rsID-keyed sources read it, since they may be switched off. The counts
 above are unchanged.
 
-Only `analyze`, `methylation` and `pharmacogenomics` read these files.
+Only `analyze` reads these files.
 `stats`, `extract`, `export` and `compare` stop with a message.
 
 Two other layouts without positions (`SNP,Chr,Allele1,Allele2`, and
@@ -1700,59 +1755,78 @@ Two other layouts without positions (`SNP,Chr,Allele1,Allele2`, and
 
 The GWAS Catalog can hold, for one rsID and trait, odds-raising rows (an
 odds ratio above 1) that name different risk alleles. When the cache is
-built, each such source row votes once in its group: the rsID with the
-exact mapped-trait URI, or the exact trait text when the row has none. An
-allele and its complement are one candidate, since the catalog writes one
-allele on either strand (`A` with `T`, `C` with `G`). At a biallelic site
-that is not A/T or C/G, that is the vote between the site's two alleles.
-Only the candidate with the most rows keeps its odds-raising rows; on a tie
-none does. Rows that do not raise the odds never vote and are kept. A risk
-field that is not one base loads with no risk allele and does not vote.
+built (`cv:8`), Allelix retains the single most significant row per
+`(rsid, risk_allele, trait)` (preserving `risk_allele IS NULL` rows) and
+persists per-`(rsid, group_kind, group_value, risk_allele)` odds-raising
+(`OR > 1`) source row counts in an auxiliary `gwas_direction_votes` table
+(independent of display-row deduplication, where the vote group is the
+exact mapped-trait URI or the exact trait text when none is mapped).
+`gwas_source_skips` records build-time `other_snp` and `unattributed`
+skips only; directional `OR > 1` conflicts are resolved at runtime after
+strand and rare third-allele pruning (ADR-0074):
 
-Two counts, kept apart:
+- On resolved biallelic `{REF, ALT}` sites: for each vote group,
+  `gwas_direction_votes` counts are summed by resolved forward allele
+  (combining plus-strand and complement-strand studies). When two forward
+  alleles carry odds-raising votes, only the strict majority forward allele
+  is kept; minority rows and tied groups abstain and are counted under
+  `strand_abstentions.gwas.forward_conflict`. Rows that do not raise the
+  odds (protective `OR < 1`, betas, or rows without a single-base risk
+  allele) never vote and are not left out this way.
+- On resolved multi-allelic sites (`>= 3` common forward alleles):
+  distinct non-REF ALTs carrying `OR > 1` are not suppressed as a
+  biallelic `forward_conflict`.
+- Post-carrier deduplication: carrier matching runs first. On resolved
+  biallelic `{REF, ALT}` sites, carried opposite-allele rows for the
+  same trait (e.g. on a `0/1` heterozygote) collapse to the single most
+  significant row while keeping `alt` forward-oriented for carrier
+  matching and enrichment and preserving the winning study's original
+  author-reported effect/CI text (and original reported allele when
+  resolved from the complement strand) in `description` (never fabricating
+  `1/OR` or `-BETA`), while `0/0` and `1/1` homozygotes keep their carried
+  allele's row. Opposite-allele MTAG twins and PheCode parent rollups on
+  biallelic heterozygotes align on the unordered `{REF, ALT}` pair in
+  `rollup_gwas_duplicates`. On resolved multi-allelic sites (and rows with
+  an unspecified risk allele), carried rows and PheCode rollups stay keyed
+  by `(rsid, resolved_forward_allele, trait)` (or `""` when unspecified).
 
-- `direction_conflict`: source rows of the cached release that the vote
-  left out. It belongs to the release: `db update` and `db status` show it,
-  and the terminal and HTML reports say how many rows were left out.
-- `strand_abstentions.gwas.forward_conflict` (JSON schema 16): cached rows
-  one run left out. At annotation, before any carrier check, the kept
-  odds-raising rows of each group are read on the forward strand
-  (ADR-0066). If they read as two different forward alleles, none of that
-  group's odds-raising rows is assessed for the call, whatever its
-  genotype, and each counts once. Rows whose reading abstains stand for no
-  allele, and rows that do not raise the odds are never left out this way.
-  The terminal and HTML reports say "N GWAS Catalog rows were not assessed:
-  rows for the same variant and trait name different alleles on the
-  forward strand." A cache built by the vote above should never give one.
-
-A/T and C/G sites put both letters in one candidate, so their rows never
-count against each other; the strand reading abstains there
-(`palindromic`), so neither allele is reported.
+A/T and C/G sites still abstain as `palindromic` rather than guessing
+strand from allele frequencies.
 
 ## GWAS risk alleles at a site with a rare third allele
 
 A GWAS Catalog risk allele is read on the forward strand against the site's
-REF and every ALT in the rsID identity table (ADR-0066).  At a site with three
+REF and every ALT in the rsID identity table (ADR-0066). At a site with three
 or more alleles, an ALT almost nobody carries can be all that makes both
 readings fit: at a G/T/A site a T risk allele fits as written and, through the
 complement of A, reversed, so the row abstains as `both_fit`. For this reading
 only, GWAS sets such an ALT aside when gnomAD measures it below 1 in 1,000
-(0.001 itself is not rare):
+(0.001 itself is not rare), or when gnomAD v4.1 whole genomes cover the site
+with sufficient allele number (`site_an`) and do not observe the ALT
+(ADR-0074):
 
-- The ALT's frequency is the highest of gnomAD's `af_popmax` and its seven
-  group frequencies (afr, amr, asj, eas, fin, nfe, sas). The global `af` is
-  used only when all eight are missing. A stored value that is not a
-  frequency (negative, above 1, not finite, not a number) makes the
-  frequency unknown, as does an ALT or site gnomAD does not list, or gnomAD
-  being switched off or not downloaded. One invalid group value makes the
-  ALT unknown even when every other stored value is valid and rare: bad
-  data never sets an allele aside. An ALT of unknown frequency is never
-  set aside.
+- `RareThirdAlleles` consults the `gwas_genome_af.sqlite` companion cache
+  (gnomAD v4.1 whole genomes, owned by `GWASCatalogAnnotator`, downloaded
+  automatically when gnomAD is enabled and skipped whenever gnomAD is
+  disabled per ADR-0067) and falls back to exome-only `gnomad.sqlite` when
+  the companion cache is absent or lacks an ALT.
+- An ALT is pruned when its `max_group_af` (maximum across `AF_grpmax` and
+  all gnomAD ancestry groups, falling back to global `AF` only when all
+  group AFs are absent) is strictly below `0.001`, **or** when it is absent
+  from both gnomAD genomes and exomes and `site_an` at GRCh38
+  `(chrom, pos38, ref38)` meets the chromosome-aware floor:
+  - Autosomes and PAR: `AN >= 50,000`
+  - Non-PAR `X`: `AN >= 37,500`
+  - Non-PAR `Y`: `AN >= 15,000`
+  - `MT` and sites with no `site_an` row: abstain (`NO_FREQUENCY` is never
+    treated as `AF = 0`).
+- Invalid or missing frequencies and disabled gnomAD never set an allele
+  aside.
 - Only an ALT the call does not carry is set aside, never the identity
   table's REF or the call's own REF (a `1/1` call does not carry its REF,
-  and its REF can differ from the table's), and
-  never when that would leave fewer than two alleles or an A/T or C/G pair:
-  an A/T or C/G reading abstains as before.
+  and its REF can differ from the table's), and never when that would leave
+  fewer than two alleles or an A/T or C/G pair: an A/T or C/G reading
+  abstains as before.
 - gnomAD is keyed on GRCh38. A GRCh37 site is looked up at the identity
   table's GRCh38 placement of the same rsID, only when there is exactly one
   and every row there has the same REF and ALT on both builds; otherwise
@@ -1786,22 +1860,24 @@ position within the REF span:
 - Array calls (`ref_from_input` false) are never projected against a multi-base
   REF.
 
-## GWAS Catalog p-values (`PVALUE_MLOG`) and `(rsID, trait)` deduplication
+## GWAS Catalog p-values (`PVALUE_MLOG`) and per-allele retention (ADR-0074)
 
-The GWAS Catalog loader stores each association's `-log10(p)` from EBI's
-`PVALUE_MLOG` column (or computed in arbitrary-precision decimal arithmetic from
-`P-VALUE` when `PVALUE_MLOG` is absent) alongside `p_value`:
+The GWAS Catalog loader (`cv:8`) stores each association's `-log10(p)` from
+EBI's `PVALUE_MLOG` column (or computed in arbitrary-precision decimal
+arithmetic from `P-VALUE` when `PVALUE_MLOG` is absent) alongside `p_value`:
 
 - Extreme associations below IEEE-754 normal range (`p < 1e-308`) keep their
   full significance in `pvalue_mlog` and store `p_value` as `null` rather than
   underflowing to `0.0`. Deduplication, magnitude scoring, PheCode roll-up,
   human-readable descriptions (`p=5.0e-500`), JSON (`pvalue_mlog`, schema
-  version `17`), and annotated-VCF `ALLELIX_GWAS` fields all read `pvalue_mlog`
+  version `19`), and annotated-VCF `ALLELIX_GWAS` fields all read `pvalue_mlog`
   without underflow.
-- Within the GWAS Catalog cache, rows sharing one `(rsID, trait)` pair
-  deduplicate to a single winning row (the most significant by `pvalue_mlog`,
-  after direction-conflict voting). Multi-allelic per-ALT GWAS keying is
-  intentionally not performed in this cache format.
+- Within the GWAS Catalog cache (`cv:8`), rows are retained per
+  `(rsID, risk_allele, trait)` rather than collapsing distinct risk alleles on
+  one rsID. Runtime direction voting (`OR > 1` majority voting across studies
+  sharing an allele and trait) and multi-ALT per-ALT keying ensure that
+  multi-allelic sites (for example, `1/2` calls) match each carried ALT to its
+  own GWAS risk allele independently.
 
 ## gnomAD frequency metrics by clinical direction (ADR-0073)
 
@@ -1823,7 +1899,7 @@ and the 95% lower-bound outbred continental filtering allele frequency
   ancestry-enriched variants are not over-flagged and singletons stay assessed
   on their point frequency. Missing gnomAD coverage (`no_frequency`) is never
   treated as `AF = 0.0` in per-variant plausibility classification.
-- **Display enrichment:** `allele_frequency` in JSON/HTML and `ALLELIX_GNOMAD`
+- **Display enrichment:** `allele_frequency` in JSON/HTML and `ALLELIX_GNOMAD_AF`
   in `--vcf-out` continue to report gnomAD's global `af`.
 
 ## PLINK export
@@ -1876,6 +1952,12 @@ A third allele the pair does not list (for example G>C at a G/A site, called
 on the minus strand) would be coded as its complement in a chip file; that
 is the accepted risk of reading minus-strand probes.
 
+SNV spanning-deletion calls (`ALT/*`, `star_half`) are exported with their
+`(ref, carried)` allele pair (matching a cached pair when it fits, otherwise
+falling back to the record's `(ref, carried)` pair) and written as a missing
+genotype (`0b01`) in `.bed` so downstream PLINK tools do not misread a deleted
+haplotype as homozygous.
+
 A variant without an rsID gets the ID `chr:pos:ref:alt` from the input (the
 chromosome named as 2.6.2 named it for that format; see
 [Chromosome names](#chromosome-names)), with `.` for an unknown part and
@@ -1890,9 +1972,8 @@ also gets the generated ID, even when the input supplies an rsID.
 
 JSON/HTML reports, annotated VCF and PLINK exports reject destinations that
 alias a file the run reads: the input, and for `analyze` the `--diff`
-baseline and the `--filter-file`. Report and PLINK checks include the former fixed `.tmp`
-names, although writers now allocate unique owned temporary files. Unrelated
-old temp files survive both successful and failed writes.
+baseline and the `--filter-file`. Writers allocate unique owned temporary
+files; unrelated old temp files survive both successful and failed writes.
 
 Two outputs of one run never name the same file. `analyze` refuses an
 `--output` and a `--vcf-out` that resolve to one file, and `export plink`
@@ -1921,25 +2002,49 @@ with all PLINK content staged and closed before its first replacement. A
 later PLINK replacement failure can leave a mix of complete new files and
 unchanged prior files. See [ADR-0056](adr/0056-input-output-file-safety.md).
 
-## Built-in Reference Gene Lists (`--panel`)
+## Built-in Reference Gene Lists (`--panel`) & Source Selection (`--only`)
 
-`analyze --panel acmg-sf` filters findings to the packaged ACMG SF v3.3
-informational reference gene list (84 HGNC genes, tracked by NCBI ClinVar)
-using the same gene-filter path as `--filter-file`. `--panel` and
-`--filter-file` are mutually exclusive. When `--panel` is active, JSON reports
-record the panel metadata under `filters.panel` (JSON schema 18; `null`
-otherwise), and unchecked/no-call notices remain transparently visible. Full
-HTML reports also provide an interactive `ACMG SF gene list` filter toggle chip.
-This is an informational reference gene-list filter only — absence of findings
-does not indicate a normal result or full gene coverage.
+`analyze --panel <name>` filters findings to a packaged informational reference
+gene list using the same gene-filter path as `--filter-file`:
+
+- `acmg-sf`: ACMG SF v3.3 informational reference gene list (84 HGNC genes, tracked by NCBI ClinVar).
+- `methylation`: one-carbon, folate, and methylation pathway reference gene list (34 HGNC genes).
+
+`--panel` and `--filter-file` are mutually exclusive. When `--panel` is active,
+JSON reports record the panel metadata under `filters.panel` (JSON schema 19;
+`null` otherwise), and unchecked/no-call notices remain transparently visible.
+Full HTML reports also provide an interactive `ACMG SF gene list` filter toggle
+chip. This is an informational reference gene-list filter only — absence of
+findings does not indicate a normal result or full gene coverage.
+
+`analyze --only <source>` restricts emitted findings to one or more primary
+sources (`clinvar`, `clinpgx`, `gwas`, `snpedia`; repeatable or comma-separated;
+`pharmgkb` is accepted as an alias and normalized to `clinpgx`), recorded under
+`filters.only` (sorted deduplicated canonical list, or `null` when `--only` is
+not passed). Non-dependency omitted sources are skipped during cache prep,
+auto-refresh, and startup readiness, and the run stops before parsing or writing
+output if none of the requested `--only` source(s) are ready. Supporting
+dependencies (ClinVar reference-allele resolution, rsID-less VCF recovery, gVCF
+interior reference-block assessment, and `--vcf-out` `CSQ` `CLIN_SIG`) remain
+active when installed, while omitted primary sources are disclosed as
+`state: "skipped"`, `reason: "excluded"` in `sources[]` and
+`##ALLELIX_SkippedSources` (triggering `clinvar_skipped` when ClinVar is
+omitted, without triggering `source_dependency_unavailable`). When an omitted
+source is also disabled in `config.toml` or excluded under
+`license.commercial = true`, the stronger `disabled` / `license` reason takes
+precedence over `excluded`. When `--diff` compares two runs with differing or
+disjoint `--only` scopes (including unrestricted v1–v18 baselines), only their
+common primary sources are compared and an explicit scope note is recorded.
 
 ## Same-Gene Multiple Heterozygous Findings (`same_gene_het_groups`)
 
-JSON reports (schema 18), HTML reports, and terminal output surface a
+JSON reports (schema 19), HTML reports, and terminal output surface a
 `same_gene_het_groups` summary whenever two or more distinct qualifying
 heterozygous ClinVar Pathogenic or Likely pathogenic findings fall in the same
 gene (evaluated strictly after ClinVar aggregate-conflict and zero-star BA1
-common-allele score-down rules, excluding haploid and half-call records):
+common-allele score-down rules; haploid and ordinary unknown half-call records
+are excluded, while hemizygous-over-deletion `ALT/*` records participate and
+preserve VCF phasing when present):
 
 - `in_trans`: phased VCF diploid genotypes (`|`) sharing an explicit identical
   integer `PS` (phase set) that place carried variants on opposite haplotypes.
@@ -1950,14 +2055,31 @@ common-allele score-down rules, excluding haploid and half-call records):
   with missing (`.`), non-integer, or distinct `PS` values. Missing `PS` values
   are never conflated across loci.
 
+## JSON Report Schema (`v19`) & Stability Policy
+
+JSON reports emit `schema_version` `"19"` (validated against
+`allelix/data/report_schema_v19.json` with strict `additionalProperties: false`
+on top-level and structured objects). Key v19 contract fields include:
+
+- `sources[].origin` (`"builtin"` or `"plugin"`)
+- `filters.only` (`string[] | null`) and `filters.panel`
+- `annotations[].single_submitter_common_allele` and `imputed_rare_call` booleans
+- `annotations[].zygosity` including `"hemizygous_deletion"` for `ALT/*` spanning deletions
+- `input.unplaced_contig_calls`, `input.vcf_quality.gvcf_block_target_calls`, and
+  `input.vcf_quality.gvcf_block_low_quality_targets`
+
+Throughout Allelix `3.x`, JSON report schema changes are strictly additive with
+monotonic integer `schema_version` bumps; no existing field is removed or
+retyped, and `analyze --diff` reads `v1` through `v19` baselines seamlessly.
+
 ## Machine-Readable Progress & Packaged JSON Schema (`--progress-json`, `allelix schema`)
 
 - `allelix schema` prints the packaged JSON Schema for JSON reports
-  (`schema_version` 18) to stdout; `allelix schema --progress-events` prints
+  (`schema_version` 19) to stdout; `allelix schema --progress-events` prints
   the JSON Schema for `--progress-json` NDJSON stderr events. Both are strictly
   read-only and require no databases or network access.
-- Passing `--progress-json` to `analyze`, `stats`, `methylation`,
-  `pharmacogenomics`, or `db update` emits throttled single-line JSON stage
+- Passing `--progress-json` to `analyze`, `stats`, or `db update` emits
+  throttled single-line JSON stage
   events (`event`, `stage`, `status`, `percent`, `current`, `total`, `message`,
   `ts`) strictly to `stderr` while keeping `stdout` clean and suppressing
   plain-text stderr parser warnings. Fatal CLI errors emit a structured
@@ -1966,15 +2088,17 @@ common-allele score-down rules, excluding haploid and half-call records):
   `--accept-cadd-license` (or set `license.cadd = true` for a commercial
   license) to confirm UW CoMotion CADD terms non-interactively.
 
-## 1-Page Printable HTML Summary
+## Branded Zero-Truncation Printable HTML Summary
 
-HTML reports include a collapsible **1-Page Printable Summary** block and
-dedicated `@media print` styling that hides interactive chrome and formats in
-ink-friendly black-on-white. When printed or saved to PDF, it expands
-automatically to summarize un-capped ClinVar Pathogenic / Likely pathogenic
-entries with at least 2 review stars (showing gene, MANE transcript & HGVS,
-build & coordinates, rsID, genotype, ClinVar ID (`VariationID`) with review
-stars, and gnomAD AF/FAF95), same-gene multiple heterozygous groups with
-explicit phase status, and ClinPGx Level 1A/1B reference entries — framed
-strictly as a research and educational reference summary with prominent
-non-diagnostic header and footer notices.
+HTML reports include a collapsible **Printable Summary** block and dedicated
+`@media print` styling that hides interactive chrome, renders an offline inline
+SVG Allelix header and repeating non-diagnostic header/footer disclaimers via a
+semantic `<table class="print-page-frame">` (`<thead>`/`<tfoot>`, never
+`position: fixed`), and formats in ink-friendly black-on-white. When printed or
+saved to PDF, it expands automatically to summarize all un-capped ClinVar
+Pathogenic / Likely pathogenic entries with at least 2 review stars (gene, MANE
+transcript & HGVS, build & coordinates, rsID, genotype, ClinVar ID
+(`VariationID`) with review stars, and gnomAD AF/FAF95), same-gene multiple
+heterozygous groups with explicit phase status, ClinPGx Level 1A/1B reference
+entries, and high-value unchecked/no-call coverage qualifications — never
+truncating or hiding safety disclosures on multi-page printouts.

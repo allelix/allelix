@@ -18,10 +18,8 @@ import logging
 import os
 import re
 import sqlite3
-import tempfile
 from array import array
 from bisect import bisect_left
-from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar
 
 from allelix.annotators.base import Annotator, LicenseDescriptor, variant_locus
@@ -49,12 +47,15 @@ from allelix.databases.manager import (
     download,
     fetch_remote_text,
     get_database_info,
+    get_database_record_count,
     is_disease_classification,
     is_pathogenic_aggregate,
+    last_probe_failure_reason,
     load_clinvar_tsv,
-    stamp_existing_clinvar_cache,
+    set_probe_failure_reason,
     verify_file_hash,
 )
+from allelix.databases.staging import owned_directory
 from allelix.models import DI_ALLELES, NO_CALL_MARKER, Annotation, diploid_label
 from allelix.parsers._helpers import normalize_chromosome
 from allelix.utils.allele import (
@@ -66,7 +67,8 @@ from allelix.utils.allele import is_rsid as _is_rsid
 from allelix.utils.build_detect import BUILD_GRCH37, BUILD_GRCH38
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator, Sequence
+    from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+    from pathlib import Path
 
     from allelix.models import Variant
 
@@ -141,6 +143,8 @@ def _fetch_checksum(source_url: str) -> str | None:
     """Read a bounded MD5 sidecar associated with this source's basename."""
     body = fetch_remote_text(source_url + ".md5", max_bytes=_CHECKSUM_MAX_BYTES)
     if not body or len(body.encode("utf-8")) > _CHECKSUM_MAX_BYTES:
+        if body is not None and not last_probe_failure_reason():
+            set_probe_failure_reason("empty or oversized checksum response")
         return None
     expected_name = source_url.rsplit("/", 1)[-1]
     digests: set[str] = set()
@@ -149,13 +153,18 @@ def _fetch_checksum(source_url: str) -> str | None:
         if not parts:
             continue
         if not _MD5_HEX_RE.fullmatch(parts[0]):
+            set_probe_failure_reason("unreadable checksum response")
             return None
         if len(parts) == 2:
             filename = parts[1].strip().removeprefix("*")
             if filename.rsplit("/", 1)[-1] != expected_name:
+                set_probe_failure_reason("checksum filename mismatch")
                 return None
         digests.add(parts[0].lower())
-    return digests.pop() if len(digests) == 1 else None
+    if len(digests) != 1:
+        set_probe_failure_reason("unreadable checksum response")
+        return None
+    return digests.pop()
 
 
 def _holds_no_database(path: Path) -> bool:
@@ -493,6 +502,10 @@ class ClinVarAnnotator(Annotator):
         self._prefetched_rows: dict[
             str, dict[tuple[str, tuple[str, int]], list[tuple[str, str, int, int]]]
         ] = {}
+        self._prefetched_locus_rows: dict[
+            str, dict[tuple[str, int], list[tuple[str, str, int]]]
+        ] = {}
+        self._vetoed_reference_loci: set[tuple[str, str, tuple[str, int]]] = set()
         # Per build, the cache's sidecar (ADR-0071) once looked for: None
         # when there is none that matches the cache as it is.
         self._sidecars: dict[str, _sidecar.Sidecar | None] = {}
@@ -505,6 +518,100 @@ class ClinVarAnnotator(Annotator):
         # asked (L3): resolution and annotation of one batch ask the same
         # loci, so the second reads only what the first did not ask.
         self._held_rows: dict[str, tuple[set[tuple[str, int]], dict[tuple[str, int], list]]] = {}
+        # Monotonic lifecycle counter bumped on ``close()`` or when any managed
+        # backing SQLite cache changes on disk, so external reference-fallback
+        # wrappers invalidate memoized answers immediately even without close().
+        # Initialized lazily on first access so constructing a switched-off
+        # registry never touches ClinVar cache files (ADR-0067).
+        self._generation: int = 0
+        self._backing_snapshot: dict[
+            str,
+            tuple[
+                tuple[int, int, int, int, int] | None,
+                tuple[int, int, int, int] | None,
+                int | None,
+            ],
+        ] = {}
+
+    def _build_fingerprint(
+        self, build: str
+    ) -> tuple[
+        tuple[int, int, int, int, int] | None,
+        tuple[int, int, int, int] | None,
+        int | None,
+    ]:
+        """Lock-safe file stat, WAL stat, and open-connection ``PRAGMA data_version``.
+
+        Never opens or closes a separate file descriptor on an SQLite database:
+        on POSIX, closing any descriptor for the same inode releases all
+        ``fcntl`` advisory locks held by the process on that file.
+        """
+        path = self._db_paths[build]
+        try:
+            st = path.stat()
+            file_sig: tuple[int, int, int, int, int] | None = (
+                st.st_dev,
+                st.st_ino,
+                st.st_size,
+                st.st_mtime_ns,
+                st.st_ctime_ns,
+            )
+        except OSError:
+            file_sig = None
+        wal_path = path.with_name(f"{path.name}-wal")
+        try:
+            wst = wal_path.stat()
+            wal_sig: tuple[int, int, int, int] | None = (
+                wst.st_dev,
+                wst.st_ino,
+                wst.st_size,
+                wst.st_mtime_ns,
+            )
+        except OSError:
+            wal_sig = None
+        data_ver: int | None = None
+        conn = self._conns.get(build)
+        if conn is not None:
+            try:
+                row = conn.execute("PRAGMA data_version").fetchone()
+                data_ver = int(row[0]) if row is not None else None
+            except sqlite3.Error:
+                data_ver = -1
+        return (file_sig, wal_sig, data_ver)
+
+    def _backing_fingerprint(
+        self,
+    ) -> dict[
+        str,
+        tuple[
+            tuple[int, int, int, int, int] | None,
+            tuple[int, int, int, int] | None,
+            int | None,
+        ],
+    ]:
+        """Lock-safe backing-cache snapshot across all managed builds."""
+        return {build: self._build_fingerprint(build) for build in sorted(self._db_paths)}
+
+    def _capture_build_snapshot(self, build: str) -> None:
+        """Lazily record ``build``'s backing-file snapshot on first cache/readiness access."""
+        if build not in self._backing_snapshot and build in self._db_paths:
+            self._backing_snapshot[build] = self._build_fingerprint(build)
+
+    def cache_generation(self) -> int:
+        """Current owner lifecycle generation (advances on close or backing-file change)."""
+        changed = False
+        for build in sorted(self._db_paths):
+            fp = self._build_fingerprint(build)
+            prev = self._backing_snapshot.get(build)
+            if prev is None:
+                self._backing_snapshot[build] = fp
+            elif fp != prev:
+                changed = True
+                break
+        if changed:
+            self.close()
+            self._backing_snapshot = self._backing_fingerprint()
+        return self._generation
 
     def setup_destinations(self) -> tuple[Path, ...]:
         """Each managed build's cache, and the build log every build appends to."""
@@ -536,12 +643,20 @@ class ClinVarAnnotator(Annotator):
         if build not in self._db_paths:
             return None
         if build not in self._conns:
+            self._capture_build_snapshot(build)
             db_path = self._db_paths[build]
             # An outdated cache is still read (ClinPGx's REF filter uses it,
             # as before); one that cannot be read is not opened.
             if self._build_status(build).state not in _READABLE:
                 return None
             self._conns[build] = connect_readonly(db_path)
+            # Record the newly opened connection's initial PRAGMA data_version
+            # without masking an external file/WAL change.
+            if build in self._backing_snapshot:
+                prev_file, prev_wal, _prev_dv = self._backing_snapshot[build]
+                cur_file, cur_wal, cur_dv = self._build_fingerprint(build)
+                if cur_file == prev_file and cur_wal == prev_wal:
+                    self._backing_snapshot[build] = (cur_file, cur_wal, cur_dv)
         return self._conns[build]
 
     def setup(self) -> None:
@@ -576,9 +691,11 @@ class ClinVarAnnotator(Annotator):
             progress_emitter.current_stage = "db_download"
         signal = self._fetch_remote_signal_for_tsv() or self._fetch_remote_signal_for_tsv()
         if signal is None:
+            why = last_probe_failure_reason()
+            detail = f" ({why}, tried twice)" if why else ""
             raise RuntimeError(
                 "ClinVar not refreshed: NCBI's checksum for submission_summary "
-                "is unavailable, so the download cannot be verified. Existing caches "
+                f"is unavailable{detail}, so the download cannot be verified. Existing caches "
                 "kept; try again later."
             )
 
@@ -587,14 +704,16 @@ class ClinVarAnnotator(Annotator):
         previous_counts = {build: self._previous_record_count(build) for build in self._builds}
         variant_md5 = _fetch_checksum(vs_url)
         if variant_md5 is None:
+            why = last_probe_failure_reason()
+            detail = f" ({why})" if why else ""
             raise RuntimeError(
-                "cannot verify variant_summary checksum; refresh aborted, existing caches kept"
+                f"cannot verify variant_summary checksum{detail}; "
+                "refresh aborted, existing caches kept"
             )
         self.data_dir.mkdir(parents=True, exist_ok=True)
         # All owned downloads and candidates live on the cache filesystem.
         # Validation completes for every selected build before publication.
-        with tempfile.TemporaryDirectory(prefix=".clinvar-", dir=self.data_dir) as temporary:
-            staging = Path(temporary)
+        with owned_directory(self.data_dir, "clinvar") as staging:
             vs_path = staging / "variant_summary.txt.gz"
             ss_path = staging / "submission_summary.txt.gz"
             download(vs_url, vs_path)
@@ -651,7 +770,11 @@ class ClinVarAnnotator(Annotator):
         info = get_database_info(path, clinvar_record_name(build))
         if info is None:
             info = get_database_info(path, "clinvar")
-        count = info["record_count"] if info is not None else None
+        count: int | None = info["record_count"] if info is not None else None
+        if count is None:
+            count = get_database_record_count(path, clinvar_record_name(build))
+        if count is None:
+            count = get_database_record_count(path, "clinvar")
         if type(count) is not int or count <= 0:
             raise RuntimeError(
                 f"ClinVar {build}: existing cache record count is missing or invalid; "
@@ -695,6 +818,7 @@ class ClinVarAnnotator(Annotator):
         if build not in self._db_paths:
             return False
         if build not in self._ready_builds:
+            self._capture_build_snapshot(build)
             self._ready_builds[build] = self._build_status(build).ready
         return self._ready_builds[build]
 
@@ -717,29 +841,12 @@ class ClinVarAnnotator(Annotator):
             tables=("clinvar_variants",),
         )
 
-    def prepare_cache(self) -> bool:
-        """Self-heal a pre-mechanism cache whose stamp says the current version.
-
-        Caches with the tag baked into ``remote_signal`` are stamped once
-        via ``stamp_existing_clinvar_cache``; any other outdated cache is
-        left for ``db update`` to rebuild.
-        """
-        changed = False
-        for build in self._builds:
-            if self._build_status(build).state is not CacheState.OUTDATED:
-                continue
-            changed = stamp_existing_clinvar_cache(self._db_paths[build]) or changed
-        if changed:
-            # Everything read from the outdated cache (its tag, the lookups
-            # built from it, the open connection) is read again (2.6.1).
-            self.close()
-        return changed
-
     def _cache_is_current(self, build: str) -> bool:
         """True when ``build``'s cache carries the current interpreter-version tag."""
         if build not in self._db_paths:
             return False
         if build not in self._current_builds:
+            self._capture_build_snapshot(build)
             info = get_database_info(self._db_paths[build], clinvar_record_name(build))
             self._current_builds[build] = info is not None and info.get("local_version_tag") == (
                 f"iv:{CLINVAR_INTERPRETER_VERSION}"
@@ -784,16 +891,21 @@ class ClinVarAnnotator(Annotator):
         self._current_builds.clear()
         self._prefetched_loci.clear()
         self._prefetched_rows.clear()
+        self._prefetched_locus_rows.clear()
+        self._vetoed_reference_loci.clear()
         self._sidecars.clear()
         self._loci.clear()
         self._plp_phase_loci.clear()
         self._held_rows.clear()
+        self._generation += 1
+        self._backing_snapshot.clear()
 
     def _sidecar_section(self, build: str, name: str) -> list | None:
         """Section ``name`` of ``build``'s sidecar (ADR-0071), or None: then read the cache."""
         if build not in self._db_paths:
             return None
         if build not in self._sidecars:
+            self._capture_build_snapshot(build)
             self._sidecars[build] = _sidecar.load(
                 self._db_paths[build], clinvar_record_name(build), _SIDECAR_KIND
             )
@@ -937,28 +1049,50 @@ class ClinVarAnnotator(Annotator):
         return out
 
     def reads_build(self, build: str) -> bool:
-        """True when this run has a readable cache for ``build``."""
-        return self._connection(build) is not None
+        """True when this run has a ready, current cache for ``build``."""
+        self.cache_generation()
+        return self._cache_is_current(build) and self._connection(build) is not None
 
-    def snv_alleles_many(self, rsids: list[str], build: str) -> dict[str, set[tuple[str, str]]]:
-        """``build``'s one-base ``(REF, ALT)`` rows per rsID (REF == ALT included).
+    def snv_alleles_at_loci(
+        self, loci: Mapping[str, tuple[str, int]], build: str
+    ) -> dict[str, set[tuple[str, str, str, int]]]:
+        """``build``'s one-base ``(rsid, REF, ALT, normal_allele)`` rows at each exact locus.
 
-        An rsID with no such row is absent.
+        Returns ALL single-base ClinVar rows at ``loci[rsid] == (chrom, pos)``
+        retaining each row's ``rsid`` column so callers can require matching
+        (or empty) rsID support before authorizing suppression while still
+        using every co-located row at ``(chrom, pos)`` to detect conflicts.
         """
+        out: dict[str, set[tuple[str, str, str, int]]] = {}
+        if not loci or not self._cache_is_current(build):
+            return out
         conn = self._connection(build)
-        out: dict[str, set[tuple[str, str]]] = {}
         if conn is None:
             return out
-        for start in range(0, len(rsids), _BATCH_CHUNK):
-            chunk = rsids[start : start + _BATCH_CHUNK]
-            placeholders = ",".join("?" * len(chunk))
-            for rsid, ref, alt in conn.execute(
-                f"SELECT DISTINCT rsid, ref, alt FROM clinvar_variants "
-                f"WHERE rsid IN ({placeholders}) AND length(ref) = 1 AND length(alt) = 1",
-                chunk,
-            ):
-                out.setdefault(rsid, set()).add((ref, alt))
+        by_chrom: dict[str, dict[int, set[str]]] = {}
+        for rsid, (chrom, pos) in loci.items():
+            if chrom and pos > 0:
+                by_chrom.setdefault(chrom, {}).setdefault(pos, set()).add(rsid)
+        for chrom, pos_map in by_chrom.items():
+            positions = sorted(pos_map)
+            for start in range(0, len(positions), _BATCH_CHUNK):
+                chunk = positions[start : start + _BATCH_CHUNK]
+                placeholders = ",".join("?" * len(chunk))
+                for row_rsid, pos, ref, alt, normal in conn.execute(
+                    "SELECT DISTINCT rsid, position, ref, alt, normal_allele "
+                    "FROM clinvar_variants "
+                    f"WHERE chromosome = ? AND position IN ({placeholders}) "
+                    "AND length(ref) = 1 AND length(alt) = 1",
+                    (chrom, *chunk),
+                ):
+                    entry = (row_rsid or "", ref, alt, int(normal))
+                    for queried_rsid in pos_map.get(pos, ()):
+                        out.setdefault(queried_rsid, set()).add(entry)
         return out
+
+    def reference_vetoed_at(self, rsid: str, build: str, locus: tuple[str, int]) -> bool:
+        """True if the latest input-build lookup vetoed a normal-allele candidate at ``locus``."""
+        return (build, rsid, locus) in self._vetoed_reference_loci
 
     def reference_at(self, rsid: str, build: str, locus: tuple[str, int]) -> str | None:
         """ClinVar's REF for ``rsid`` at ``locus`` on ``build``, from the rows at that locus.
@@ -970,20 +1104,27 @@ class ClinVarAnnotator(Annotator):
         never used. Where the reference carries the variant allele at the
         locus (a REF == ALT row), the answer is the normal allele of that
         locus's own VariationIDs on the other build (``_normal_at``), or
-        None. A normal-allele record written REF == ALT gives no REF. An
-        rsID ClinVar places elsewhere, or a call with no position, gives
-        None and nothing is suppressed.
+        None. Any candidate normal allele contradicted by a co-located
+        single-base row at ``locus`` (regardless of row rsID or REF) is
+        vetoed and returns None. A normal-allele record written REF == ALT
+        gives no REF. An rsID ClinVar places elsewhere, or a call with no
+        position, gives None and nothing is suppressed.
         """
+        if not self._cache_is_current(build):
+            return None
         rows = self._single_base_rows_at(rsid, build, locus)
         if any(ref == alt and not normal for ref, alt, _, normal in rows):
-            if not self._cache_is_current(build):
-                # An outdated cache keeps the locus REF, the 2.4.1 behaviour,
-                # until `db update` (as ``_load_ref_lookup``).
-                carried = {ref for ref, alt, _, normal in rows if ref == alt and not normal}
-                return next(iter(carried)) if len(carried) == 1 else None
             return self._normal_at(rsid, build, locus, rows)
         refs = sorted({ref for ref, alt, _, _ in rows if ref != alt})
-        return refs[0] if refs else None
+        if not refs:
+            self._vetoed_reference_loci.discard((build, rsid, locus))
+            return None
+        candidate = refs[0]
+        if _co_located_vetoes_candidate(candidate, self._locus_single_base_alleles(build, locus)):
+            self._vetoed_reference_loci.add((build, rsid, locus))
+            return None
+        self._vetoed_reference_loci.discard((build, rsid, locus))
+        return candidate
 
     def prefetch_rows_at(self, variants: Iterable[Variant]) -> None:
         """Read the single-base rows at every positioned call's locus in bulk.
@@ -998,16 +1139,19 @@ class ClinVarAnnotator(Annotator):
             if v.position and v.chromosome:
                 wanted.setdefault(v.build, set()).add(variant_locus(v))
         for build, loci in wanted.items():
+            if not self._cache_is_current(build):
+                continue
             if loci <= self._prefetched_loci.get(build, set()):
                 continue
             conn = self._connection(build)
             if conn is None:
                 continue
-            normal_col = "normal_allele" if self._cache_is_current(build) else "0"
+            normal_col = "normal_allele"
             by_chrom: dict[str, list[int]] = {}
             for chrom, pos in loci:
                 by_chrom.setdefault(chrom, []).append(pos)
             rows: dict[tuple[str, tuple[str, int]], list[tuple[str, str, int, int]]] = {}
+            locus_rows: dict[tuple[str, int], list[tuple[str, str, int]]] = {}
             for chrom, asked in by_chrom.items():
                 positions = self._held_positions(build, chrom, asked)
                 for start in range(0, len(positions), _BATCH_CHUNK):
@@ -1020,11 +1164,34 @@ class ClinVarAnnotator(Annotator):
                         "AND length(ref) = 1 AND length(alt) = 1",
                         (chrom, *chunk),
                     ):
-                        rows.setdefault((rsid, (chrom, pos)), []).append(
-                            (ref, alt, variation_id, normal)
-                        )
+                        loc = (chrom, pos)
+                        rows.setdefault((rsid, loc), []).append((ref, alt, variation_id, normal))
+                        locus_rows.setdefault(loc, []).append((ref, alt, int(normal)))
             self._prefetched_loci[build] = loci
             self._prefetched_rows[build] = rows
+            self._prefetched_locus_rows[build] = locus_rows
+
+    def _locus_single_base_alleles(
+        self, build: str, locus: tuple[str, int]
+    ) -> list[tuple[str, str, int]]:
+        """All single-base ``(ref, alt, normal_allele)`` rows at ``locus`` regardless of rsID."""
+        if not self._cache_is_current(build):
+            return []
+        if locus in self._prefetched_loci.get(build, ()):
+            return self._prefetched_locus_rows.get(build, {}).get(locus, [])
+        conn = self._connection(build)
+        if conn is None:
+            return []
+        chrom, pos = locus
+        return [
+            (ref, alt, int(normal))
+            for ref, alt, normal in conn.execute(
+                "SELECT DISTINCT ref, alt, normal_allele FROM clinvar_variants "
+                "WHERE chromosome = ? AND position = ? "
+                "AND length(ref) = 1 AND length(alt) = 1",
+                (chrom, pos),
+            )
+        ]
 
     def _single_base_rows_at(
         self, rsid: str, build: str, locus: tuple[str, int]
@@ -1035,15 +1202,16 @@ class ClinVarAnnotator(Annotator):
         left out. A locus of the batch last prefetched (``prefetch_rows_at``)
         is answered from memory; any other takes one indexed query.
         """
+        if not self._cache_is_current(build):
+            return []
         if locus in self._prefetched_loci.get(build, ()):
             return self._prefetched_rows[build].get((rsid, locus), [])
         conn = self._connection(build)
         if conn is None:
             return []
         chrom, pos = locus
-        normal_col = "normal_allele" if self._cache_is_current(build) else "0"
         return conn.execute(
-            f"SELECT DISTINCT ref, alt, allele_id, {normal_col} FROM clinvar_variants "
+            "SELECT DISTINCT ref, alt, allele_id, normal_allele FROM clinvar_variants "
             "WHERE rsid = ? AND chromosome = ? AND position = ? "
             "AND length(ref) = 1 AND length(alt) = 1",
             (rsid, chrom, pos),
@@ -1062,8 +1230,11 @@ class ClinVarAnnotator(Annotator):
         allele and VariationIDs, matched on the other build as
         ``_normal_alleles_on_other_build`` does. Another placement of the
         rsID never answers for this one (2.6.1). None where the locus holds
-        no such row, or the answer is not decided.
+        no such row, the answer is not decided, or co-located single-base
+        rows at ``locus`` veto the candidate normal allele.
         """
+        if not self._cache_is_current(build):
+            return None
         key = (build, rsid, locus)
         if key in self._normal_at_locus:
             return self._normal_at_locus[key]
@@ -1072,18 +1243,25 @@ class ClinVarAnnotator(Annotator):
         carried_rows = [(ref, vid) for ref, alt, vid, normal in rows if ref == alt and not normal]
         carried = {ref for ref, _ in carried_rows}
         answer = None
-        if len(carried) == 1 and self._cache_is_current(build):
+        if len(carried) == 1:
             normal = self._normal_alleles_on_other_build(
                 build, {rsid: {vid for _, vid in carried_rows}}, {rsid: next(iter(carried))}
             )
             answer = normal.get(rsid)
+            if answer is not None and _co_located_vetoes_candidate(
+                answer, self._locus_single_base_alleles(build, locus)
+            ):
+                self._vetoed_reference_loci.add((build, rsid, locus))
+                answer = None
+            else:
+                self._vetoed_reference_loci.discard((build, rsid, locus))
         self._normal_at_locus[key] = answer
         return answer
 
     def _load_ref_lookup(self, build: str) -> dict[str, str]:
         """Read the per-build cache once and build the `(rsid -> REF)` map."""
         conn = self._connection(build)
-        if conn is None:
+        if conn is None or not self._cache_is_current(build):
             return {}
         # Single-base REFs only: indel anchor-base encoding (REF=CTT, etc.)
         # can't suppress a single-base array readout. The per-build cache
@@ -1094,10 +1272,8 @@ class ClinVarAnnotator(Annotator):
         # so peak memory is one row + the dict, not the entire result set
         # twice.
         # Rows without an rsID (ADR-0046) have nothing to look up by.
-        # An outdated cache has no ``normal_allele`` column (before iv:9).
-        normal_col = "normal_allele" if self._cache_is_current(build) else "0"
         cursor = conn.execute(
-            f"SELECT DISTINCT rsid, ref, alt, allele_id, {normal_col} "
+            "SELECT DISTINCT rsid, ref, alt, allele_id, normal_allele "
             "FROM clinvar_variants WHERE length(ref) = 1 AND rsid <> ''"
         )
         out: dict[str, str] = {}
@@ -1123,11 +1299,8 @@ class ClinVarAnnotator(Annotator):
             # the first.
             if rsid not in out:
                 out[rsid] = ref
-        # Only a current cache gives REF == ALT its one meaning; an older
-        # one still holds normal-allele records written REF == ALT, and
-        # keeps the locus REF (the 2.4.1 behaviour) until `db update`.
         normal: dict[str, str] = {}
-        if reference_carried and self._cache_is_current(build):
+        if reference_carried:
             normal = self._normal_alleles_on_other_build(build, reference_carried, carried_ref)
             for rsid in reference_carried:
                 if rsid in normal:
@@ -1170,6 +1343,7 @@ class ClinVarAnnotator(Annotator):
         SQLite scan) and falls back cleanly to SQL when the sidecar is absent,
         stale, or unreadable, without ever writing to the cache directory.
         """
+        self.cache_generation()
         cached = self._plp_phase_loci.get(build)
         if cached is not None:
             return cached
@@ -1275,7 +1449,11 @@ class ClinVarAnnotator(Annotator):
         Returns the signal as ``"md5:<hex>"`` to keep ``setup()``'s
         ``signal.removeprefix("md5:")`` contract unchanged.
         """
-        return self._fetch_remote_signal_for_tsv()
+        self.last_freshness_error: str | None = None
+        signal = self._fetch_remote_signal_for_tsv()
+        if signal is None:
+            self.last_freshness_error = last_probe_failure_reason()
+        return signal
 
     @staticmethod
     def _fetch_remote_signal_for_tsv() -> str | None:
@@ -2399,3 +2577,44 @@ def _candidate_rows(variant: Variant, rows_at: dict[tuple[str, int], list[tuple]
     for trimmed_pos in sorted({t[0] for t in _trimmed_alleles(variant)} - {pos}):
         rows.extend(rows_at.get((chrom, trimmed_pos), []))
     return rows
+
+
+def _co_located_vetoes_candidate(
+    candidate: str,
+    locus_alleles: Iterable[tuple[str, str, int]],
+) -> bool:
+    """Return True if co-located single-base ClinVar rows at the locus contradict ``candidate``.
+
+    Any co-located ``normal_allele == 0`` row whose ``alt == candidate`` marks
+    ``candidate`` as a variant and always vetoes it. When the locus carries
+    ``normal_allele == 0`` variant rows, any co-located ``normal_allele == 1``
+    record naming a different (or multiple conflicting) normal allele also
+    vetoes ``candidate``. On a locus holding only ``normal_allele == 1`` rows,
+    only an unambiguous non-reference-carried ``ref != alt`` record whose
+    single ``ref == candidate`` (and single ``alt != candidate``, such as
+    CASP12 on GRCh38) is preserved; any ``ref == alt`` normal-allele row or
+    disagreeing normal-only records veto ``candidate``.
+    """
+    var_alleles: set[str] = set()
+    exp_normals: set[str] = set()
+    normal_refs: set[str] = set()
+    has_ref_eq_alt_normal = False
+    for ref, alt, normal in locus_alleles:
+        if normal:
+            exp_normals.add(alt)
+            normal_refs.add(ref)
+            if ref == alt:
+                has_ref_eq_alt_normal = True
+        else:
+            var_alleles.add(alt)
+    if candidate in var_alleles:
+        return True
+    if var_alleles:
+        return bool(exp_normals) and exp_normals != {candidate}
+    if not exp_normals:
+        return False
+    # Normal-only locus: preserve only an unambiguous ref != alt normal record
+    # whose single ref equals candidate and single alt differs from candidate.
+    if has_ref_eq_alt_normal or candidate in exp_normals:
+        return True
+    return len(exp_normals) != 1 or normal_refs != {candidate}

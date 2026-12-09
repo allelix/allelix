@@ -36,20 +36,21 @@ from __future__ import annotations
 
 import json
 import math
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from allelix.databases.manager import clinvar_condition_names
 from allelix.models import annotation_label, annotation_to_public_dict, public_dict_label
 from allelix.reports import display_filename
+from allelix.reports._sources import ONLY_CANONICAL_TO_INTERNAL
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from allelix.models import Annotation
 
-_SUPPORTED_SCHEMA_VERSIONS = {str(version) for version in range(1, 19)}
+_SUPPORTED_SCHEMA_VERSIONS = {str(version) for version in range(1, 20)}
 
 # magnitude comparison tolerance. Magnitudes are scored on a
 # 0-10 scale; representation noise from JSON round-tripping (e.g. 7.5
@@ -204,19 +205,6 @@ def _previous_order(d: dict) -> tuple[str, str]:
     return (str(d.get("genotype_match", "")), json.dumps(d, sort_keys=True, default=str))
 
 
-def _current_order(a: Annotation) -> tuple[str, str]:
-    """The same order for current findings, from their public form."""
-    return _previous_order(annotation_to_public_dict(a))
-
-
-def _same_content(c: Annotation, p: dict) -> bool:
-    return _content(annotation_to_public_dict(c)) == _content(p)
-
-
-def _same_genotype(c: Annotation, p: dict) -> bool:
-    return p.get("genotype_match") == c.genotype_match
-
-
 def load_previous_report(path: Path) -> dict:
     """Load and validate a previous JSON report.
 
@@ -279,6 +267,9 @@ def load_previous_report(path: Path) -> dict:
                 raise ValueError(msg)
         _check_entry_values(label, i, entry)
 
+    # Validate v19+ filters.only and sources provenance strictly during preflight
+    # so malformed baseline metadata fails cleanly before analysis runs.
+    baseline_assessed_sources(data)
     return data
 
 
@@ -375,10 +366,11 @@ def compute_diff(
     # A current finding takes the exact key when the baseline has it, else
     # the key of an older entry without the allele, the site or both. The
     # site is the published (trimmed) locus, as the baseline wrote it.
+    curr_pub: dict[int, dict] = {id(c): annotation_to_public_dict(c) for c in pool}
     curr_groups: dict[_DiffKey, list[Annotation]] = defaultdict(list)
     for c in pool:
         identity = _diff_key_from_annotation(c, ignore_sites=ignore_sites)
-        site = None if ignore_sites else _site(annotation_to_public_dict(c))
+        site = None if ignore_sites else _site(curr_pub[id(c)])
         candidates: list[_DiffKey] = [
             (*identity, c.alt, site),
             (*identity, None, site),
@@ -392,23 +384,51 @@ def compute_diff(
     # fixed order; one left on each side is one changed finding. Both sides
     # are sorted first, so the pairing never depends on either report's
     # order. A shown finding pairs before one below the display floor.
+    # Bucket candidates by key in O(N) so large groups under one pairing key
+    # never degrade to quadratic comparisons.
     pairs: list[tuple[Annotation, dict]] = []
     new: list[Annotation] = []
     removed: list[dict] = []
     for key in [*curr_groups, *(k for k in prev_groups if k not in curr_groups)]:
         previous_left = sorted(prev_groups.get(key, []), key=_previous_order)
         current_left = sorted(
-            curr_groups.get(key, []), key=lambda c: (id(c) not in shown, _current_order(c))
+            curr_groups.get(key, []),
+            key=lambda c: (id(c) not in shown, _previous_order(curr_pub[id(c)])),
         )
-        for same in (_same_content, _same_genotype):
+        # Pass 1: identical content (significance, description, genotype_match).
+        if current_left and previous_left:
+            by_content: dict[tuple[str, str, str], deque[int]] = defaultdict(deque)
+            for idx, p in enumerate(previous_left):
+                by_content[_content(p)].append(idx)
+            used_prev = [False] * len(previous_left)
             unmatched: list[Annotation] = []
             for c in current_left:
-                match = next((i for i, p in enumerate(previous_left) if same(c, p)), None)
-                if match is None:
-                    unmatched.append(c)
+                bucket = by_content.get(_content(curr_pub[id(c)]))
+                if bucket:
+                    p_idx = bucket.popleft()
+                    used_prev[p_idx] = True
+                    pairs.append((c, previous_left[p_idx]))
                 else:
-                    pairs.append((c, previous_left.pop(match)))
+                    unmatched.append(c)
             current_left = unmatched
+            previous_left = [p for idx, p in enumerate(previous_left) if not used_prev[idx]]
+        # Pass 2: same genotype_match.
+        if current_left and previous_left:
+            by_gt: dict[object, deque[int]] = defaultdict(deque)
+            for idx, p in enumerate(previous_left):
+                by_gt[p.get("genotype_match")].append(idx)
+            used_prev = [False] * len(previous_left)
+            unmatched = []
+            for c in current_left:
+                bucket = by_gt.get(c.genotype_match)
+                if bucket:
+                    p_idx = bucket.popleft()
+                    used_prev[p_idx] = True
+                    pairs.append((c, previous_left[p_idx]))
+                else:
+                    unmatched.append(c)
+            current_left = unmatched
+            previous_left = [p for idx, p in enumerate(previous_left) if not used_prev[idx]]
         pairs.extend(zip(current_left, previous_left, strict=False))
         new.extend(current_left[len(previous_left) :])
         removed.extend(previous_left[len(current_left) :])
@@ -509,6 +529,162 @@ def baseline_build_differs(previous: dict, build: str) -> str | None:
         return None
     if previous_build in _KNOWN_BUILDS and build in _KNOWN_BUILDS and previous_build != build:
         return previous_build
+    return None
+
+
+# Strict v19 JSON schema enum for ``filters.only`` (report_schema_v19.json).
+_CANONICAL_ONLY_TO_INTERNAL: dict[str, str] = ONLY_CANONICAL_TO_INTERNAL
+_LEGACY_ONLY_TO_INTERNAL: dict[str, str] = {
+    **ONLY_CANONICAL_TO_INTERNAL,
+    "pharmgkb": "pharmgkb",
+}
+
+
+_PRIMARY_INTERNAL_SOURCES: frozenset[str] = frozenset(ONLY_CANONICAL_TO_INTERNAL.values())
+
+
+def _schema_int(previous: dict) -> int:
+    raw = previous.get("schema_version")
+    if isinstance(raw, str) and raw.isdigit():
+        return int(raw)
+    return 0
+
+
+_VALID_SOURCE_STATES: frozenset[str] = frozenset({"used", "ready_not_used", "skipped"})
+
+
+def baseline_only_sources(previous: dict) -> frozenset[str] | None:
+    """Internal source names in the baseline's ``filters.only`` scope, or None if unrestricted.
+
+    Strictly validates ``filters`` and ``filters.only`` on schema ``v19`` and
+    newer (raising ``ValueError`` on missing/non-object ``filters``, missing
+    ``only``, non-list/empty lists, duplicates, or non-canonical source names
+    instead of silently expanding to unrestricted scope). Retains conservative
+    tolerance for ``v1``-``v18`` baselines that predate ``filters.only``.
+    """
+    strict = _schema_int(previous) >= 19
+    filters = previous.get("filters")
+    if not isinstance(filters, dict):
+        if strict:
+            msg = f"Baseline report 'filters' must be an object, got {type(filters).__name__}."
+            raise ValueError(msg)
+        return None
+    if "only" not in filters:
+        if strict:
+            msg = "Baseline report 'filters' is missing required key 'only'."
+            raise ValueError(msg)
+        return None
+    raw = filters["only"]
+    if raw is None:
+        return None
+    if not isinstance(raw, list):
+        if strict:
+            msg = (
+                "Baseline report 'filters.only' must be a list of source names or null, "
+                f"got {type(raw).__name__}."
+            )
+            raise ValueError(msg)
+        return None
+    if strict and not raw:
+        msg = "Baseline report 'filters.only' cannot be an empty list."
+        raise ValueError(msg)
+    mapped: set[str] = set()
+    for item in raw:
+        if not isinstance(item, str):
+            if strict:
+                msg = (
+                    "Baseline report 'filters.only' entries must be strings, "
+                    f"got {type(item).__name__}."
+                )
+                raise ValueError(msg)
+            continue
+        if strict:
+            if item not in _CANONICAL_ONLY_TO_INTERNAL:
+                msg = (
+                    "Baseline report 'filters.only' contains non-canonical or unknown "
+                    f"source {item!r}."
+                )
+                raise ValueError(msg)
+            internal = _CANONICAL_ONLY_TO_INTERNAL[item]
+            if internal in mapped:
+                msg = f"Baseline report 'filters.only' contains duplicate source {item!r}."
+                raise ValueError(msg)
+            mapped.add(internal)
+        else:
+            token = item.strip().lower()
+            if token not in _LEGACY_ONLY_TO_INTERNAL:
+                continue
+            mapped.add(_LEGACY_ONLY_TO_INTERNAL[token])
+    return frozenset(mapped)
+
+
+def baseline_assessed_sources(previous: dict) -> frozenset[str] | None:
+    """Primary finding sources actually queried on the baseline report, or None if unknown.
+
+    Prefers ``sources[]`` provenance (present from schema v13 onward), counting
+    ONLY primary sources whose ``state == "used"`` (never ``ready_not_used``,
+    which denotes a source the run never queried, nor ``skipped``), intersected
+    with ``filters.only`` when set. On ``v19+`` baselines, strictly validates
+    ``sources[]`` structure and types during preflight. For historical
+    ``v1``-``v18`` baselines without ``sources[]``, falls back to primary
+    entries in ``annotators[]``. Never promotes ``filters.only`` alone into
+    proof that a primary source was actually queried; returns ``None`` whenever
+    no provenance field establishes assessed primary sources.
+    """
+    strict = _schema_int(previous) >= 19
+    only_scope = baseline_only_sources(previous)
+    sources = previous.get("sources")
+    if strict:
+        if not isinstance(sources, list):
+            msg = f"Baseline report 'sources' must be a list, got {type(sources).__name__}."
+            raise ValueError(msg)
+        for idx, entry in enumerate(sources):
+            if not isinstance(entry, dict):
+                msg = (
+                    f"Baseline report 'sources[{idx}]' must be an object, "
+                    f"got {type(entry).__name__}."
+                )
+                raise ValueError(msg)
+            name = entry.get("name")
+            if not isinstance(name, str):
+                msg = (
+                    f"Baseline report 'sources[{idx}].name' must be a string, "
+                    f"got {type(name).__name__}."
+                )
+                raise ValueError(msg)
+            state = entry.get("state")
+            if not isinstance(state, str) or state not in _VALID_SOURCE_STATES:
+                msg = f"Baseline report 'sources[{idx}].state' has invalid value {state!r}."
+                raise ValueError(msg)
+    if isinstance(sources, list) and sources:
+        assessed: set[str] = set()
+        saw_primary = False
+        for entry in sources:
+            if not isinstance(entry, dict):
+                continue
+            name = entry.get("name")
+            if not isinstance(name, str) or name not in _PRIMARY_INTERNAL_SOURCES:
+                continue
+            saw_primary = True
+            if entry.get("state") == "used":
+                assessed.add(name)
+        if saw_primary:
+            if only_scope is not None:
+                assessed &= only_scope
+            return frozenset(assessed)
+    annotators = previous.get("annotators")
+    if isinstance(annotators, list) and annotators:
+        ann_assessed: set[str] = set()
+        for entry in annotators:
+            if not isinstance(entry, dict):
+                continue
+            name = entry.get("name")
+            if isinstance(name, str) and name in _PRIMARY_INTERNAL_SOURCES:
+                ann_assessed.add(name)
+        if ann_assessed:
+            if only_scope is not None:
+                ann_assessed &= only_scope
+            return frozenset(ann_assessed)
     return None
 
 

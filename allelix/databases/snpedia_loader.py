@@ -41,4 +41,5 @@ def install_prebuilt_cache(
         "snpedia",
         source_url=source_url,
         remote_signal=remote_signal,
+        write_integrity=False,
     )

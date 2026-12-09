@@ -1,6 +1,6 @@
 # ADR-0066: Both strand readings of a source's alleles are evaluated together
 
-**Status:** Accepted
+**Status:** Superseded in part by ADR-0074 (GWAS rare-third-allele pruning uses whole-genome `gwas_genome_af.sqlite` with exome fallback)
 **Date:** 2026-10-31
 **Amends:** ADR-0024 (the 2.5 abstain-first strand rule)
 

@@ -295,7 +295,7 @@ def test_analysis_failure_boundaries_close_handles(
 
 @pytest.mark.parametrize("consumer", ["pharmgkb", "snpedia", "both"])
 @pytest.mark.parametrize("fail", [False, True])
-def test_cli_owns_outdated_callback_clinvar_without_activating_it(
+def test_cli_owns_callback_clinvar_without_activating_it(
     enriched_data,
     tmp_path,
     handles,
@@ -303,13 +303,10 @@ def test_cli_owns_outdated_callback_clinvar_without_activating_it(
     consumer,
     fail,
 ):
-    for build in ("GRCh37", "GRCh38"):
-        with contextlib.closing(
-            sqlite3.connect(enriched_data / f"clinvar.{build}.sqlite")
-        ) as conn:
-            conn.execute("UPDATE database_versions SET local_version_tag='iv:4'")
-            conn.commit()
-    if consumer == "snpedia":
+    """When `--only` omits ClinVar findings, ClinVar stays wired as a support callback
+    for ClinPGx/SNPedia and its SQLite handles are deterministically closed on success
+    or callback failure."""
+    if consumer in ("snpedia", "both"):
         with contextlib.closing(sqlite3.connect(enriched_data / "snpedia.sqlite")) as conn:
             conn.execute(
                 "INSERT INTO snpedia_genotypes (rsid, allele1, allele2, magnitude) "
@@ -318,11 +315,8 @@ def test_cli_owns_outdated_callback_clinvar_without_activating_it(
             conn.commit()
     if fail:
         _after(monkeypatch, ClinVarAnnotator, "reference_at", RuntimeError("callback failure"))
-    sources = "[sources]\ncadd = true\ngwas = false\n"
-    if consumer != "both":
-        sources += "snpedia = false\n" if consumer == "pharmgkb" else "pharmgkb = false\n"
-    (enriched_data / "config.toml").write_text(sources, encoding="utf-8")
-    extra = []
+    only_arg = {"pharmgkb": "clinpgx", "snpedia": "snpedia", "both": "clinpgx,snpedia"}[consumer]
+    extra = ["--only", only_arg]
     out = tmp_path / "callback.json"
     if fail:
         with pytest.raises(RuntimeError, match="callback failure"):
@@ -333,10 +327,39 @@ def test_cli_owns_outdated_callback_clinvar_without_activating_it(
         code, output = _run(enriched_data, out, *extra)
         assert code == 0, output
         result = json.loads(out.read_text(encoding="utf-8"))
-        assert next(a for a in result["sources"] if a["name"] == "clinvar")["reason"] == "outdated"
+        assert next(a for a in result["sources"] if a["name"] == "clinvar")["reason"] == "excluded"
         assert "clinvar" not in {a["name"] for a in result["annotators"]}
         assert any(w["code"] == "clinvar_skipped" for w in result["report_warnings"])
     assert any(isinstance(a, ClinVarAnnotator) for a, _ in handles.connections.values())
+    handles.assert_closed()
+
+
+def test_outdated_clinvar_is_not_opened_for_reference_fallback(
+    enriched_data,
+    tmp_path,
+    handles,
+):
+    """An outdated ClinVar cache (< current interpreter tag) abstains from reference
+    suppression without opening its SQLite rows for ReferenceCarriedFallback."""
+    import json
+
+    for build in ("GRCh37", "GRCh38"):
+        with contextlib.closing(
+            sqlite3.connect(enriched_data / f"clinvar.{build}.sqlite")
+        ) as conn:
+            conn.execute("UPDATE database_versions SET local_version_tag='iv:4'")
+            conn.commit()
+    (enriched_data / "config.toml").write_text(
+        "[sources]\ncadd = true\ngwas = false\nsnpedia = false\n", encoding="utf-8"
+    )
+    out = tmp_path / "outdated.json"
+    code, output = _run(enriched_data, out)
+    assert code == 0, output
+    result = json.loads(out.read_text(encoding="utf-8"))
+    assert next(a for a in result["sources"] if a["name"] == "clinvar")["reason"] == "outdated"
+    assert "clinvar" not in {a["name"] for a in result["annotators"]}
+    assert any(w["code"] == "clinvar_skipped" for w in result["report_warnings"])
+    assert not any(isinstance(a, ClinVarAnnotator) for a, _ in handles.connections.values())
     handles.assert_closed()
 
 

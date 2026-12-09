@@ -19,10 +19,7 @@ _ALIASES = [
     "symlink",
     "parent-symlink",
     "hardlink",
-    "legacy",
-    "legacy-link",
     "input-symlink",
-    "legacy-hardlink",
 ]
 
 
@@ -50,17 +47,9 @@ def _paths(tmp_path, kind, destination):
         destination = parent / destination.name
     elif kind == "hardlink":
         os.link(source, destination)
-    elif kind == "legacy":
-        source.unlink()
-        source = destination.with_name(destination.name + ".tmp")
-        source.write_bytes(_PAYLOAD)
-    elif kind == "legacy-link":
-        destination.with_name(destination.name + ".tmp").symlink_to(source.name)
     elif kind == "input-symlink":
         source.rename(destination)
         source.symlink_to(destination.name)
-    elif kind == "legacy-hardlink":
-        os.link(source, destination.with_name(destination.name + ".tmp"))
     return source, destination
 
 
@@ -76,7 +65,7 @@ def _forbid_cache_mutation(monkeypatch):
     return calls
 
 
-@pytest.mark.parametrize("command", ["analyze", "methylation", "pharmacogenomics"])
+@pytest.mark.parametrize("command", ["analyze"])
 @pytest.mark.parametrize("report_format", ["json", "html"])
 @pytest.mark.parametrize("kind", _ALIASES)
 def test_report_alias_refused_before_cache_setup(
@@ -141,9 +130,7 @@ def test_complete_report_and_vcf_set_checked_before_setup(tmp_path, monkeypatch)
     assert source.read_bytes() == before
 
 
-@pytest.mark.parametrize(
-    "command", [["analyze"], ["methylation"], ["pharmacogenomics"], ["export", "plink"]]
-)
+@pytest.mark.parametrize("command", [["analyze"], ["export", "plink"]])
 def test_output_help_describes_input_alias_refusal(command):
     result = CliRunner().invoke(main, [*command, "--help"])
     assert result.exit_code == 0

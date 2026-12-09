@@ -12,6 +12,7 @@ import re
 import shutil
 import sqlite3
 import zipfile
+from collections import Counter
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, NamedTuple
@@ -23,10 +24,16 @@ from allelix.annotators.base import (
     variant_locus,
 )
 from allelix.annotators.rare_alleles import prune_rare_alleles
+from allelix.databases import gwas_genome_af_loader as genome_af_pins
 from allelix.databases.cache_state import CacheState, CacheStatus, cache_state, connect_readonly
+from allelix.databases.gwas_genome_af_loader import (
+    GWAS_GENOME_AF_DB_FILENAME,
+    GwasGenomeAfCache,
+)
 from allelix.databases.gwas_loader import (
     _CATEGORIZER_VERSION,
     _REQUIRED_GWAS_COLUMNS,
+    _REQUIRED_GWAS_VOTE_COLUMNS,
     GWAS_CATALOG_URL,
     GWAS_DB_FILENAME,
     GWAS_MIN_ROWS,
@@ -39,12 +46,12 @@ from allelix.databases.gwas_loader import (
 )
 from allelix.databases.loader_utils import check_zip_expansion
 from allelix.databases.manager import (
-    _ensure_local_version_tag_column,
     download,
     get_database_info,
     head_request_headers,
     http_signal,
-    parse_baked_version,
+    last_probe_failure_reason,
+    verify_file_hash,
 )
 from allelix.databases.staging import owned_directory
 from allelix.models import NO_CALL_MARKER, Annotation, diploid_label
@@ -272,13 +279,15 @@ class GWASCatalogAnnotator(Annotator):
         filter_traits: bool = True,
         forward_site_provider: ForwardSiteProvider | None = None,
         rare_allele_provider: RareAlleleProvider | None = None,
+        gnomad_enabled: bool = True,
     ) -> None:
         """Initialize with path to the data directory.
 
         ``forward_site_provider`` gives each rsID's forward alleles on a
         build (``RsidIdentityAnnotator.forward_sites``) for reading risk
         alleles on the forward strand. ``None`` compares them as
-        written (tests, standalone use).
+        written (tests, standalone use). ``gnomad_enabled`` gates companion
+        ``gwas_genome_af.sqlite`` downloads and lookups (ADR-0067, ADR-0074).
         """
         super().__init__(data_dir)
         self._db_path = data_dir / GWAS_DB_FILENAME
@@ -286,9 +295,94 @@ class GWASCatalogAnnotator(Annotator):
         self._filter_traits = filter_traits
         self._forward_site_provider = forward_site_provider
         self._rare_allele_provider = rare_allele_provider
+        self._gnomad_enabled = gnomad_enabled
+        self._genome_af_cache: GwasGenomeAfCache | None = (
+            GwasGenomeAfCache(data_dir) if gnomad_enabled else None
+        )
         self._strand_abstained = dict.fromkeys(
             (*STRAND_ABSTAIN_REASONS, STRAND_FORWARD_CONFLICT), 0
         )
+
+    @property
+    def genome_af_cache(self) -> GwasGenomeAfCache | None:
+        """Companion whole-genome AF cache, or None when gnomAD is disabled (ADR-0067)."""
+        return self._genome_af_cache
+
+    @property
+    def rare_allele_provider(self) -> RareAlleleProvider | None:
+        """Rare-allele provider used for multi-allelic strand pruning, or None."""
+        return self._rare_allele_provider
+
+    def _needs_companion_download(self) -> bool:
+        """True when gnomAD is enabled, a companion pin is published, and it is not ready."""
+        return (
+            self._gnomad_enabled
+            and self._genome_af_cache is not None
+            and genome_af_pins.is_published()
+            and not self._genome_af_cache.cache_status().ready
+        )
+
+    def needs_companion_update(self) -> bool:
+        """True when the companion ``gwas_genome_af.sqlite`` cache needs to be installed."""
+        return self._needs_companion_download()
+
+    def companion_write_destinations(self) -> tuple[Path, ...]:
+        """Files written by ``setup_companion()`` when repairing only the companion cache."""
+        if self._gnomad_enabled and genome_af_pins.is_published():
+            return (self.data_dir / GWAS_GENOME_AF_DB_FILENAME,)
+        return ()
+
+    def setup_destinations(self) -> tuple[Path, ...]:
+        """Cache files managed by GWAS (plus ``gwas_genome_af.sqlite`` when gnomAD is enabled)."""
+        if self._gnomad_enabled:
+            return (self._db_path, self.data_dir / GWAS_GENOME_AF_DB_FILENAME)
+        return (self._db_path,)
+
+    def setup_write_destinations(self, *, force: bool = False) -> tuple[Path, ...]:
+        """Files ``setup()`` will actually write or replace on this run."""
+        if force:
+            if self._gnomad_enabled and genome_af_pins.is_published():
+                return (self._db_path, self.data_dir / GWAS_GENOME_AF_DB_FILENAME)
+            return (self._db_path,)
+        dests: list[Path] = [self._db_path]
+        if self._needs_companion_download():
+            dests.append(self.data_dir / GWAS_GENOME_AF_DB_FILENAME)
+        return tuple(dests)
+
+    def _check_companion_wal(self) -> None:
+        """Fail closed before downloading if the companion cache is stuck in WAL mode."""
+        if (
+            self._gnomad_enabled
+            and self._genome_af_cache is not None
+            and genome_af_pins.is_published()
+        ):
+            comp_status = self._genome_af_cache.cache_status()
+            if comp_status.state in (CacheState.WAL, CacheState.READONLY_WAL):
+                msg = (
+                    f"{comp_status.path} is still in WAL mode and could not be converted; "
+                    "nothing was downloaded."
+                )
+                raise RuntimeError(msg)
+
+    def setup_companion(self) -> None:
+        """Download, verify SHA-256, and install ``gwas_genome_af.sqlite``."""
+        if not self._gnomad_enabled or not genome_af_pins.is_published():
+            return
+        self._check_companion_wal()
+        url = genome_af_pins.GWAS_GENOME_AF_CACHE_URL
+        sha256 = genome_af_pins.GWAS_GENOME_AF_EXPECTED_SHA256
+        with owned_directory(self.data_dir, "gwas") as staging:
+            gz_path = staging / f"{GWAS_GENOME_AF_DB_FILENAME}.gz"
+            download(url, gz_path)
+            verify_file_hash(gz_path, "sha256", sha256)
+            if self._genome_af_cache is not None:
+                self._genome_af_cache.close()
+            genome_af_pins.install_prebuilt_cache(
+                gz_path,
+                self.data_dir / GWAS_GENOME_AF_DB_FILENAME,
+                source_url=url,
+                remote_signal=genome_af_pins.signal(sha256),
+            )
 
     def _connection(self) -> sqlite3.Connection:
         if self._conn is None:
@@ -298,16 +392,20 @@ class GWASCatalogAnnotator(Annotator):
     def setup(self, *, force: bool = False) -> None:
         """Download GWAS Catalog associations ZIP, extract TSV, and ingest.
 
-        ``force`` (``db update --force``) refreshes when the freshness signal
-        is unavailable. The source publishes no checksum, so the download's
-        checks (TLS, Content-Length, row floor) are the same either way; no
-        signal is stored, so the next ordinary update refreshes again.
+        Always refreshes ``gwas.sqlite`` and, when gnomAD is enabled and a
+        companion pin is published, installs or refreshes ``gwas_genome_af.sqlite``
+        as needed (ADR-0074). Callers wanting companion-only repair without
+        re-downloading EBI invoke ``setup_companion()`` directly.
         """
+        if force or self._needs_companion_download():
+            self._check_companion_wal()
         url = GWAS_CATALOG_URL
         signal = self.fetch_remote_signal()
         if signal is None and not force:
+            why = getattr(self, "last_freshness_error", None)
+            detail = f" ({why})" if why else ""
             msg = (
-                "cannot verify remote freshness signal. "
+                f"cannot verify remote freshness signal{detail}. "
                 "Refresh aborted to avoid persisting an incomplete cache stamp. "
                 "Retry, or pass --force if you accept that next `db update` "
                 "will re-download to re-establish the signal."
@@ -333,6 +431,7 @@ class GWASCatalogAnnotator(Annotator):
                 check_zip_expansion(zf, [zf.getinfo(tsv_names[0])], zip_path.name)
                 extracted = Path(zf.extract(tsv_names[0], staging / "extracted"))
                 extracted.rename(tsv_path)
+            self.close()
             load_gwas_tsv(
                 tsv_path,
                 self._db_path,
@@ -347,6 +446,8 @@ class GWASCatalogAnnotator(Annotator):
             # as this cache's source. The table is published after the
             # cache, never before: ``prepare_cache`` relies on that order.
             os.replace(tsv_path, self.data_dir / GWAS_TSV_FILENAME)
+        if force or self._needs_companion_download():
+            self.setup_companion()
 
     def reference_call_rsids(self) -> Iterable[str]:
         """Every rsID with a row here, streamed (ADR-0064); none when the cache is not ready."""
@@ -355,9 +456,45 @@ class GWASCatalogAnnotator(Annotator):
         rows = self._connection().execute("SELECT DISTINCT rsid FROM gwas_associations")
         return (rsid for (rsid,) in rows if rsid)
 
+    def reference_block_allele_masks(self) -> Iterable[tuple[str, int]]:
+        """Stream ``(rsid, ref_base_mask)`` for ref-actionable GWAS SNV sites (ADR-0075)."""
+        if not self.is_ready():
+            return ()
+        from allelix.annotators.base import REF_ALL_MASK, REF_PAIR_MASK
+
+        rows = self._connection().execute(
+            "SELECT DISTINCT rsid, risk_allele FROM gwas_associations"
+        )
+
+        def _iter() -> Iterator[tuple[str, int]]:
+            pair_get = REF_PAIR_MASK.get
+            for rsid, risk_allele in rows:
+                if not rsid:
+                    continue
+                if risk_allele is None:
+                    yield (rsid, REF_ALL_MASK)
+                    continue
+                mask = pair_get(risk_allele)
+                if mask is not None:
+                    yield (rsid, mask)
+                    continue
+                ra = risk_allele.strip().upper()
+                if not ra or ra == "?":
+                    yield (rsid, REF_ALL_MASK)
+                elif (mask := pair_get(ra)) is not None:
+                    yield (rsid, mask)
+
+        return _iter()
+
     def is_ready(self) -> bool:
         """Return True when the local GWAS cache exists and has current schema."""
         return self.cache_status().ready
+
+    def is_update_ready(self) -> bool:
+        """True when ``gwas.sqlite`` and (if enabled & pinned) companion AF cache are ready."""
+        if not self.is_ready():
+            return False
+        return not self._needs_companion_download()
 
     def cache_status(self) -> CacheStatus:
         """State of the GWAS cache: the categorizer tag and the columns (ADR-0048)."""
@@ -366,33 +503,38 @@ class GWASCatalogAnnotator(Annotator):
             "gwas",
             tag=f"cv:{_CATEGORIZER_VERSION}",
             tables=("gwas_associations",),
-            columns={"gwas_associations": _REQUIRED_GWAS_COLUMNS},
+            columns={
+                "gwas_associations": _REQUIRED_GWAS_COLUMNS,
+                "gwas_direction_votes": _REQUIRED_GWAS_VOTE_COLUMNS,
+            },
         )
+
+    def update_cache_status(self) -> CacheStatus:
+        """WAL/READONLY_WAL preflight status across primary and enabled companion caches."""
+        status = self.cache_status()
+        if status.state in (CacheState.WAL, CacheState.READONLY_WAL):
+            return status
+        if (
+            self._gnomad_enabled
+            and self._genome_af_cache is not None
+            and genome_af_pins.is_published()
+        ):
+            comp = self._genome_af_cache.cache_status()
+            if comp.state in (CacheState.WAL, CacheState.READONLY_WAL):
+                return comp
+        return status
 
     def prepare_cache(self) -> bool:
         """Bring an outdated cache up to date without the network (ADR-0048).
 
-        1. No tag (legacy cache or ``|cv:`` still in ``remote_signal``):
-           one-shot migration via ``_stamp_existing_gwas_cache``.
-        2. Stale tag (categorizer bumped): re-ingest from the cached TSV
-           if it is still on disk and is the table this cache was built
-           from (its ``content_hash``). The rebuilt cache keeps the signal
-           and hash read with it, so its rows and stamp describe one
-           source. A table from another refresh is not read; ``db update``
-           then downloads again. The stamp is read after the table is
-           copied, so a cache built before 2.6.0, which records no hash,
-           re-ingests its own table with its own signal.
+        When the categorizer version has bumped, re-ingest from the cached TSV
+        if it is still on disk and matches the table this cache was built from
+        (its ``content_hash``). The rebuilt cache keeps the signal and hash
+        read with it, so its rows and stamp describe one source. A table from
+        another refresh is not read; ``db update`` then downloads again.
         """
         if self.cache_status().state is not CacheState.OUTDATED:
             return False
-        info = get_database_info(self._db_path, "gwas")
-        if (
-            info is not None
-            and not info.get("local_version_tag")
-            and _stamp_existing_gwas_cache(self._db_path)
-            and self.cache_status().ready
-        ):
-            return True
         tsv_path = self.data_dir / GWAS_TSV_FILENAME
         if not tsv_path.exists():
             return False
@@ -423,6 +565,7 @@ class GWASCatalogAnnotator(Annotator):
                     "GWAS categorizer changed — re-ingesting from cached TSV...",
                     flush=True,
                 )
+                self.close()
                 load_gwas_tsv(
                     source,
                     self._db_path,
@@ -461,17 +604,24 @@ class GWASCatalogAnnotator(Annotator):
             return None
 
     def close(self) -> None:
-        """Close the SQLite connection if open."""
+        """Close the SQLite connections if open."""
         if self._conn is not None:
             self._conn.close()
             self._conn = None
+        if self._genome_af_cache is not None:
+            self._genome_af_cache.close()
 
     def fetch_remote_signal(self) -> str | None:
         """Probe the GWAS Catalog URL for its ETag and Last-Modified (ADR-0012)."""
+        self.last_freshness_error: str | None = None
         headers = head_request_headers(GWAS_CATALOG_URL)
         if headers is None:
+            self.last_freshness_error = last_probe_failure_reason()
             return None
-        return http_signal(headers)
+        signal = http_signal(headers)
+        if signal is None:
+            self.last_freshness_error = "answered without a freshness header"
+        return signal
 
     def cached_remote_signal(self) -> str | None:
         """Return the remote signal stored during the last successful ingest."""
@@ -521,16 +671,23 @@ class GWASCatalogAnnotator(Annotator):
             return []
 
         sql = (
-            "SELECT risk_allele, trait, p_value, pvalue_mlog, or_beta, ci_text, gene, "
-            "study_accession, pubmed_id, trait_category, mapped_trait_uri "
+            "SELECT risk_allele, trait, p_value, pvalue_mlog, or_beta, or_or_beta_text, ci_text, "
+            "gene, study_accession, pubmed_id, trait_category, mapped_trait_uri, "
+            "odds_raising_count "
             "FROM gwas_associations WHERE rsid = ?"
         )
-        rows = self._connection().execute(sql, (variant.rsid,)).fetchall()
+        conn = self._connection()
+        rows = conn.execute(sql, (variant.rsid,)).fetchall()
         if not rows:
             return []
+        vote_rows = conn.execute(
+            "SELECT group_kind, group_value, risk_allele, odds_raising_count "
+            "FROM gwas_direction_votes WHERE rsid = ?",
+            (variant.rsid,),
+        ).fetchall()
         sites = self._forward_sites({variant.rsid}, variant.build)
         rare = self._rare_alleles({variant.rsid}, variant.build) if sites else {}
-        return list(self._annotations_for(variant, rows, sites, rare))
+        return list(self._annotations_for(variant, rows, sites, rare, vote_rows=vote_rows))
 
     def batch_annotate(self, variants: Iterable[Variant]) -> Iterator[Annotation]:
         """Bulk-annotate via chunked ``WHERE rsid IN (...)`` queries.
@@ -558,13 +715,29 @@ class GWASCatalogAnnotator(Annotator):
             chunk = rsids[start : start + _BATCH_CHUNK]
             placeholders = ",".join("?" * len(chunk))
             cursor = conn.execute(
-                f"SELECT rsid, risk_allele, trait, p_value, pvalue_mlog, or_beta, ci_text, gene, "
-                f"study_accession, pubmed_id, trait_category, mapped_trait_uri "
+                f"SELECT rsid, risk_allele, trait, p_value, pvalue_mlog, or_beta, "
+                f"or_or_beta_text, ci_text, gene, study_accession, pubmed_id, trait_category, "
+                f"mapped_trait_uri, odds_raising_count "
                 f"FROM gwas_associations WHERE rsid IN ({placeholders})",
                 chunk,
             )
             for row in cursor:
                 rows_by_rsid.setdefault(row[0], []).append(row[1:])
+
+        votes_by_rsid: dict[str, list[tuple[str, str, str, int]]] = {}
+        matched_rsids = list(rows_by_rsid)
+        for start in range(0, len(matched_rsids), _BATCH_CHUNK):
+            chunk = matched_rsids[start : start + _BATCH_CHUNK]
+            placeholders = ",".join("?" * len(chunk))
+            vcur = conn.execute(
+                f"SELECT rsid, group_kind, group_value, risk_allele, odds_raising_count "
+                f"FROM gwas_direction_votes WHERE rsid IN ({placeholders})",
+                chunk,
+            )
+            for vrow in vcur:
+                votes_by_rsid.setdefault(vrow[0], []).append(
+                    (vrow[1], vrow[2], vrow[3], int(vrow[4]))
+                )
 
         sites_by_build: dict[str, dict[str, ForwardSite] | None] = {}
         rare_by_build: dict[str, dict[str, frozenset[str]]] = {}
@@ -583,7 +756,11 @@ class GWASCatalogAnnotator(Annotator):
             if not rows:
                 continue
             yield from self._annotations_for(
-                variant, rows, sites_by_build[variant.build], rare_by_build[variant.build]
+                variant,
+                rows,
+                sites_by_build[variant.build],
+                rare_by_build[variant.build],
+                vote_rows=votes_by_rsid.get(variant.rsid, ()),
             )
 
     def _annotations_for(
@@ -592,6 +769,8 @@ class GWASCatalogAnnotator(Annotator):
         rows: list[tuple],
         sites: dict[str, ForwardSite] | None,
         rare: dict[str, frozenset[str]],
+        *,
+        vote_rows: Iterable[tuple[str, str, str, int]] = (),
     ) -> Iterator[Annotation]:
         """The annotations of one call from its rsID's association rows.
 
@@ -609,7 +788,18 @@ class GWASCatalogAnnotator(Annotator):
         else:
             forward = forward_alleles_at_call(variant, sites) if sites is not None else None
             forward = prune_rare_alleles(forward, rare.get(variant.rsid, frozenset()), variant)
-        conflicted = _forward_conflicts(rows, forward if sites is not None else None, sites)
+        conflict_winners = _direction_winners_runtime(
+            rows, forward if sites is not None else None, sites, vote_rows=vote_rows
+        )
+        biallelic_forward: frozenset[str] = (
+            forward
+            if (sites is not None and forward is not None and len(forward) == 2)
+            else frozenset()
+        )
+        deduped: dict[
+            tuple[str, str | frozenset[str] | None, str],
+            tuple[tuple[int, float, str, str], Annotation],
+        ] = {}
         for row in rows:
             (
                 risk_allele,
@@ -617,23 +807,27 @@ class GWASCatalogAnnotator(Annotator):
                 p_value,
                 pvalue_mlog,
                 or_beta,
+                or_or_beta_text,
                 ci_text,
                 gene,
                 study_accession,
                 pubmed_id,
                 trait_category,
                 mapped_trait_uri,
+                _odds_raising_count,
             ) = row
             effective_mlog = _effective_mlog(p_value, pvalue_mlog)
+            raw_risk_allele = risk_allele
 
-            if (
-                _raises_odds(risk_allele, or_beta, ci_text)
-                and _trait_group(mapped_trait_uri, trait) in conflicted
-            ):
-                # Rows of one variant and trait that read as two forward
-                # alleles: none is assessed, whatever the genotype (2.8).
-                self._strand_abstained[STRAND_FORWARD_CONFLICT] += 1
-                continue
+            if _raises_odds(risk_allele, or_beta, ci_text):
+                group = _trait_group(mapped_trait_uri, trait)
+                if group in conflict_winners:
+                    resolved = _resolve_forward_allele_silent(
+                        risk_allele, forward if sites is not None else None, sites
+                    )
+                    if resolved is not None and resolved != conflict_winners[group]:
+                        self._strand_abstained[STRAND_FORWARD_CONFLICT] += 1
+                        continue
 
             if self._filter_traits and trait_category in _EXCLUDED_TRAIT_CATEGORIES:
                 continue
@@ -667,9 +861,21 @@ class GWASCatalogAnnotator(Annotator):
             phecode_suffix = f" (PheCode {phecode})" if phecode else ""
             p_str = f"p={format_gwas_pvalue(p_value, effective_mlog)}"
             gene_str = gene or "—"
+            direction, measure = _effect_direction(risk_allele, or_beta, ci_text)
+            effect_str = _format_gwas_effect(
+                or_beta, ci_text, measure, or_or_beta_text=or_or_beta_text
+            )
+            effect_part = f", {effect_str}" if effect_str else ""
+            strand_note = (
+                f", reported allele: {raw_risk_allele}"
+                if raw_risk_allele is not None
+                and risk_allele is not None
+                and raw_risk_allele != risk_allele
+                else ""
+            )
             description = (
                 f"GWAS Catalog: {clean_trait}{phecode_suffix} "
-                f"({p_str}, gene: {gene_str}){risk_note}"
+                f"({p_str}{effect_part}{strand_note}, gene: {gene_str}){risk_note}"
             )
 
             references: list[str] = []
@@ -678,7 +884,6 @@ class GWASCatalogAnnotator(Annotator):
             if study_accession:
                 references.append(f"gwas:{study_accession}")
 
-            direction, measure = _effect_direction(risk_allele, or_beta, ci_text)
             if proj is not None:
                 locus = (variant_locus(variant)[0], proj.snp_pos)
                 locus_ref: str | None = proj.ref_base
@@ -689,7 +894,7 @@ class GWASCatalogAnnotator(Annotator):
                 locus_ref = variant.ref
                 carried = (variant.allele1, variant.allele2)
                 record_key = None
-            yield Annotation(
+            ann = Annotation(
                 source=self.name,
                 rsid=variant.rsid,
                 significance="gwas_association",
@@ -713,7 +918,28 @@ class GWASCatalogAnnotator(Annotator):
                 phecode=phecode,
                 effect_direction=direction,
                 effect_measure=measure,
+                gwas_biallelic_alleles=biallelic_forward
+                if risk_allele is not None
+                else frozenset(),
             )
+            # Post-carrier deduplication (ADR-0074 section 3):
+            # - Resolved biallelic {REF, ALT} sites: collapse carried opposite-allele
+            #   rows on (rsid, frozenset({REF, ALT}), trait) keeping original allele/effect.
+            # - Multi-allelic, standalone, or risk_allele IS NULL: key on resolved allele.
+            dedup_key: tuple[str, str | frozenset[str] | None, str] = (
+                (variant.rsid, biallelic_forward, trait)
+                if (biallelic_forward and risk_allele is not None)
+                else (variant.rsid, risk_allele, trait)
+            )
+            rank = _gwas_row_rank(
+                effective_mlog, p_value, risk_allele or "", study_accession or ""
+            )
+            existing = deduped.get(dedup_key)
+            if existing is None or rank < existing[0]:
+                deduped[dedup_key] = (rank, ann)
+
+        for _, ann in deduped.values():
+            yield ann
 
 
 class _PaddedProjection(NamedTuple):
@@ -830,70 +1056,139 @@ def _trait_group(mapped_trait_uri: str | None, trait: str) -> tuple[str, str]:
     return ("uri", mapped_trait_uri) if mapped_trait_uri else ("trait", trait)
 
 
-def _forward_conflicts(
-    rows: list[tuple], forward: frozenset[str] | None, sites: dict[str, ForwardSite] | None
-) -> set[tuple[str, str]]:
-    """The vote groups whose odds-raising rows read as two different forward alleles.
+def _gwas_row_rank(
+    effective_mlog: float | None,
+    p_value: float | None,
+    risk_allele: str,
+    study_accession: str,
+) -> tuple[int, float, str, str]:
+    """Lower tuple sorts first (most significant GWAS row wins post-carrier dedup)."""
+    if effective_mlog is not None and math.isfinite(effective_mlog):
+        return (0, -effective_mlog, risk_allele, study_accession)
+    if p_value is not None and math.isfinite(p_value) and p_value > 0:
+        return (0, math.log10(p_value), risk_allele, study_accession)
+    return (1, 0.0, risk_allele, study_accession)
 
-    Read for every row before any carrier check or row choice, so no
-    genotype can be told that both alleles of one site raise the odds of one
-    trait. A row whose strand reading abstains stands for no allele; rows
-    that do not raise the odds (`_raises_odds`) take no part. Without an
-    identity table (``sites`` None) the alleles are compared as written.
+
+def _resolve_forward_allele_silent(
+    risk_allele: str | None,
+    forward: frozenset[str] | None,
+    sites: dict[str, ForwardSite] | None,
+) -> str | None:
+    """Resolve ``risk_allele`` onto the forward strand without mutating abstention counters."""
+    if risk_allele is None:
+        return None
+    if sites is None:
+        return risk_allele
+    if not forward:
+        return None
+    reading = forward_strand_reading((risk_allele,), forward)
+    if reading == STRAND_DIRECT:
+        return risk_allele
+    if reading == STRAND_COMPLEMENT:
+        return complement(risk_allele)
+    return None
+
+
+def _format_gwas_effect(
+    or_beta: float | None,
+    ci_text: str | None,
+    measure: str,
+    *,
+    or_or_beta_text: str | None = None,
+) -> str:
+    """Format the study's author-reported effect size and CI text verbatim."""
+    ci = (ci_text or "").strip()
+    raw_val = (or_or_beta_text or "").strip()
+    if raw_val:
+        val = raw_val
+    elif or_beta is not None and math.isfinite(or_beta):
+        val = f"{or_beta:g}"
+    else:
+        return ci
+    if measure == EFFECT_ODDS_RATIO:
+        label = f"OR={val}"
+    elif measure == EFFECT_BETA:
+        label = f"beta={val}"
+    else:
+        label = f"effect={val}"
+    return f"{label} {ci}" if ci else label
+
+
+def _direction_winners_runtime(
+    rows: list[tuple],
+    forward: frozenset[str] | None,
+    sites: dict[str, ForwardSite] | None,
+    *,
+    vote_rows: Iterable[tuple[str, str, str, int]] = (),
+) -> dict[tuple[str, str], str | None]:
+    """Per-vote-group strict majority forward allele on biallelic sites (ADR-0074).
+
+    Returns a mapping ONLY for vote groups where at least two distinct forward
+    alleles carry odds-raising (``OR > 1``) votes:
+    - ``winner`` (str): strict majority forward allele (minority rows abstain).
+    - ``None``: tie at the top (all odds-raising rows in the group abstain).
+
+    Authoritative vote counts come from ``gwas_direction_votes`` (``vote_rows``),
+    populated independently of display-row ``(rsid, risk_allele, trait)`` dedup so
+    a stronger study on one mapped URI cannot erase votes on another. Falls back
+    to ``rows`` when ``vote_rows`` is empty (synthetic unit tests inserting
+    directly into ``gwas_associations``).
+
+    Resolved ``>= 3``-allele sites return ``{}`` so distinct non-REF risk ALTs
+    (*ABO*, *APOE*, *HLA*) are not suppressed as biallelic conflicts.
     """
-    seen: dict[tuple[str, str], set[str]] = {}
-    for risk_allele, trait, _p, _mlog, or_beta, ci_text, *_rest, mapped_trait_uri in rows:
-        if not _raises_odds(risk_allele, or_beta, ci_text):
+    if sites is not None and (forward is None or len(forward) >= 3):
+        return {}
+    raw_votes: dict[tuple[tuple[str, str], str], int] = {}
+    for group_kind, group_value, raw_allele, count in vote_rows:
+        if not raw_allele or count <= 0:
             continue
-        allele = risk_allele
-        if sites is not None:
-            reading = forward_strand_reading((risk_allele,), forward) if forward else None
-            if reading == STRAND_DIRECT:
-                allele = risk_allele
-            elif reading == STRAND_COMPLEMENT:
-                allele = complement(risk_allele)
-            else:
-                continue
-        seen.setdefault(_trait_group(mapped_trait_uri, trait), set()).add(allele)
-    return {group for group, alleles in seen.items() if len(alleles) > 1}
+        key = ((group_kind, group_value), raw_allele)
+        if count > raw_votes.get(key, 0):
+            raw_votes[key] = count
 
+    synthetic_votes: Counter[tuple[tuple[str, str], str]] = Counter()
+    for (
+        risk_allele,
+        trait,
+        _p,
+        _mlog,
+        or_beta,
+        _or_text,
+        ci_text,
+        *_rest,
+        mapped_trait_uri,
+        or_count,
+    ) in rows:
+        if risk_allele is None:
+            continue
+        group = _trait_group(mapped_trait_uri, trait)
+        key = (group, risk_allele)
+        if key in raw_votes:
+            continue
+        if or_count and or_count > 0:
+            if or_count > raw_votes.get(key, 0):
+                raw_votes[key] = or_count
+        elif _raises_odds(risk_allele, or_beta, ci_text):
+            synthetic_votes[key] += 1
 
-def _stamp_existing_gwas_cache(db_path: Path) -> bool:
-    """One-shot migration: stamp ``local_version_tag`` on a GWAS cache.
+    merged_raw: dict[tuple[tuple[str, str], str], int] = dict(raw_votes)
+    for key, count in synthetic_votes.items():
+        if key not in merged_raw:
+            merged_raw[key] = count
 
-    Handles legacy caches with ``|cv:N`` baked into ``remote_signal``
-    by moving the tag and cleaning the signal, but only when ``N`` is the
-    current categorizer version. A cache without the marker, or with
-    another ``N``, has unknown or old data: it is left unstamped and the
-    caller re-ingests or re-downloads it. Returns True if the current
-    categorizer version is now stamped.
-    """
-    if not db_path.exists():
-        return False
-    tag = f"cv:{_CATEGORIZER_VERSION}"
-    try:
-        with contextlib.closing(sqlite3.connect(db_path)) as conn:
-            _ensure_local_version_tag_column(conn)
-            row = conn.execute(
-                "SELECT remote_signal, local_version_tag FROM database_versions WHERE name='gwas'"
-            ).fetchone()
-            if not row:
-                return False
-            sig, existing_tag = row
-            if existing_tag == tag:
-                return True
-            if existing_tag is not None:
-                return False
-            if parse_baked_version(sig, "cv") != _CATEGORIZER_VERSION:
-                return False
-            clean_signal = (sig or "").split("|cv:")[0]
-            conn.execute(
-                "UPDATE database_versions "
-                "SET remote_signal = ?, local_version_tag = ? "
-                "WHERE name = 'gwas'",
-                (clean_signal, tag),
-            )
-            conn.commit()
-        return True
-    except (sqlite3.OperationalError, sqlite3.DatabaseError):
-        return False
+    group_votes: dict[tuple[str, str], Counter[str]] = {}
+    for (group, raw_allele), count in merged_raw.items():
+        resolved = _resolve_forward_allele_silent(raw_allele, forward, sites)
+        if resolved is None:
+            continue
+        group_votes.setdefault(group, Counter())[resolved] += count
+
+    winners: dict[tuple[str, str], str | None] = {}
+    for group, counts in group_votes.items():
+        if len(counts) <= 1:
+            continue
+        ranked = counts.most_common(2)
+        winners[group] = ranked[0][0] if ranked[0][1] > ranked[1][1] else None
+    return winners

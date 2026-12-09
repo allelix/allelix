@@ -183,6 +183,11 @@ def _data_dir(root: Path, build_clinvar, mock_pharmgkb_dir: Path, mock_gwas_tsv:
 
 
 def _snapshot(directory: Path) -> dict[str, tuple[int, int, str]]:
+    import sys
+
+    from allelix.databases.staging import WIN32_LOCK_FILENAME
+
+    ignored = {WIN32_LOCK_FILENAME} if sys.platform == "win32" else set()
     return {
         p.name: (
             p.stat().st_size,
@@ -190,6 +195,7 @@ def _snapshot(directory: Path) -> dict[str, tuple[int, int, str]]:
             hashlib.sha256(p.read_bytes()).hexdigest(),
         )
         for p in sorted(directory.iterdir())
+        if p.name not in ignored
     }
 
 
@@ -693,7 +699,14 @@ class TestInstaller:
         path = _alphamissense(tmp_path / "alphamissense.sqlite", wal=True)
         _prepare_caches([], tmp_path)
         assert not is_wal(path)
-        assert sorted(p.name for p in tmp_path.iterdir()) == ["alphamissense.sqlite"]
+        import sys
+
+        from allelix.databases.staging import WIN32_LOCK_FILENAME
+
+        ignored = {WIN32_LOCK_FILENAME} if sys.platform == "win32" else set()
+        assert sorted(p.name for p in tmp_path.iterdir() if p.name not in ignored) == [
+            "alphamissense.sqlite"
+        ]
 
     def test_update_step_leaves_a_read_only_directory_alone(self, tmp_path: Path) -> None:
         from allelix.cli._helpers import _prepare_caches
@@ -730,13 +743,6 @@ class TestSchemaChecksReadOnly:
 
         path = tmp_path / "gwas.sqlite"
         load_gwas_tsv(mock_gwas_tsv, path, source_url="test://")
-        self._check(path, schema_is_current, connects)
-
-    def test_pharmgkb(self, tmp_path: Path, mock_pharmgkb_dir: Path, connects: list[str]) -> None:
-        from allelix.databases.pharmgkb_loader import load_pharmgkb_tsv, schema_is_current
-
-        path = tmp_path / "pharmgkb.sqlite"
-        load_pharmgkb_tsv(mock_pharmgkb_dir, path, source_url="test://")
         self._check(path, schema_is_current, connects)
 
 

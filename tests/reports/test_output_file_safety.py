@@ -37,7 +37,7 @@ def _result(source):
 
 
 @pytest.mark.parametrize("writer", [render_json, render_html])
-@pytest.mark.parametrize("alias", ["direct", "symlink", "hardlink", "legacy", "input-symlink"])
+@pytest.mark.parametrize("alias", ["direct", "symlink", "hardlink", "input-symlink"])
 def test_direct_renderer_rejects_input_alias(tmp_path, writer, alias):
     source, output = tmp_path / "input.txt", tmp_path / "report.json"
     source.write_text("synthetic input", encoding="utf-8")
@@ -47,12 +47,9 @@ def test_direct_renderer_rejects_input_alias(tmp_path, writer, alias):
         output.symlink_to(source.name)
     elif alias == "hardlink":
         os.link(source, output)
-    elif alias == "input-symlink":
+    else:
         source.rename(output)
         source.symlink_to(output.name)
-    else:
-        source.rename(output.with_name(output.name + ".tmp"))
-        source = output.with_name(output.name + ".tmp")
     before = source.read_bytes()
     with pytest.raises(ValueError, match=r"alias.*input|input.*alias"):
         writer(_result(source), output_path=output)

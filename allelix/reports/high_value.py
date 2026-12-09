@@ -5,7 +5,7 @@
 Loads a list of clinically important SNPs from a YAML data file and
 scans parsed variants for no-calls on those positions. When a
 high-value SNP is a no-call, the scanner produces a warning that
-surfaces in ``stats``, ``analyze``, and focused reports.
+surfaces in ``stats`` and ``analyze`` reports.
 
 The loader supports merging multiple YAML files (built-in first, then
 user-provided overrides keyed by rsid) so custom high-value lists can

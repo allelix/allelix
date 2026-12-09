@@ -18,7 +18,7 @@ runs on a 1 GB machine:
    and paired across builds, and the rows written to
    ``rsid_identity.sqlite`` (optionally gzipped, with its SHA-256).
 
-``bash``, ``curl`` and ``gzip`` must be on PATH. The work directory is deleted at
+``curl`` (for URLs) and ``gzip`` must be on PATH. The work directory is deleted at
 the end unless ``--keep-work`` is given.
 
 Usage (one command line):
@@ -108,29 +108,70 @@ def _progress(lines: Iterator[str], label: str) -> Iterator[str]:
 
 
 def filter_source(source: str, bloom: RsidBloom, out_path: Path) -> None:
-    """Stream one dbSNP VCF (URL or path) through the Bloom filter into a TSV."""
-    bash = shutil.which("bash")
-    if bash is None:
-        raise SystemExit("bash is required on PATH to stream dbSNP; install Bash and retry.")
-    if source.startswith(("http://", "https://")):
-        # A redirect is followed only to HTTPS, as Allelix's own downloads are.
-        cmd = f"curl -sSfL --proto-redir =https --retry 5 '{source}' | gzip -dc"
-    else:
-        cmd = f"gzip -dc '{source}'"
+    """Stream one dbSNP VCF (HTTPS URL or local path) through the Bloom filter into a TSV."""
+    if source.startswith("http://"):
+        raise SystemExit(f"Refusing insecure http:// URL {source}; use https://")
+    gzip_bin = shutil.which("gzip")
+    if gzip_bin is None:
+        raise SystemExit("gzip is required on PATH to stream dbSNP; install gzip and retry.")
     label = source.rsplit("/", 1)[-1]
-    with (
-        subprocess.Popen(
-            [bash, "-o", "pipefail", "-c", cmd],
-            stdout=subprocess.PIPE,
-            text=True,
-            bufsize=1 << 20,
-        ) as proc,
-        out_path.open("w") as out,
-    ):
-        assert proc.stdout is not None
-        read, written = filter_dbsnp_stream(_progress(proc.stdout, label), bloom, out)
-    if proc.returncode != 0:
-        raise SystemExit(f"streaming {source} failed with exit code {proc.returncode}")
+    tmp_path = out_path.with_name(f"{out_path.name}.tmp")
+    try:
+        if source.startswith("https://"):
+            curl_bin = shutil.which("curl")
+            if curl_bin is None:
+                raise SystemExit("curl is required on PATH to stream dbSNP URLs; install curl.")
+            # Direct argv execution (no shell): enforce HTTPS on both initial URL and redirects.
+            curl_cmd = [
+                curl_bin,
+                "-sSfL",
+                "--proto",
+                "=https",
+                "--proto-redir",
+                "=https",
+                "--retry",
+                "5",
+                "--",
+                source,
+            ]
+            with (
+                subprocess.Popen(curl_cmd, stdout=subprocess.PIPE) as curl_proc,
+                subprocess.Popen(
+                    [gzip_bin, "-dc"],
+                    stdin=curl_proc.stdout,
+                    stdout=subprocess.PIPE,
+                    text=True,
+                    bufsize=1 << 20,
+                ) as gzip_proc,
+                tmp_path.open("w") as out,
+            ):
+                if curl_proc.stdout is not None and hasattr(curl_proc.stdout, "close"):
+                    curl_proc.stdout.close()
+                assert gzip_proc.stdout is not None
+                read, written = filter_dbsnp_stream(_progress(gzip_proc.stdout, label), bloom, out)
+            if curl_proc.returncode != 0 or gzip_proc.returncode != 0:
+                code = curl_proc.returncode if curl_proc.returncode != 0 else gzip_proc.returncode
+                raise SystemExit(f"streaming {source} failed with exit code {code}")
+        else:
+            with (
+                subprocess.Popen(
+                    [gzip_bin, "-dc", "--", source],
+                    stdout=subprocess.PIPE,
+                    text=True,
+                    bufsize=1 << 20,
+                ) as gzip_proc,
+                tmp_path.open("w") as out,
+            ):
+                assert gzip_proc.stdout is not None
+                read, written = filter_dbsnp_stream(_progress(gzip_proc.stdout, label), bloom, out)
+            if gzip_proc.returncode != 0:
+                raise SystemExit(
+                    f"streaming {source} failed with exit code {gzip_proc.returncode}"
+                )
+        tmp_path.replace(out_path)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
     logger.info("%s: %d lines read, %d candidates written to %s", label, read, written, out_path)
 
 
@@ -160,6 +201,10 @@ def main() -> None:
     work_dir.mkdir(parents=True, exist_ok=True)
     work_db = work_dir / "work.sqlite"
     try:
+        # Always start from a fresh work DB so --keep-work retries reuse the
+        # filtered candidate TSVs without appending duplicate placement rows.
+        for suffix in ("", "-wal", "-shm", "-journal"):
+            work_db.with_name(work_db.name + suffix).unlink(missing_ok=True)
         with contextlib.closing(sqlite3.connect(work_db)) as work:
             create_work_db(work)
             logger.info("rsID universe: %d", collect_universe(work, args.data_dir))
