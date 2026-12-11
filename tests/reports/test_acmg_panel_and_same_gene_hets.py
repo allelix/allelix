@@ -1791,3 +1791,32 @@ def test_same_gene_hets_display_label_and_allele_key_edge_branches() -> None:
         carried_alleles=("C", "C", "T", "-"),
     )
     assert annotation_vcf_allele_keys(ref_ann) == (("1", 200, "T", "C"),)
+
+
+def test_html_hides_acmg_toggle_when_no_acmg_findings_and_spanning_del_text(
+    tmp_path: Path,
+) -> None:
+    """HTML hides the ACMG SF filter toggle when zero findings belong to ACMG SF."""
+    from allelix.reports.high_value import _REASON_TEXT
+
+    assert _REASON_TEXT["spanning_deletion"] == "overlapped by a spanning deletion"
+
+    non_acmg_ann = _clinvar_ann(
+        rsid="rs1801133", gene="MTHFR", chrom="1", pos=11796321, ref="G", alt="A"
+    )
+    res = AnalysisResult(
+        file_path=tmp_path / "sample.vcf",
+        sample_id="S1",
+        parser_name="vcf",
+        parser_display_name="VCF",
+        build="GRCh38",
+        total_variants=1,
+        skipped_count=0,
+        annotators_used=[("clinvar", "20260101")],
+        annotations=[non_acmg_ann],
+    )
+    html_out = tmp_path / "methylation_report.html"
+    render_html(res, output_path=html_out)
+    html_text = html_out.read_text(encoding="utf-8")
+    assert 'id="acmg-filter"' not in html_text
+    assert 'id="variant-table"' in html_text

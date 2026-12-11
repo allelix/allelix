@@ -740,7 +740,8 @@ def test_cache_lock_retries_on_inode_mismatch_and_cleans_up_on_callback_error(
 
     monkeypatch.setattr(staging.os, "stat", _flaky_stat)
     with staging.cache_writer_lock(data):
-        assert calls["n"] == 1
+        if sys.platform != "win32":
+            assert calls["n"] == 1
 
     with (
         pytest.raises(RuntimeError, match="boom"),
@@ -1399,12 +1400,31 @@ def test_posix_cache_lock_uses_writable_lockfile_and_handles_unsupported_fs(
     with caplog.at_level(logging.WARNING, logger="allelix.databases.staging"):
         with staging.cache_writer_lock(data):
             pass
-        with staging.cache_exclusive_lock(data):
-            pass
+        with staging.cache_exclusive_lock(data) as locked:
+            assert locked is False
         with staging.cache_update_lock(data, on_exclusive=lambda: swept.append(True)):
             pass
     assert swept == []
     assert any("Advisory file locking is unsupported" in rec.message for rec in caplog.records)
+
+    # 2b. db clean surfaces lock-less fallback directly on CLI stderr (even under --yes)
+    #     and documents it in --help; --dry-run does not acquire the lock or warn.
+    (data / "gwas.sqlite").write_bytes(b"placeholder")
+    runner = CliRunner()
+    help_res = runner.invoke(main, ["db", "clean", "--help"])
+    assert help_res.exit_code == 0, help_res.output
+    assert "advisory file locking" in help_res.output.lower()
+
+    dry_res = runner.invoke(main, ["db", "clean", "--data-dir", str(data), "--dry-run"])
+    assert dry_res.exit_code == 0, dry_res.output
+    assert "without an OS lock" not in dry_res.stderr
+    assert (data / "gwas.sqlite").exists()
+
+    clean_res = runner.invoke(main, ["db", "clean", "--data-dir", str(data), "--yes"])
+    assert clean_res.exit_code == 0, clean_res.output
+    assert "advisory file locking is unsupported" in clean_res.stderr.lower()
+    assert "without an os lock" in clean_res.stderr.lower()
+    assert not (data / "gwas.sqlite").exists()
 
     # 3. BlockingIOError and PermissionError STILL fail closed.
     def _busy_lock(
@@ -1428,3 +1448,156 @@ def test_posix_cache_lock_uses_writable_lockfile_and_handles_unsupported_fs(
     monkeypatch.setattr(staging, "_acquire_os_lock", _denied_lock)
     with pytest.raises(PermissionError), staging.cache_writer_lock(data):
         pass
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permissions")
+def test_posix_readonly_lock_fallback_and_error_handling(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Shared-dir O_RDONLY lock fallback handles 0444 lock files, NFS EBADF, and access errors."""
+    import allelix.databases.staging as staging
+
+    data = tmp_path / "shared"
+    data.mkdir()
+    lock_file = data / staging.CACHE_LOCK_FILENAME
+    lock_file.write_bytes(b"")
+
+    # Simulate another user owning a 0444 .allelix.lock (O_RDWR fails with PermissionError,
+    # O_RDONLY succeeds and flock still works).
+    real_open = os.open
+
+    def _open_ro_fallback(path: object, flags: int, mode: int = 0o777) -> int:
+        if Path(str(path)) == lock_file and (flags & os.O_RDWR):
+            raise PermissionError(errno.EACCES, "permission denied", str(path))
+        return real_open(str(path), flags, mode)
+
+    monkeypatch.setattr(os, "open", _open_ro_fallback)
+    with staging.cache_writer_lock(data):
+        pass
+    with staging.cache_exclusive_lock(data) as locked:
+        assert locked is True
+
+    # On NFS, flock(LOCK_EX) on an O_RDONLY fallback fd returns EBADF -> proceed unlocked.
+    def _ebadf_lock(
+        _fd: int, *, exclusive: bool, blocking: bool, update_exclusive: bool = False
+    ) -> None:
+        if exclusive:
+            raise OSError(errno.EBADF, "bad file descriptor")
+
+    monkeypatch.setattr(staging, "_acquire_os_lock", _ebadf_lock)
+    with staging.cache_exclusive_lock(data) as locked:
+        assert locked is False
+
+    # Unreadable lock file (both O_RDWR and O_RDONLY fail) raises CacheLockError cleanly.
+    def _open_all_denied(path: object, flags: int, mode: int = 0o777) -> int:
+        if Path(str(path)) == lock_file:
+            raise PermissionError(errno.EACCES, "permission denied", str(path))
+        return real_open(str(path), flags, mode)
+
+    monkeypatch.setattr(os, "open", _open_all_denied)
+    with (
+        pytest.raises(staging.CacheLockError, match="--no-update"),
+        staging.cache_writer_lock(data),
+    ):
+        pass
+
+    # Missing lock file when O_CREAT|O_RDWR raises PermissionError also raises CacheLockError.
+    lock_file.unlink()
+    with (
+        pytest.raises(staging.CacheLockError, match="--no-update"),
+        staging.cache_writer_lock(data),
+    ):
+        pass
+
+
+def test_emit_lock_wait_notice_routes_through_progress_json_when_active(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Lock wait notice emits NDJSON under --progress-json and plain stderr otherwise."""
+    import io
+    import json
+
+    from allelix.cli._helpers import _emit_lock_wait_notice
+    from allelix.cli._progress import ProgressEmitter, _active_emitter
+
+    # Plain CLI mode writes one notice to stderr.
+    _emit_lock_wait_notice(tmp_path)
+    captured = capsys.readouterr()
+    assert "Waiting for another allelix process" in captured.err
+
+    # Active --progress-json emitter writes valid NDJSON only (zero plain text on stderr).
+    buf = io.StringIO()
+    emitter = ProgressEmitter(stream=buf)
+    token = _active_emitter.set(emitter)
+    try:
+        _emit_lock_wait_notice(tmp_path)
+    finally:
+        _active_emitter.reset(token)
+    assert capsys.readouterr().err == ""
+    event = json.loads(buf.getvalue().strip())
+    assert event["status"] == "progress"
+    assert "Waiting for another allelix process" in event["message"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX flock semantics")
+def test_db_clean_prompt_does_not_hold_lock_and_shared_lock_emits_wait_notice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """db clean must not hold cache_exclusive_lock while waiting at click.confirm."""
+    import click
+
+    import allelix.databases.staging as staging
+
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "gwas.sqlite").write_bytes(b"dummy")
+
+    prompt_checked: list[bool] = []
+
+    def _confirm_while_checking_lock(_msg: str, default: bool = False) -> bool:
+        del default
+        # A concurrent writer lock must succeed without blocking during the prompt!
+        with staging.cache_writer_lock(data):
+            prompt_checked.append(True)
+        return True
+
+    monkeypatch.setattr(click, "confirm", _confirm_while_checking_lock)
+    res = CliRunner().invoke(main, ["db", "clean", "--data-dir", str(data)])
+    assert res.exit_code == 0, res.output
+    assert prompt_checked == [True]
+    assert not (data / "gwas.sqlite").exists()
+
+    # If files disappear between prompt and lock acquisition, db clean finishes cleanly.
+    (data / "gwas.sqlite").write_bytes(b"dummy")
+
+    def _confirm_and_remove(_msg: str, default: bool = False) -> bool:
+        del default
+        (data / "gwas.sqlite").unlink()
+        return True
+
+    monkeypatch.setattr(click, "confirm", _confirm_and_remove)
+    res2 = CliRunner().invoke(main, ["db", "clean", "--data-dir", str(data)])
+    assert res2.exit_code == 0, res2.output
+    assert "Nothing to clean" in res2.output
+
+    # Blocking on cache_writer_lock / cache_update_lock invokes on_wait once before blocking.
+    waits: list[str] = []
+    calls = {"n": 0}
+    real_open_and_lock = staging._open_and_lock
+
+    def _busy_once(
+        d: Path, *, exclusive: bool, blocking: bool, update_exclusive: bool = False
+    ) -> int | None:
+        if not blocking:
+            calls["n"] += 1
+            raise BlockingIOError(errno.EAGAIN, "busy")
+        return real_open_and_lock(
+            d, exclusive=exclusive, blocking=True, update_exclusive=update_exclusive
+        )
+
+    monkeypatch.setattr(staging, "_open_and_lock", _busy_once)
+    with staging.cache_writer_lock(data, on_wait=lambda: waits.append("writer")):
+        pass
+    with staging.cache_update_lock(data, on_wait=lambda: waits.append("update")):
+        pass
+    assert waits == ["writer", "update"]

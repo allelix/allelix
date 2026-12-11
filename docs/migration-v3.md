@@ -47,14 +47,20 @@ retired in 3.0. All genotype analysis runs through `allelix analyze`, composed w
   sources are compared and an explicit scope note is emitted.
 - **Read-only `--no-update` & output safety:** `analyze --no-update` no longer creates a
   missing `--data-dir` or default `config.toml` (it stays strictly read-only and exits
-  with an error naming the missing directory). Output-path alias checks now validate
-  actual destination paths directly; the retired pre-2.x fixed `.tmp` sibling check is
-  removed because writers allocate unique owned temporary files.
-- **Strict gVCF reference-block quality gate (ADR-0075):** gVCF reference blocks now fail
-  closed as `low_gq_block` when read depth (`FORMAT/MIN_DP`, falling back to `FORMAT/DP`,
-  then bcftools `INFO/MinDP`) is missing or `<= 0`, or when `GQ`/`GQX` is missing or below
-  `--min-gq` (default `20`). `GQ`-less bcftools gVCFs with positive `INFO/MinDP` can opt
-  into depth-only evaluation via `--min-gq 0`.
+  with an error naming the missing directory). Writable cache operations (`db update`,
+  `db clean`, and `analyze` without `--no-update`) coordinate via an advisory lock file
+  `<data-dir>/.allelix.lock` (falling back to read-only `O_RDONLY` locking when another
+  user created `.allelix.lock` in a shared directory). Output-path alias checks now
+  validate actual destination paths directly; the retired pre-2.x fixed `.tmp` sibling
+  check is removed because writers allocate unique owned temporary files.
+- **Strict gVCF reference-block quality gate (ADR-0075, ADR-0078):** gVCF reference blocks
+  now fail closed as `low_gq_block` when read depth (`FORMAT/MIN_DP`, falling back to
+  `FORMAT/DP`, then bcftools `INFO/MIN_DP` / `INFO/MinDP`) is missing or `<= 0`, or when
+  `GQ`/`GQX` is missing or below `--min-gq` (default `20`). As of `3.0.1`,
+  `bcftools call -g --keep-unseen-allele` gVCFs (and other gVCFs emitting `ALT=<*>` with
+  valid `FORMAT/PL`) derive `effective_gq = min(PL[1:])` automatically at default
+  `--min-gq 20`; `--min-gq 0` is still required for plain `bcftools call -g` blocks
+  (`ALT=.`, `GT:DP` without `PL`) or any block missing both `GQ`/`GQX` and `PL`.
 - **Contradictory flags fail early:** Combining `--only snpedia` with `--exclude-snpedia`
   or requesting a source disabled in `config.toml` / `license.commercial = true` exits
   with a usage error before analysis starts.

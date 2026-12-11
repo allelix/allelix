@@ -23,6 +23,7 @@ import click
 
 from allelix import __version__
 from allelix.config import ConfigFileError
+from allelix.databases.staging import CacheLockError
 from allelix.parsers import DamagedFileError, InputContainerError
 from allelix.reports import UnwritableDestinationError
 
@@ -188,6 +189,15 @@ def _has_progress_json_option(cmd: click.Command, argv: Sequence[str]) -> bool:
     return False
 
 
+_RETIRED_COMMAND_HINTS: dict[str, str] = {
+    "methylation": (
+        "allelix analyze <FILE> --panel methylation --only clinvar,clinpgx,snpedia "
+        "--min-magnitude 3"
+    ),
+    "pharmacogenomics": "allelix analyze <FILE> --only clinpgx --min-magnitude 3",
+}
+
+
 class _Group(click.Group):
     """Click group that reports a damaged or unreadable file as a plain error.
 
@@ -198,6 +208,15 @@ class _Group(click.Group):
     SIGTERM and SIGHUP end the command as a normal exit would, with status
     128 + the signal number (2.6.1).
     """
+
+    def resolve_command(
+        self, ctx: click.Context, args: list[str]
+    ) -> tuple[str | None, click.Command | None, list[str]]:
+        if args and args[0] in _RETIRED_COMMAND_HINTS:
+            retired = args[0]
+            hint = _RETIRED_COMMAND_HINTS[retired]
+            ctx.fail(f"No such command {retired!r}. Removed in Allelix 3.0; use:\n  {hint}")
+        return super().resolve_command(ctx, args)
 
     def main(
         self,
@@ -254,6 +273,7 @@ class _Group(click.Group):
             with _signals_end_normally():
                 return super().invoke(ctx)
         except (
+            CacheLockError,
             DamagedFileError,
             InputContainerError,
             ConfigFileError,

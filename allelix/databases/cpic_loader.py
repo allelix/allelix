@@ -78,6 +78,27 @@ _CPIC_TO_FUNCTION_CLASS: dict[str, str] = {
     "uncertain function": FUNCTION_CLASS_UNCERTAIN,
 }
 
+# Explicit deterministic precedence when multiple CPIC rows assign different
+# function classes to the same allele definition or (rsid, base). Higher rank
+# wins; every non-Normal class strictly outranks Normal so a variant allele is
+# never silently suppressed as a non-finding regardless of API row order.
+_FUNCTION_CLASS_PRIORITY: dict[str, int] = {
+    FUNCTION_CLASS_NORMAL: 0,
+    FUNCTION_CLASS_UNCERTAIN: 1,
+    FUNCTION_CLASS_INCREASED: 2,
+    FUNCTION_CLASS_DECREASED: 3,
+    FUNCTION_CLASS_NO_FUNCTION: 4,
+}
+
+
+def _merge_function_class(existing: str | None, candidate: str) -> str:
+    """Resolve conflicting CPIC function classes by deterministic clinical precedence."""
+    if existing is None:
+        return candidate
+    if _FUNCTION_CLASS_PRIORITY[candidate] > _FUNCTION_CLASS_PRIORITY[existing]:
+        return candidate
+    return existing
+
 
 def _classify_cpic_status(status: str | None) -> str | None:
     """Map a CPIC `clinicalfunctionalstatus` string to a function_class enum.
@@ -340,13 +361,9 @@ def fetch_cpic_allele_functions(
         function_class = _classify_cpic_status(row.get("clinicalfunctionalstatus"))
         if function_class is None:
             continue
-        prev_fn = allele_to_function.get(definition_id)
-        if prev_fn is None:
-            allele_to_function[definition_id] = function_class
-        elif prev_fn != function_class and FUNCTION_CLASS_NORMAL in (prev_fn, function_class):
-            allele_to_function[definition_id] = (
-                function_class if prev_fn == FUNCTION_CLASS_NORMAL else prev_fn
-            )
+        allele_to_function[definition_id] = _merge_function_class(
+            allele_to_function.get(definition_id), function_class
+        )
 
     # Record single-base alleles belonging to each gene's reference haplotype so
     # non-reference haplotypes cannot overwrite wild-type backbone bases.
@@ -382,15 +399,10 @@ def fetch_cpic_allele_functions(
         ):
             continue
         # Conflict policy: when the same (rsid, base) appears under multiple
-        # allele definitions with different function classes, prefer the
-        # non-Normal classification. Suppressing happens only when EVERY
-        # base maps to Normal, so when CPIC's own data has a Normal-vs-non-
-        # Normal conflict the safe choice is "treat as variant and emit"
-        # — never silently suppress a real variant.
-        prev = out.get((rsid, base))
-        if prev is None:
-            out[(rsid, base)] = function_class
-        elif prev != function_class and FUNCTION_CLASS_NORMAL in (prev, function_class):
-            out[(rsid, base)] = function_class if prev == FUNCTION_CLASS_NORMAL else prev
-        # else: both classifications agree, or both non-Normal — keep first.
+        # allele definitions with different function classes, pick the highest-
+        # priority class (no_function > decreased > increased > uncertain >
+        # normal). Every non-Normal class strictly outranks Normal so a real
+        # variant is never silently suppressed, and non-Normal ties resolve
+        # deterministically regardless of CPIC PostgREST API row order.
+        out[(rsid, base)] = _merge_function_class(out.get((rsid, base)), function_class)
     return out

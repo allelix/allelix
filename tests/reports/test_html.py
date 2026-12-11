@@ -674,6 +674,7 @@ def _extract_js(html_body: str) -> str:
 def _rich_report(tmp_path: Path) -> str:
     """Render a report with all enrichment fields populated."""
     ann = _ann(
+        gene="BRCA1",
         allele_frequency=0.254,
         am_pathogenicity=0.320,
         am_class="ambiguous",

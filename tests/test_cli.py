@@ -2276,12 +2276,48 @@ class TestFilterFileOnAnalyze:
         )
         assert result.exit_code != 0
 
-    @pytest.mark.parametrize("retired", ["methylation", "pharmacogenomics"])
-    def test_retired_subcommands_exit_nonzero(self, mock_mhg_path, retired):
+    @pytest.mark.parametrize(
+        ("retired", "expected_hint"),
+        [
+            ("methylation", "--panel methylation"),
+            ("pharmacogenomics", "--only clinpgx"),
+        ],
+    )
+    def test_retired_subcommands_exit_nonzero(self, mock_mhg_path, retired, expected_hint):
         runner = CliRunner()
         result = runner.invoke(main, [retired, str(mock_mhg_path)])
         assert result.exit_code == 2
         assert "no such command" in result.output.lower()
+        assert expected_hint in result.output
+
+    def test_config_clinpgx_alias_and_only_conflict_names_pharmgkb(self, mock_mhg_path, tmp_path):
+        runner = CliRunner()
+        data = tmp_path / "data"
+        data.mkdir()
+        set_res = runner.invoke(
+            main, ["config", "set", "--data-dir", str(data), "sources.clinpgx", "false"]
+        )
+        assert set_res.exit_code == 0, set_res.output
+        get_res = runner.invoke(
+            main, ["config", "get", "--data-dir", str(data), "sources.clinpgx"]
+        )
+        assert get_res.exit_code == 0
+        assert get_res.output.strip() == "false"
+        # Disabling via clinpgx writes sources.pharmgkb and --only clinpgx names it explicitly.
+        conflict = runner.invoke(
+            main,
+            [
+                "analyze",
+                str(mock_mhg_path),
+                "--data-dir",
+                str(data),
+                "--no-update",
+                "--only",
+                "clinpgx",
+            ],
+        )
+        assert conflict.exit_code != 0
+        assert "sources.pharmgkb" in conflict.output
 
     def test_panel_methylation_and_filter_file_refused(self, mock_mhg_path, tmp_path):
         flt = tmp_path / "f.txt"

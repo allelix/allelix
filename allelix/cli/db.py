@@ -256,8 +256,14 @@ def _db_update_inner(
     # Validate config.toml before touching the data directory (including lock creation).
     cfg = load_config(resolved)
 
+    from allelix.cli._helpers import _emit_lock_wait_notice
+
     lock_cm = (
-        cache_update_lock(resolved, on_exclusive=lambda: _sweep_dead_staging(resolved))
+        cache_update_lock(
+            resolved,
+            on_exclusive=lambda: _sweep_dead_staging(resolved),
+            on_wait=lambda: _emit_lock_wait_notice(resolved),
+        )
         if directory_writable(resolved)
         else contextlib.nullcontext()
     )
@@ -1017,7 +1023,10 @@ def db_clean(
     `db clean` acquires a non-blocking exclusive cache lock (`cache_exclusive_lock`)
     and refuses to run if a database update or refreshing `analyze` is currently
     active in the same data directory, preventing concurrent deletion of live
-    staging files.
+    staging files. On filesystems that do not support advisory file locking
+    (such as certain FUSE or `nolock` mounts), `db clean` prints a warning to
+    stderr and proceeds without an OS lock; ensure no concurrent update or
+    refreshing `analyze` is running.
 
     `allelix db update` downloads and builds the caches again. The ClinVar
     build log (clinvar-build.log, the sources and counts of past builds)
@@ -1028,26 +1037,35 @@ def db_clean(
     deletion without acting. Pass `--yes` to skip the confirmation prompt
     for scripted use.
     """
-    import contextlib
-
     from allelix.databases.cache_state import directory_writable
 
     del force  # no guard to bypass: nothing allelix did not create is removed
     # resolve_data_dir creates the dir if missing — existence is guaranteed
     # but the dir may be empty (matched as a no-op below).
     resolved = resolve_data_dir(data_dir)
-    if not dry_run and directory_writable(resolved):
-        lock_ctx: contextlib.AbstractContextManager[None] = cache_exclusive_lock(resolved)
-    else:
-        lock_ctx = contextlib.nullcontext()
+    if not _db_clean_preview(
+        resolved=resolved,
+        dry_run=dry_run,
+        keep_cadd=keep_cadd,
+        skip_confirm=skip_confirm,
+    ):
+        return
+
+    # Nothing is deleted from a directory that cannot be changed (2.5.2).
+    if not directory_writable(resolved):
+        raise click.ClickException(
+            f"Cannot delete from the data directory {resolved}: it is not writable."
+        )
     try:
-        with lock_ctx:
-            _db_clean_locked(
-                resolved=resolved,
-                dry_run=dry_run,
-                keep_cadd=keep_cadd,
-                skip_confirm=skip_confirm,
-            )
+        with cache_exclusive_lock(resolved) as locked:
+            if not locked:
+                click.echo(
+                    f"Warning: advisory file locking is unsupported on {resolved}; "
+                    "proceeding with db clean without an OS lock. Ensure no other "
+                    "allelix update or analyze is running.",
+                    err=True,
+                )
+            _db_clean_locked(resolved=resolved, keep_cadd=keep_cadd)
     except CacheLockError as exc:
         raise click.ClickException(
             f"Cannot run db clean while another database update or clean is active in "
@@ -1055,15 +1073,14 @@ def db_clean(
         ) from exc
 
 
-def _db_clean_locked(
+def _db_clean_preview(
     *,
     resolved: Path,
     dry_run: bool,
     keep_cadd: bool,
     skip_confirm: bool,
-) -> None:
-    import shutil
-
+) -> bool:
+    """Display the clean plan and prompt for confirmation before taking the exclusive lock."""
     entries, kept = _clean_plan(resolved, keep_cadd=keep_cadd)
     kept_note = ""
     # A staging-shaped folder that is kept may be an interrupted update's, or
@@ -1089,7 +1106,7 @@ def _db_clean_locked(
         )
         if kept_note:
             console.print(f"[dim]{kept_note}[/dim]")
-        return
+        return False
 
     table = Table(
         title=f"{'Would delete' if dry_run else 'Will delete'} ({literal(str(resolved))})"
@@ -1114,22 +1131,26 @@ def _db_clean_locked(
 
     if dry_run:
         console.print("[dim]Dry run — no files removed.[/dim]")
-        return
+        return False
 
     if not skip_confirm and not click.confirm(
         f"Delete {len(entries)} item(s) ({_human_bytes(total)})?",
         default=False,
     ):
         console.print("[yellow]Aborted.[/yellow]")
+        return False
+    return True
+
+
+def _db_clean_locked(*, resolved: Path, keep_cadd: bool) -> None:
+    """Re-evaluate the clean plan under the exclusive lock and remove owned items."""
+    import shutil
+
+    entries, _kept = _clean_plan(resolved, keep_cadd=keep_cadd)
+    if not entries:
+        console.print(f"[dim]Nothing to clean at {literal(str(resolved))}[/dim]")
         return
-
-    # Nothing is deleted from a directory that cannot be changed (2.5.2).
-    from allelix.databases.cache_state import directory_writable
-
-    if not directory_writable(resolved):
-        raise click.ClickException(
-            f"Cannot delete from the data directory {resolved}: it is not writable."
-        )
+    total = sum(_entry_size(entry) for entry in entries)
     removed = 0
     try:
         for entry in entries:

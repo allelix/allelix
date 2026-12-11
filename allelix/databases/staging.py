@@ -293,16 +293,35 @@ def _open_and_lock(
 
     lock_path = data_dir / CACHE_LOCK_FILENAME
     for _ in range(_ATTEMPTS):
+        readonly_fallback = False
         try:
             fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o666)
+        except PermissionError as exc:
+            if not lock_path.exists():
+                raise CacheLockError(
+                    f"cannot access lock file {lock_path}: {exc} "
+                    "(for read-only analysis, re-run with --no-update)"
+                ) from exc
+            try:
+                fd = os.open(lock_path, os.O_RDONLY)
+            except OSError as ro_exc:
+                raise CacheLockError(
+                    f"cannot access lock file {lock_path}: {ro_exc} "
+                    "(for read-only analysis, re-run with --no-update)"
+                ) from ro_exc
+            readonly_fallback = True
         except FileNotFoundError:  # pragma: no cover
             data_dir.mkdir(parents=True, exist_ok=True)
             continue
+        except OSError as exc:  # pragma: no cover
+            raise CacheLockError(f"cannot access lock file {lock_path}: {exc}") from exc
         try:
             try:
                 _acquire_os_lock(fd, exclusive=exclusive, blocking=blocking)
             except OSError as exc:
-                if exc.errno in _UNSUPPORTED_LOCK_ERRNOS:
+                if exc.errno in _UNSUPPORTED_LOCK_ERRNOS or (
+                    readonly_fallback and exc.errno == errno.EBADF
+                ):
                     logger.warning(
                         "Advisory file locking is unsupported on %s (%s); "
                         "proceeding without lock.",
@@ -334,9 +353,16 @@ def _open_and_lock(
 
 
 @contextlib.contextmanager
-def cache_writer_lock(data_dir: Path) -> Iterator[None]:
+def cache_writer_lock(
+    data_dir: Path, *, on_wait: Callable[[], object] | None = None
+) -> Iterator[None]:
     """Hold a shared writer lock on ``data_dir`` while staging or publishing caches."""
-    fd = _open_and_lock(data_dir, exclusive=False, blocking=True)
+    try:
+        fd = _open_and_lock(data_dir, exclusive=False, blocking=False)
+    except BlockingIOError:
+        if on_wait is not None:
+            on_wait()
+        fd = _open_and_lock(data_dir, exclusive=False, blocking=True)
     try:
         yield
     finally:
@@ -345,8 +371,13 @@ def cache_writer_lock(data_dir: Path) -> Iterator[None]:
 
 
 @contextlib.contextmanager
-def cache_exclusive_lock(data_dir: Path) -> Iterator[None]:
-    """Hold a non-blocking exclusive lock on ``data_dir`` (used by ``db clean``)."""
+def cache_exclusive_lock(data_dir: Path) -> Iterator[bool]:
+    """Hold a non-blocking exclusive lock on ``data_dir`` (used by ``db clean``).
+
+    Yields ``True`` when an OS exclusive lock is held, or ``False`` when the
+    filesystem does not support advisory locking and the caller proceeds
+    without a lock.
+    """
     try:
         fd = _open_and_lock(data_dir, exclusive=True, blocking=False)
     except BlockingIOError as exc:
@@ -354,7 +385,7 @@ def cache_exclusive_lock(data_dir: Path) -> Iterator[None]:
             f"another database update or clean is currently active in {data_dir}"
         ) from exc
     try:
-        yield
+        yield fd is not None
     finally:
         if fd is not None:
             os.close(fd)
@@ -362,7 +393,10 @@ def cache_exclusive_lock(data_dir: Path) -> Iterator[None]:
 
 @contextlib.contextmanager
 def cache_update_lock(
-    data_dir: Path, *, on_exclusive: Callable[[], object] | None = None
+    data_dir: Path,
+    *,
+    on_exclusive: Callable[[], object] | None = None,
+    on_wait: Callable[[], object] | None = None,
 ) -> Iterator[None]:
     """Lock ``data_dir`` for ``db update``: sweep dead staging if exclusive, then hold shared.
 
@@ -377,7 +411,12 @@ def cache_update_lock(
     try:
         fd = _open_and_lock(data_dir, exclusive=True, blocking=False, update_exclusive=True)
     except BlockingIOError:
-        fd = _open_and_lock(data_dir, exclusive=False, blocking=True)
+        try:
+            fd = _open_and_lock(data_dir, exclusive=False, blocking=False)
+        except BlockingIOError:
+            if on_wait is not None:
+                on_wait()
+            fd = _open_and_lock(data_dir, exclusive=False, blocking=True)
     else:
         if fd is not None:
             try:

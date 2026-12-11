@@ -1458,3 +1458,375 @@ def test_gvcf_info_mindp_fallback_fast_and_slow_parity(
         == (1 if expect_low else 0)
     )
     assert pf.gvcf_block_hits == ps.gvcf_block_hits
+
+
+@pytest.mark.parametrize(
+    ("alt", "info_val", "fmt_fast", "sample_fast", "fmt_slow", "sample_slow", "min_gq", "low"),
+    [
+        # Default bcftools diploid block (ALT=<*>, INFO/MinDP, GT:PL) passes at default min_gq=20.
+        ("<*>", "END=110;MinDP=12", "GT:PL", "0/0:0,60,255", "PL:GT", "0,60,255:0/0", 20, False),
+        # GQ=. falls back to PL and passes.
+        (
+            "<*>",
+            "END=110;MinDP=12",
+            "GT:GQ:PL",
+            "0/0:.:0,60,255",
+            "GQ:PL:GT",
+            ".:0,60,255:0/0",
+            20,
+            False,
+        ),
+        # Haploid bcftools block (Number=G -> 2 entries for 1 ALT) passes / fails by PL[1].
+        ("<*>", "END=110;MinDP=12", "GT:PL", "0:0,45", "PL:GT", "0,45:0", 20, False),
+        ("<*>", "END=110;MinDP=12", "GT:PL", "0:0,15", "PL:GT", "0,15:0", 20, True),
+        # Diploid low PL margin (< 20) fails closed.
+        ("<*>", "END=110;MinDP=12", "GT:PL", "0/0:0,19,255", "PL:GT", "0,19,255:0/0", 20, True),
+        # Multi-ALT symbolic block (2 ALTs -> A=3 -> diploid G=6) uses min(PL[1:]).
+        (
+            "<NON_REF>,<*>",
+            "END=110;MinDP=12",
+            "GT:PL",
+            "0/0:0,35,200,50,210,255",
+            "PL:GT",
+            "0,35,200,50,210,255:0/0",
+            20,
+            False,
+        ),
+        (
+            "<NON_REF>,<*>",
+            "END=110;MinDP=12",
+            "GT:PL",
+            "0/0:0,35,200,12,210,255",
+            "PL:GT",
+            "0,35,200,12,210,255:0/0",
+            20,
+            True,
+        ),
+        # Explicit low GQ is never overridden by high PL.
+        (
+            "<*>",
+            "END=110;MinDP=12",
+            "GT:GQ:PL",
+            "0/0:10:0,60,255",
+            "GQ:PL:GT",
+            "10:0,60,255:0/0",
+            20,
+            True,
+        ),
+        # Explicit malformed GQ is never rescued by PL.
+        (
+            "<*>",
+            "END=110;MinDP=12",
+            "GT:GQ:PL",
+            "0/0:abc:0,60,255",
+            "GQ:PL:GT",
+            "abc:0,60,255:0/0",
+            20,
+            True,
+        ),
+        # Explicit high GQ passes without consulting PL.
+        (
+            "<*>",
+            "END=110;MinDP=12",
+            "GT:GQ:PL",
+            "0/0:60:0,5,100",
+            "GQ:PL:GT",
+            "60:0,5,100:0/0",
+            20,
+            False,
+        ),
+        # Unnormalized PL (PL[0] != 0) and uninformative all-zero PL fail closed.
+        ("<*>", "END=110;MinDP=12", "GT:PL", "0/0:10,0,100", "PL:GT", "10,0,100:0/0", 20, True),
+        ("<*>", "END=110;MinDP=12", "GT:PL", "0/0:0,0,0", "PL:GT", "0,0,0:0/0", 20, True),
+        # Truncated and extra-element PL fail closed.
+        ("<*>", "END=110;MinDP=12", "GT:PL", "0/0:0,60", "PL:GT", "0,60:0/0", 20, True),
+        (
+            "<*>",
+            "END=110;MinDP=12",
+            "GT:PL",
+            "0/0:0,60,255,300",
+            "PL:GT",
+            "0,60,255,300:0/0",
+            20,
+            True,
+        ),
+        # Missing, negative, decimal, dot, and empty-token PL fail closed.
+        ("<*>", "END=110;MinDP=12", "GT:PL", "0/0:0,.,255", "PL:GT", "0,.,255:0/0", 20, True),
+        ("<*>", "END=110;MinDP=12", "GT:PL", "0/0:0,-5,255", "PL:GT", "0,-5,255:0/0", 20, True),
+        (
+            "<*>",
+            "END=110;MinDP=12",
+            "GT:PL",
+            "0/0:0,60.5,255",
+            "PL:GT",
+            "0,60.5,255:0/0",
+            20,
+            True,
+        ),
+        ("<*>", "END=110;MinDP=12", "GT:PL", "0/0:.", "PL:GT", ".:0/0", 20, True),
+        # Monomorphic ALT=. has G=1 (no alternative likelihood) -> fails closed.
+        (".", "END=110;MinDP=12", "GT:PL", "0/0:0,60,255", "PL:GT", "0,60,255:0/0", 20, True),
+        # Duplicate PL in FORMAT falls back cleanly with fast/slow parity.
+        (
+            "<*>",
+            "END=110;MinDP=12",
+            "GT:PL:PL",
+            "0/0:0,5,100:0,60,255",
+            "PL:PL:GT",
+            "0,5,100:0,60,255:0/0",
+            20,
+            False,
+        ),
+        # Depth remains mandatory even when PL passes.
+        ("<*>", "END=110;MinDP=0", "GT:PL", "0/0:0,60,255", "PL:GT", "0,60,255:0/0", 20, True),
+    ],
+)
+def test_gvcf_pl_derived_gq_fallback_fast_and_slow_parity(
+    tmp_path: Path,
+    alt: str,
+    info_val: str,
+    fmt_fast: str,
+    sample_fast: str,
+    fmt_slow: str,
+    sample_slow: str,
+    min_gq: int,
+    low: bool,
+) -> None:
+    """FORMAT/PL-derived GQ fallback matches identically across fast and slow block gates."""
+    from array import array
+
+    from allelix.parsers.vcf import (
+        _block_low_confidence,
+        _block_low_confidence_fast,
+        _pl_derived_gq,
+    )
+
+    haploid = sample_fast.startswith("0:")
+    cols_fast = ["1", "100", ".", "A", alt, ".", "PASS", info_val, fmt_fast, sample_fast]
+    cols_slow = ["1", "100", ".", "A", alt, ".", "PASS", info_val, fmt_slow, sample_slow]
+    slow_fields = dict(zip(fmt_slow.split(":"), sample_slow.split(":"), strict=True))
+    assert _block_low_confidence(slow_fields, min_gq, info_val, alt, haploid) is low
+    assert _block_low_confidence_fast(cols_fast, 0, min_gq, haploid) is low
+    assert _block_low_confidence_fast(cols_slow, 0, min_gq, haploid) is low
+    assert _pl_derived_gq("0,60,255", "<*>,", False) is None
+
+    p_fast = _write_gvcf(tmp_path / "pl_fast.g.vcf", "GRCh37", ["\t".join(cols_fast)])
+    p_slow = _write_gvcf(tmp_path / "pl_slow.g.vcf", "GRCh37", ["\t".join(cols_slow)])
+    pf = VcfParser(min_gq=min_gq)
+    ps = VcfParser(min_gq=min_gq)
+    for p in (pf, ps):
+        p.watch({("1", 105)}, set())
+        p.watch_reference_targets({}, block_loci={"1": array("q", [105])})
+    assert list(pf.parse(p_fast)) == list(ps.parse(p_slow)) == []
+    sf, ss = pf.quality_stats, ps.quality_stats
+    assert sf.gvcf_block_target_calls == ss.gvcf_block_target_calls == (0 if low else 1)
+    assert (
+        sf.gvcf_block_low_quality_targets == ss.gvcf_block_low_quality_targets == (1 if low else 0)
+    )
+    assert pf.gvcf_block_hits == ps.gvcf_block_hits
+
+
+@pytest.mark.parametrize("deletion_first", [True, False], ids=["deletion_first", "block_first"])
+@pytest.mark.parametrize(
+    ("deletion_row", "extra_row", "expected_state"),
+    [
+        # Carried upstream symbolic <DEL> vetoes synthetic passing 0/0 block.
+        (
+            "1\t995\t.\tA\t<DEL>\t50\tPASS\tEND=1010\tGT:GQ:DP\t0/1:50:20",
+            None,
+            ("no_call", "symbolic_allele"),
+        ),
+        # Uncertain upstream symbolic <DEL> (./.) vetoes synthetic passing 0/0 block.
+        (
+            "1\t995\t.\tA\t<DEL>\t50\tPASS\tEND=1010\tGT:GQ:DP\t./.:.:20",
+            None,
+            ("no_call", "symbolic_allele"),
+        ),
+        # Non-carried upstream symbolic <DEL> (0/0) does NOT veto passing 0/0 block.
+        (
+            "1\t995\t.\tA\t<DEL>\t50\tPASS\tEND=1010\tGT:GQ:DP\t0/0:50:20",
+            None,
+            ("reference", ""),
+        ),
+        # Carried upstream multi-base sequence deletion vetoes synthetic passing 0/0 block.
+        (
+            "1\t995\t.\tACGTACGTA\tA\t50\tPASS\t.\tGT:GQ:DP\t0/1:50:20",
+            None,
+            ("no_call", "spanning_deletion"),
+        ),
+        # Low-GQ uncertain upstream sequence deletion vetoes synthetic passing 0/0 block.
+        (
+            "1\t995\t.\tACGTACGTA\tA\t50\tPASS\t.\tGT:GQ:DP\t0/1:5:20",
+            None,
+            ("no_call", "spanning_deletion"),
+        ),
+        # Explicit 0/0 call inside a carried symbolic or sequence deletion is ALSO vetoed.
+        (
+            "1\t995\t.\tA\t<DEL>\t50\tPASS\tEND=1010\tGT:GQ:DP\t0/1:50:20",
+            "1\t1000\t.\tC\tT\t50\tPASS\t.\tGT:GQ:DP\t0/0:50:20",
+            ("no_call", "symbolic_allele"),
+        ),
+        (
+            "1\t995\t.\tACGTACGTA\tA\t50\tPASS\t.\tGT:GQ:DP\t0/1:50:20",
+            "1\t1000\t.\tC\tT\t50\tPASS\t.\tGT:GQ:DP\t0/0:50:20",
+            ("no_call", "spanning_deletion"),
+        ),
+        # Explicit variant call at target position still takes precedence over deletion + block.
+        (
+            "1\t995\t.\tA\t<DEL>\t50\tPASS\tEND=1010\tGT:GQ:DP\t0/1:50:20",
+            "1\t1000\t.\tC\tT\t50\tPASS\t.\tGT:GQ:DP\t0/1:50:20",
+            ("called", ""),
+        ),
+    ],
+    ids=[
+        "carried_symbolic_del",
+        "uncertain_symbolic_del",
+        "non_carried_symbolic_del",
+        "carried_sequence_del",
+        "uncertain_sequence_del",
+        "explicit_00_symbolic_del",
+        "explicit_00_sequence_del",
+        "explicit_call_precedence",
+    ],
+)
+def test_high_value_states_deletion_span_vetoes_overlapping_passing_block(
+    tmp_path: Path,
+    deletion_first: bool,
+    deletion_row: str,
+    extra_row: str | None,
+    expected_state: tuple[str, str],
+) -> None:
+    """Upstream carried/uncertain deletion spans veto overlapping 0/0 calls and passing blocks."""
+    from allelix.reports._pipeline import high_value_states
+
+    block_row = "1\t990\t.\tG\t<NON_REF>\t.\tPASS\tEND=1020\tGT:GQ:DP\t0/0:50:20"
+    rows = [deletion_row, block_row] if deletion_first else [block_row, deletion_row]
+    if extra_row is not None:
+        rows.append(extra_row)
+    gvcf = _write_gvcf(tmp_path / "del_span_veto.g.vcf", "GRCh37", rows)
+
+    parser = VcfParser(min_gq=20)
+    parser.watch({("1", 1000)}, {"rs1000"})
+    list(parser.parse(gvcf))
+
+    placements = {"rs1000": [("1", 1000, "C", "T", 1000, "C", "T")]}
+    states = high_value_states(parser.quality_stats, placements, {"rs1000"}, "GRCh37")
+    assert states is not None
+    assert states["rs1000"] == expected_state
+
+    # Explicit 0/0 inside a deletion span without any overlapping block is also vetoed.
+    if extra_row is not None and expected_state[0] == "no_call":
+        no_block_rows = [deletion_row, extra_row] if deletion_first else [extra_row, deletion_row]
+        plain_vcf = _write_gvcf(tmp_path / "del_span_explicit_only.g.vcf", "GRCh37", no_block_rows)
+        p2 = VcfParser(min_gq=20)
+        p2.watch({("1", 1000)}, {"rs1000"})
+        list(p2.parse(plain_vcf))
+        states2 = high_value_states(p2.quality_stats, placements, {"rs1000"}, "GRCh37")
+        assert states2 is not None
+        assert states2["rs1000"] == expected_state
+
+
+@pytest.mark.parametrize("deletion_first", [True, False], ids=["deletion_first", "block_first"])
+def test_high_value_states_single_base_star_deletion_vetoes_overlapping_block_for_indel(
+    tmp_path: Path,
+    deletion_first: bool,
+) -> None:
+    """Single-base ALT=* spanning deletions veto overlapping 0/0 blocks for co-located indels."""
+    from allelix.reports._pipeline import high_value_states
+
+    star_row = "1\t1000\t.\tC\tT,*\t50\tPASS\t.\tGT:GQ:DP\t1/2:50:20"
+    block_row = "1\t990\t.\tG\t<NON_REF>\t.\tPASS\tEND=1020\tGT:GQ:DP\t0/0:50:20"
+    rows = [star_row, block_row] if deletion_first else [block_row, star_row]
+    gvcf = _write_gvcf(tmp_path / "star_del_indel_veto.g.vcf", "GRCh37", rows)
+
+    parser = VcfParser(min_gq=20)
+    parser.watch({("1", 1000)}, {"rs1000_indel"})
+    list(parser.parse(gvcf))
+
+    placements = {"rs1000_indel": [("1", 1000, "CA", "C", 1000, "CA", "C")]}
+    states = high_value_states(parser.quality_stats, placements, {"rs1000_indel"}, "GRCh37")
+    assert states is not None
+    assert states["rs1000_indel"] == ("no_call", "spanning_deletion")
+
+
+def test_empty_ref_at_watched_rsid_does_not_crash(tmp_path: Path) -> None:
+    """A VCF row with an empty REF column at a watched rsID must not raise IndexError."""
+    from array import array
+
+    vcf = _write_gvcf(
+        tmp_path / "empty_ref.vcf",
+        "GRCh38",
+        ["1\t11796321\trs1801133\t\tA\t.\tPASS\t.\tGT\t0/0"],
+    )
+    parser = VcfParser(min_gq=20)
+    parser.watch({("1", 11796321)}, {"rs1801133"})
+    parser.watch_reference_targets({"1": [11796321]}, array("Q", [1801133]))
+    assert list(parser.parse(vcf)) == []
+    assert parser.reference_target_calls == []
+    assert parser.quality_stats is not None
+
+
+@pytest.mark.parametrize(
+    ("block_row", "expected_state"),
+    [
+        # Block starting on watched site with contradicting REF base abstains -> no_coverage.
+        (
+            "1\t11796321\t.\tT\t<NON_REF>\t.\tPASS\tEND=11796421\tGT:DP:GQ\t0/0:25:50",
+            ("no_call", "no_coverage"),
+        ),
+        # Block starting on watched site with ambiguous N anchor base abstains -> no_coverage.
+        (
+            "1\t11796321\t.\tN\t<NON_REF>\t.\tPASS\tEND=11796421\tGT:DP:GQ\t0/0:25:50",
+            ("no_call", "no_coverage"),
+        ),
+        # Matching anchor REF base covers the watched site cleanly.
+        (
+            "1\t11796321\t.\tG\t<NON_REF>\t.\tPASS\tEND=11796421\tGT:DP:GQ\t0/0:25:50",
+            ("reference", ""),
+        ),
+        # Interior site (start < pos) covers the watched site cleanly.
+        (
+            "1\t11796300\t.\tA\t<NON_REF>\t.\tPASS\tEND=11796421\tGT:DP:GQ\t0/0:25:50",
+            ("reference", ""),
+        ),
+    ],
+    ids=["mismatched_anchor", "n_anchor", "matching_anchor", "interior_block"],
+)
+def test_gvcf_block_anchor_mismatch_reports_no_coverage(
+    tmp_path: Path,
+    block_row: str,
+    expected_state: tuple[str, str],
+) -> None:
+    """Passing gVCF blocks starting on a watched site with wrong/N REF must not hide no-calls."""
+    from allelix.reports._pipeline import high_value_states
+
+    gvcf = _write_gvcf(tmp_path / "anchor_mismatch.g.vcf", "GRCh38", [block_row])
+    parser = VcfParser(min_gq=20)
+    parser.watch({("1", 11796321)}, {"rs1801133"})
+    list(parser.parse(gvcf))
+
+    placements = {"rs1801133": [("1", 11796321, "G", "A", 11796321, "G", "A")]}
+    states = high_value_states(parser.quality_stats, placements, {"rs1801133"}, "GRCh38")
+    assert states is not None
+    assert states["rs1801133"] == expected_state
+
+
+@pytest.mark.parametrize(
+    ("info", "expected"),
+    [
+        ("END=1010;MIN_DP=25", 25),
+        ("END=1010;MinDP=25", 25),
+        ("END=1010;MIN_DP=0", 0),
+        ("END=1010;MIN_DP", None),
+        ("END=1010;MIN_DP=10;MinDP=20", None),
+        ("END=1010;MIN_DP=10;MIN_DP=20", None),
+        ("END=1010", None),
+    ],
+)
+def test_info_min_dp_supports_bcftools_1_19_min_dp_and_legacy_mindp(
+    info: str, expected: int | None
+) -> None:
+    """_info_min_dp accepts both bcftools 1.19+ INFO/MIN_DP and legacy INFO/MinDP."""
+    from allelix.parsers.vcf import _info_min_dp
+
+    assert _info_min_dp(info) == expected

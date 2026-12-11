@@ -1457,7 +1457,7 @@ def high_value_states(
     placement still wins (``scan_no_calls``).
     """
     from allelix.attribution import build_placements
-    from allelix.parsers.vcf import NO_CALL, REASON_NO_COVERAGE, strongest_state
+    from allelix.parsers.vcf import NO_CALL, REASON_NO_COVERAGE, REFERENCE, strongest_state
 
     if stats is None or placements is None:
         return None
@@ -1476,9 +1476,30 @@ def high_value_states(
                     state = strongest_state(state, site_state)
                     continue
                 start_state = stats.start_states.get(locus, {}).get(ref)
-                place_state = (
-                    start_state if start_state is not None else stats.block_states.get(locus)
-                )
+                candidate: LocusState | None
+                if start_state is not None:
+                    candidate = start_state
+                else:
+                    candidate = stats.block_states.get(locus)
+                    if (
+                        candidate is not None
+                        and candidate[0] == REFERENCE
+                        and locus not in stats.block_interior_loci
+                        and locus in stats.block_anchor_refs
+                        and ref.upper() not in stats.block_anchor_refs[locus]
+                    ):
+                        # A reference block starting exactly on the watched site
+                        # with a contradicting or non-ACGT anchor base abstains.
+                        candidate = None
+                deleted_state = stats.deleted_block_loci.get(locus)
+                if (
+                    candidate is not None
+                    and candidate[0] == REFERENCE
+                    and deleted_state is not None
+                ):
+                    place_state: LocusState | None = deleted_state
+                else:
+                    place_state = candidate
                 state = strongest_state(state, place_state)
             if state is None and stats.is_gvcf:
                 state = (NO_CALL, REASON_NO_COVERAGE)

@@ -44,7 +44,7 @@ jobs:
           echo "Tag '$TAG' is commit $COMMIT, package version $VERSION."
 
       # Verify both CI receipts for this exact commit without re-running tests:
-      # 1) main push ran both lint-and-test legs (3.12 and 3.14) to success, and
+      # 1) main push ran all lint-and-test legs (3.12, 3.13, and 3.14) to success, and
       # 2) tag push ran version-tag-guard to success.
       # Waits while either run is queued or running (CI's own timeout is 50 minutes).
       - name: CI passed on the tagged commit
@@ -96,7 +96,7 @@ jobs:
             done
             echo "$workflow_file run $run_id passed on '$ref_label' at $GITHUB_SHA ($*)."
           }
-          check_ci_run "ci.yml" "main" "lint-and-test (3.12)" "lint-and-test (3.14)"
+          check_ci_run "ci.yml" "main" "lint-and-test (3.12)" "lint-and-test (3.13)" "lint-and-test (3.14)"
           check_ci_run "tag-guard.yml" "$TAG" "version-tag-guard"
 
       - name: Build the sdist and wheel once
