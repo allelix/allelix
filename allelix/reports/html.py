@@ -2985,6 +2985,7 @@ def render_html(
 
     if sorted_groups:
         rows_html = "\n".join(_row_html(g, i, acmg_genes) for i, g in enumerate(sorted_groups))
+        has_acmg_rows = 'data-acmg="1"' in rows_html
         variant_json = _build_variant_data(sorted_groups)
 
         body = (
@@ -3021,9 +3022,18 @@ def render_html(
         body = '<div class="empty">No annotations matched the current filters.</div>'
         sidebar = ""
         variant_json = ""
+        has_acmg_rows = False
 
     # Search and filters act on the findings table; a page without one shows
     # only the theme button, which works on every page (2.7.1).
+    acmg_toggle = (
+        '<button class="filter-toggle" id="acmg-filter" type="button" '
+        'aria-pressed="false" '
+        'title="Filter to ACMG SF v3.3 informational reference gene list">'
+        'ACMG SF gene list <span id="count-acmg"></span></button>'
+        if has_acmg_rows
+        else ""
+    )
     table_controls = (
         (
             '<input type="text" id="search" placeholder="Search variants..." '
@@ -3037,10 +3047,7 @@ def render_html(
             'Good <span id="count-good"></span></button>'
             '<button class="filter-btn" data-filter="neutral">'
             'Neutral <span id="count-neutral"></span></button>'
-            '<button class="filter-toggle" id="acmg-filter" type="button" '
-            'aria-pressed="false" '
-            'title="Filter to ACMG SF v3.3 informational reference gene list">'
-            'ACMG SF gene list <span id="count-acmg"></span></button>'
+            f"{acmg_toggle}"
             "</div>"
         )
         if variant_json

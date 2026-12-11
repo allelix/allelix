@@ -81,7 +81,7 @@ _REASON_TEXT: dict[str, str] = {
     "filtered": "rejected by the variant caller's filters",
     "low_gq_call": "genotype quality below the floor",
     "low_gq_block": "reference call with low or missing genotype quality or no reads",
-    "spanning_deletion": "overlapped by a deletion on one copy",
+    "spanning_deletion": "overlapped by a spanning deletion",
     "symbolic_allele": "structural or symbolic allele",
     "no_coverage": "no record covers this position",
     "split_site_half_call": "written over several records; each allele assessed alone",

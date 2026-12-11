@@ -390,8 +390,16 @@ class VcfQualityStats:
     # upper-case REF, and the state of reference blocks covering it.
     start_states: dict[Locus, dict[str, LocusState]] = field(default_factory=dict)
     block_states: dict[Locus, LocusState] = field(default_factory=dict)
+    # Anchor REF bases of passing reference blocks starting exactly at a watched locus,
+    # and watched loci covered as an interior site (start < pos) of a passing reference block.
+    block_anchor_refs: dict[Locus, set[str]] = field(default_factory=dict)
+    block_interior_loci: set[Locus] = field(default_factory=set)
     non_block_states: dict[Locus, LocusState] = field(default_factory=dict)
     non_block_rsid_states: dict[str, LocusState] = field(default_factory=dict)
+    # Watched loci strictly inside a carried or uncertain deletion span
+    # (symbolic <DEL>/<CN0>/<CNV CN=0> or multi-base sequence deletion) used
+    # to veto overlapping 0/0 reference calls and passing 0/0 reference blocks.
+    deleted_block_loci: dict[Locus, LocusState] = field(default_factory=dict)
     # Passing allele-specific hom-ref observations (normalized chrom, pos, ref, alt)
     # from explicit non-block records, used to detect phase/zygosity contradictions.
     hom_ref_alleles: set[tuple[str, int, str, str]] = field(default_factory=set)
@@ -1144,13 +1152,26 @@ class VcfParser(GenotypeParser):
                     # The state above means POS parsed; compare it as a number
                     # (``01000`` is position 1000).
                     start = int(row[1])
-                    if not block and _has_deletion_symbol(row[4]):
-                        # Past its REF, a symbolic deletion covers a position
-                        # only where the selected sample carries it or may
-                        # carry it (``_deletion_span_for``).
-                        last = start + max(len(row[3]), 1) - 1
-                        if _deletion_span_for(row, start, sample_idx, scratch) is None:
-                            loci = [locus for locus in loci if locus[1] <= last]
+                    del_span: tuple[int, int] | None = None
+                    seq_del_spans: list[tuple[int, int]] = []
+                    if not block:
+                        if _has_deletion_symbol(row[4]):
+                            # Past its REF, a symbolic deletion covers a position
+                            # only where the selected sample carries it or may
+                            # carry it (``_deletion_span_for``).
+                            last = start + max(len(row[3]), 1) - 1
+                            del_span = _deletion_span_for(row, start, sample_idx, scratch)
+                            if del_span is None:
+                                loci = [locus for locus in loci if locus[1] <= last]
+                        if (len(row[3]) > 1 or "*" in row[4]) and state[0] != REFERENCE:
+                            if state[0] == NO_CALL:
+                                seq_alleles = ["."]
+                            else:
+                                seq_gt = _sample_fields(row, sample_idx).get("GT", "")
+                                seq_alleles = seq_gt.replace("|", "/").split("/")
+                            seq_del_spans = _sequence_deletion_spans(
+                                start, row[3].upper(), row[4].upper(), seq_alleles
+                            )
                     for locus in loci:
                         merged = strongest_state(stats.locus_states.get(locus), state)
                         stats.locus_states[locus] = merged or state
@@ -1172,10 +1193,25 @@ class VcfParser(GenotypeParser):
                                 stats.block_states[locus] = (
                                     strongest_state(prev_block, state) or state
                                 )
+                            if state[0] == REFERENCE and not excluded_mito:
+                                if start == locus[1]:
+                                    stats.block_anchor_refs.setdefault(locus, set()).add(
+                                        row[3][0].upper() if row[3] else ""
+                                    )
+                                else:
+                                    stats.block_interior_loci.add(locus)
                         else:
                             stats.non_block_states[locus] = (
                                 strongest_state(stats.non_block_states.get(locus), state) or state
                             )
+                            if del_span is not None and del_span[0] <= locus[1] <= del_span[1]:
+                                stats.deleted_block_loci[locus] = (NO_CALL, REASON_SYMBOLIC)
+                            elif seq_del_spans and any(
+                                s <= locus[1] <= e for s, e in seq_del_spans
+                            ):
+                                stats.deleted_block_loci.setdefault(
+                                    locus, (NO_CALL, REASON_SPANNING_DELETION)
+                                )
                             if start == locus[1]:
                                 by_ref = stats.start_states.setdefault(locus, {})
                                 ref_key = row[3].upper()
@@ -1309,6 +1345,7 @@ class VcfParser(GenotypeParser):
                                         stats.is_gvcf = True
                                     stats.genotype_records += 1
                                     stats.hom_ref_calls += 1
+                                    block_haploid = cols[9 + sample_idx][1] == ":"
                                     block_low_cached: bool | None = None
                                     if bt_sweep is not None:
                                         if (
@@ -1328,7 +1365,7 @@ class VcfParser(GenotypeParser):
                                                 while b_end < b_n and b_arr[b_end] <= end:
                                                     b_end += 1
                                                 block_low_cached = _block_low_confidence_fast(
-                                                    cols, sample_idx, min_gq
+                                                    cols, sample_idx, min_gq, block_haploid
                                                 )
                                                 record_block_targets(
                                                     cols,
@@ -1337,7 +1374,7 @@ class VcfParser(GenotypeParser):
                                                     b_arr,
                                                     b_idx,
                                                     b_end,
-                                                    cols[9 + sample_idx][1] == ":",
+                                                    block_haploid,
                                                     False,
                                                     block_low_cached,
                                                 )
@@ -1347,7 +1384,7 @@ class VcfParser(GenotypeParser):
                                             )
                                             if b_idx < b_end:
                                                 block_low_cached = _block_low_confidence_fast(
-                                                    cols, sample_idx, min_gq
+                                                    cols, sample_idx, min_gq, block_haploid
                                                 )
                                                 record_block_targets(
                                                     cols,
@@ -1356,7 +1393,7 @@ class VcfParser(GenotypeParser):
                                                     b_arr,
                                                     b_idx,
                                                     b_end,
-                                                    cols[9 + sample_idx][1] == ":",
+                                                    block_haploid,
                                                     False,
                                                     block_low_cached,
                                                 )
@@ -1379,7 +1416,7 @@ class VcfParser(GenotypeParser):
                                                     p_end += 1
                                                 if block_low_cached is None:
                                                     block_low_cached = _block_low_confidence_fast(
-                                                        cols, sample_idx, min_gq
+                                                        cols, sample_idx, min_gq, block_haploid
                                                     )
                                                 record_panel_block(
                                                     cols,
@@ -1388,7 +1425,7 @@ class VcfParser(GenotypeParser):
                                                     p_arr,
                                                     p_idx,
                                                     p_end,
-                                                    cols[9 + sample_idx][1] == ":",
+                                                    block_haploid,
                                                     False,
                                                     block_low_cached,
                                                 )
@@ -1399,7 +1436,7 @@ class VcfParser(GenotypeParser):
                                             if p_idx < p_end:
                                                 if block_low_cached is None:
                                                     block_low_cached = _block_low_confidence_fast(
-                                                        cols, sample_idx, min_gq
+                                                        cols, sample_idx, min_gq, block_haploid
                                                     )
                                                 record_panel_block(
                                                     cols,
@@ -1408,7 +1445,7 @@ class VcfParser(GenotypeParser):
                                                     p_arr,
                                                     p_idx,
                                                     p_end,
-                                                    cols[9 + sample_idx][1] == ":",
+                                                    block_haploid,
                                                     False,
                                                     block_low_cached,
                                                 )
@@ -2061,6 +2098,8 @@ class VcfParser(GenotypeParser):
             gt = _sample_fields(cols, sample_idx).get("GT", "")
         alleles = gt.replace("|", "/").split("/")
         ref, alt_field = cols[3].upper(), cols[4].upper()
+        if not ref:
+            return
         if variant is None and state is None and _cannot_yield_call(cols[4]):
             # The main parse passed over the record (a block, ALT ``.`` or a
             # structural variant): classify it here, when it matters.
@@ -3439,7 +3478,9 @@ def _parse_record(
         if _symbolic_ref_block_alts(alt) or (alt == "." and _info_end_text(cols) is not None):
             if _gvcf_block_end(cols, alt, position) is None:
                 return None, (NO_CALL, REASON_LOW_GQ_BLOCK)
-            low = _block_low_confidence(fields, stats.min_gq, cols[7])
+            low = _block_low_confidence(
+                fields, stats.min_gq, cols[7], alt, fields.get("GT") == "0"
+            )
         else:
             low = _low_confidence(fields, stats.min_gq)
         return None, ((NO_CALL, REASON_LOW_GQ_BLOCK) if low else (REFERENCE, ""))
@@ -4123,18 +4164,18 @@ _ANCHOR_CODE: dict[str, int] = {"A": 1, "C": 2, "G": 3, "T": 4}
 _CODE_ANCHOR: tuple[str | None, ...] = (None, "A", "C", "G", "T")
 _MAX_PACKED_BLOCK_POS = (1 << 58) - 1
 
-# FORMAT string -> (gq_idx, gqx_idx, min_dp_idx, dp_idx), each -1 when absent;
-# None if any of GT/GQ/GQX/MIN_DP/DP repeats in the FORMAT string.
-_BLOCK_FORMAT_LAYOUT: dict[str, tuple[int, int, int, int] | None] = {}
+# FORMAT string -> (gq_idx, gqx_idx, min_dp_idx, dp_idx, pl_idx), each -1 when absent;
+# None if any of GT/GQ/GQX/MIN_DP/DP/PL repeats in the FORMAT string.
+_BLOCK_FORMAT_LAYOUT: dict[str, tuple[int, int, int, int, int] | None] = {}
 _BLOCK_FORMAT_LAYOUT_MAX = 1024
 
 
-def _block_format_layout(fmt: str) -> tuple[int, int, int, int] | None:
-    """Column indices of GQ, GQX, MIN_DP, DP within ``fmt``, or None on duplicates."""
+def _block_format_layout(fmt: str) -> tuple[int, int, int, int, int] | None:
+    """Column indices of GQ, GQX, MIN_DP, DP, PL within ``fmt``, or None on duplicates."""
     if fmt in _BLOCK_FORMAT_LAYOUT:
         return _BLOCK_FORMAT_LAYOUT[fmt]
     gt_seen = False
-    gq_i = gqx_i = mdp_i = dp_i = -1
+    gq_i = gqx_i = mdp_i = dp_i = pl_i = -1
     dup = False
     for i, key in enumerate(fmt.split(":")):
         if key == "GT":
@@ -4157,7 +4198,13 @@ def _block_format_layout(fmt: str) -> tuple[int, int, int, int] | None:
             if dp_i >= 0:
                 dup = True
             dp_i = i
-    layout: tuple[int, int, int, int] | None = None if dup else (gq_i, gqx_i, mdp_i, dp_i)
+        elif key == "PL":
+            if pl_i >= 0:
+                dup = True
+            pl_i = i
+    layout: tuple[int, int, int, int, int] | None = (
+        None if dup else (gq_i, gqx_i, mdp_i, dp_i, pl_i)
+    )
     if len(_BLOCK_FORMAT_LAYOUT) < _BLOCK_FORMAT_LAYOUT_MAX:
         _BLOCK_FORMAT_LAYOUT[fmt] = layout
     return layout
@@ -4203,35 +4250,80 @@ def _hom_ref_gt_info(cols: list[str], sample_idx: int) -> tuple[bool, bool]:
 
 
 def _info_min_dp(info: str) -> int | None:
-    """Parse bcftools gVCF ``INFO/MinDP`` integer; fail closed on missing/malformed/duplicate."""
-    if "MinDP" not in info:
+    """Parse bcftools gVCF ``INFO/MIN_DP`` or ``INFO/MinDP`` integer; fail closed on errors."""
+    if "MinDP" not in info and "MIN_DP" not in info:
         return None
     found: str | None = None
     for tok in info.split(";"):
-        if tok == "MinDP":
+        if tok in ("MinDP", "MIN_DP"):
             return None
-        if tok.startswith("MinDP="):
+        if tok.startswith(("MinDP=", "MIN_DP=")):
             if found is not None:
                 return None
-            found = tok[6:]
+            found = tok.split("=", 1)[1]
     return _parse_int_raw(found) if found is not None else None
 
 
-def _block_low_confidence(fields: dict[str, str], min_gq: int, info: str = "") -> bool:
-    """Fail-closed quality gate for gVCF reference blocks (ADR-0075).
+def _pl_derived_gq(pl_raw: str, alt: str, haploid: bool) -> int | None:
+    """Derive hom-ref GQ from ``FORMAT/PL`` when ``GQ`` and ``GQX`` are absent (ADR-0078).
+
+    Follows the VCF ``Number=G`` specification for ``0/0`` (diploid) or ``0``
+    (haploid) reference blocks: verifies ``ALT`` lists at least one valid allele,
+    checks exact ``PL`` cardinality (``A`` for haploid, ``A*(A+1)//2`` for diploid
+    where ``A = 1 + n_alt``), requires every entry to be a non-negative ASCII
+    integer, requires ``PL[0] == 0`` (confirming hom-ref is most likely), and
+    returns ``min(PL[1:])``. Returns ``None`` (fail-closed) on any missing,
+    truncated, unnormalized, or malformed input.
+    """
+    if not pl_raw or pl_raw == "." or not alt or alt == ".":
+        return None
+    alts = alt.split(",")
+    if any(not a or a == "." for a in alts):
+        return None
+    n_alleles = 1 + len(alts)
+    expected = n_alleles if haploid else (n_alleles * (n_alleles + 1)) // 2
+    parts = pl_raw.split(",")
+    if len(parts) != expected:
+        return None
+    vals: list[int] = []
+    for tok in parts:
+        if not (1 <= len(tok) <= 18 and tok.isascii() and tok.isdigit()):
+            return None
+        vals.append(int(tok))
+    if vals[0] != 0:
+        return None
+    return min(vals[1:])
+
+
+def _block_low_confidence(
+    fields: dict[str, str],
+    min_gq: int,
+    info: str = "",
+    alt: str = "",
+    haploid: bool = False,
+) -> bool:
+    """Fail-closed quality gate for gVCF reference blocks (ADR-0075, ADR-0078).
 
     ``effective_gq = min(GQ, GQX)`` when both are present and finite, else
-    whichever is present; missing or below ``min_gq`` fails closed when
-    ``min_gq > 0``. Depth uses ``FORMAT/MIN_DP``, falling back to ``FORMAT/DP``,
-    then bcftools ``INFO/MinDP``; missing all three or ``<= 0`` fails closed.
+    whichever is present; when both ``GQ`` and ``GQX`` are absent or ``.``,
+    falls back to ``FORMAT/PL``-derived GQ (``min(PL[1:])`` with ``PL[0] == 0``
+    and exact ``Number=G`` length). Missing or below ``min_gq`` fails closed
+    when ``min_gq > 0``. Depth uses ``FORMAT/MIN_DP``, falling back to
+    ``FORMAT/DP``, then bcftools ``INFO/MinDP``; missing all three or ``<= 0``
+    fails closed.
     """
     if min_gq > 0:
-        gq = _int_field(fields, "GQ")
-        gqx = _int_field(fields, "GQX")
-        if gq is not None and gqx is not None:
-            effective_gq: int | None = gq if gq <= gqx else gqx
+        gq_raw = fields.get("GQ", ".")
+        gqx_raw = fields.get("GQX", ".")
+        if gq_raw == "." and gqx_raw == ".":
+            effective_gq: int | None = _pl_derived_gq(fields.get("PL", "."), alt, haploid)
         else:
-            effective_gq = gq if gq is not None else gqx
+            gq = _parse_int_raw(gq_raw)
+            gqx = _parse_int_raw(gqx_raw)
+            if gq is not None and gqx is not None:
+                effective_gq = gq if gq <= gqx else gqx
+            else:
+                effective_gq = gq if gq is not None else gqx
         if effective_gq is None or effective_gq < min_gq:
             return True
     if "MIN_DP" in fields and fields["MIN_DP"] != ".":
@@ -4243,21 +4335,31 @@ def _block_low_confidence(fields: dict[str, str], min_gq: int, info: str = "") -
     return dp is None or dp <= 0
 
 
-def _block_low_confidence_fast(cols: list[str], sample_idx: int, min_gq: int) -> bool:
+def _block_low_confidence_fast(
+    cols: list[str], sample_idx: int, min_gq: int, haploid: bool = False
+) -> bool:
     """Fast-path equivalent of ``_block_low_confidence`` using cached FORMAT indices."""
     layout = _block_format_layout(cols[8])
     if layout is None:
-        return _block_low_confidence(_sample_fields(cols, sample_idx), min_gq, cols[7])
-    gq_i, gqx_i, mdp_i, dp_i = layout
+        return _block_low_confidence(
+            _sample_fields(cols, sample_idx), min_gq, cols[7], cols[4], haploid
+        )
+    gq_i, gqx_i, mdp_i, dp_i, pl_i = layout
     svals = cols[9 + sample_idx].split(":")
     n_svals = len(svals)
     if min_gq > 0:
-        gq = _parse_int_raw(svals[gq_i]) if 0 <= gq_i < n_svals else None
-        gqx = _parse_int_raw(svals[gqx_i]) if 0 <= gqx_i < n_svals else None
-        if gq is not None and gqx is not None:
-            effective_gq: int | None = gq if gq <= gqx else gqx
+        gq_raw = svals[gq_i] if 0 <= gq_i < n_svals else "."
+        gqx_raw = svals[gqx_i] if 0 <= gqx_i < n_svals else "."
+        if gq_raw == "." and gqx_raw == ".":
+            pl_raw = svals[pl_i] if 0 <= pl_i < n_svals else "."
+            effective_gq: int | None = _pl_derived_gq(pl_raw, cols[4], haploid)
         else:
-            effective_gq = gq if gq is not None else gqx
+            gq = _parse_int_raw(gq_raw)
+            gqx = _parse_int_raw(gqx_raw)
+            if gq is not None and gqx is not None:
+                effective_gq = gq if gq <= gqx else gqx
+            else:
+                effective_gq = gq if gq is not None else gqx
         if effective_gq is None or effective_gq < min_gq:
             return True
     if 0 <= mdp_i < n_svals and svals[mdp_i] != ".":

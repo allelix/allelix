@@ -26,14 +26,20 @@ _UNKNOWN_KEY = (
 )
 
 
+_SOURCE_KEY_ALIASES: dict[str, str] = {"clinpgx": "pharmgkb"}
+
+
 def _source_key(key: str, prefix: str) -> str:
     """The known source name in a ``sources.<name>`` or ``license.<name>`` key, or an error."""
     from allelix.config import KNOWN_SOURCES
 
-    name = key[len(prefix) :]
+    raw_name = key[len(prefix) :]
+    name = _SOURCE_KEY_ALIASES.get(raw_name, raw_name)
     if name not in KNOWN_SOURCES:
         known = ", ".join(sorted(KNOWN_SOURCES))
-        raise click.ClickException(f"Unknown source {name!r} in {key!r}. Known sources: {known}")
+        raise click.ClickException(
+            f"Unknown source {raw_name!r} in {key!r}. Known sources: {known}"
+        )
     return name
 
 

@@ -900,3 +900,40 @@ class TestUnchangedSiblingSiteLabeling:
         assert len(diff.changed) == 1
         sites = diff_sites(diff)
         assert diff_site_label(annotation_to_public_dict(diff.changed[0].current), sites) is None
+
+    def test_diff_bom_deep_nesting_numeric_versions_and_disjoint_summary(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import json
+
+        from allelix.reports.diff import DiffResult, load_previous_report, summarize_diff
+
+        # UTF-8 BOM baseline loads cleanly.
+        bom_path = tmp_path / "bom.json"
+        bom_path.write_bytes(
+            b"\xef\xbb\xbf"
+            b'{"schema_version": "19", "generated_at": "2026-12-09", '
+            b'"filters": {"only": null}, "sources": [], "annotations": []}'
+        )
+        assert load_previous_report(bom_path)["schema_version"] == "19"
+
+        # Unsupported schema version error lists supported versions in numeric order.
+        bad_ver = tmp_path / "bad_ver.json"
+        bad_ver.write_text('{"schema_version": "99", "annotations": []}', encoding="utf-8")
+        with pytest.raises(ValueError, match=r"\['1', '2', '3'.*'18', '19'\]"):
+            load_previous_report(bad_ver)
+
+        # Deeply nested JSON raising RecursionError is converted to a clean ValueError.
+        deep_path = tmp_path / "deep.json"
+        deep_path.write_text("{}", encoding="utf-8")
+        monkeypatch.setattr(
+            json,
+            "loads",
+            lambda _s: (_ for _ in ()).throw(RecursionError("maximum recursion depth exceeded")),
+        )
+        with pytest.raises(ValueError, match="Cannot parse"):
+            load_previous_report(deep_path)
+
+        # Disjoint scopes summary does not falsely report "No changes since previous report."
+        disjoint = DiffResult(no_common_sources=True)
+        assert summarize_diff(disjoint) == "No primary sources in common; nothing compared."

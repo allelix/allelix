@@ -252,6 +252,52 @@ class TestFetchCpicAlleleFunctions:
         result = fetch_cpic_allele_functions()
         assert result == {("rs_conflict", "G"): FUNCTION_CLASS_DECREASED}
 
+    @pytest.mark.parametrize(
+        ("status_a", "status_b", "expected"),
+        [
+            ("No function", "Decreased function", FUNCTION_CLASS_NO_FUNCTION),
+            ("Decreased function", "Increased function", FUNCTION_CLASS_DECREASED),
+            ("Increased function", "Uncertain function", FUNCTION_CLASS_INCREASED),
+            ("Uncertain function", "Normal function", FUNCTION_CLASS_UNCERTAIN),
+            ("No function", "Uncertain function", FUNCTION_CLASS_NO_FUNCTION),
+            ("No function", "Increased function", FUNCTION_CLASS_NO_FUNCTION),
+            ("Decreased function", "Uncertain function", FUNCTION_CLASS_DECREASED),
+            ("Increased function", "Normal function", FUNCTION_CLASS_INCREASED),
+        ],
+    )
+    def test_conflict_non_normal_precedence_is_deterministic_across_row_orders(
+        self, monkeypatch, status_a, status_b, expected
+    ):
+        """Conflicting CPIC function classes resolve deterministically in either API row order."""
+        seq_locs = [{"id": 1, "dbsnpid": "rs16947"}]
+        for order in ((status_a, status_b), (status_b, status_a)):
+            # Across distinct allele definitions sharing (rsid, base).
+            loc_values = [
+                {"alleledefinitionid": 100, "locationid": 1, "variantallele": "A"},
+                {"alleledefinitionid": 101, "locationid": 1, "variantallele": "A"},
+            ]
+            alleles = [
+                {"definitionid": 100, "clinicalfunctionalstatus": order[0]},
+                {"definitionid": 101, "clinicalfunctionalstatus": order[1]},
+            ]
+            monkeypatch.setattr(
+                cpic_loader.manager, "open_url", _stub_responses(seq_locs, loc_values, alleles)
+            )
+            assert fetch_cpic_allele_functions() == {("rs16947", "A"): expected}
+
+            # Within duplicate allele rows for the same definitionid.
+            loc_values_same = [{"alleledefinitionid": 100, "locationid": 1, "variantallele": "A"}]
+            alleles_same = [
+                {"definitionid": 100, "clinicalfunctionalstatus": order[0]},
+                {"definitionid": 100, "clinicalfunctionalstatus": order[1]},
+            ]
+            monkeypatch.setattr(
+                cpic_loader.manager,
+                "open_url",
+                _stub_responses(seq_locs, loc_values_same, alleles_same),
+            )
+            assert fetch_cpic_allele_functions() == {("rs16947", "A"): expected}
+
     def test_network_error_propagates_after_retries(self, monkeypatch):
         """Persistent network failure must raise after exhausting
         retries — never silently return an empty lookup (which would

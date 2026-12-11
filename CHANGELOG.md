@@ -2,6 +2,28 @@
 
 All notable changes are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [3.0.1] - 2026-12-11
+
+### Added
+- **`FORMAT/PL`-derived `GQ` fallback & `INFO/MIN_DP` support for gVCF reference blocks (ADR-0078):** When both `GQ` and `GQX` are absent or `.` on a homozygous-reference gVCF block (`0/0`/`0|0` or haploid `0`), Allelix now derives `effective_gq = min(PL[1:])` from `FORMAT/PL` after verifying non-monomorphic `ALT`, exact VCF `Number=G` cardinality, non-negative integer entries, and `PL[0] == 0` (failing closed on any violation and keeping positive depth mandatory, reading `FORMAT/MIN_DP`, `FORMAT/DP`, and bcftools `INFO/MIN_DP` / `INFO/MinDP`). `bcftools call -g --keep-unseen-allele` gVCFs (`ALT=<*>`, `GT:PL:DP`) now work out of the box at default `--min-gq 20`; plain `bcftools call -g` blocks (`ALT=.`, `GT:DP` without `PL`) still fail closed unless `--min-gq 0` is passed.
+- **Migration hints for retired `2.x` subcommands:** Invoking `allelix methylation` or `allelix pharmacogenomics` now prints the exact `allelix analyze` replacement command before exiting with status 2.
+
+### Changed
+- **Lock-less `db clean` CLI warning & shared-lock wait notice:** `allelix db clean` now prints an explicit warning directly to `stderr` whenever `cache_exclusive_lock` falls back without OS locking (`ENOSYS`/`EOPNOTSUPP`/`ENOTSUP`/`ENOLCK`) so scripted `--yes` runs always see the notice regardless of logger configuration, documents this fallback in `allelix db clean --help`, and `db update` / `analyze` now print a notice to `stderr` when waiting on an active cache lock.
+- **Deterministic CPIC non-Normal `function_class` precedence:** Resolved conflicting CPIC allele-function assignments deterministically (`no_function > decreased > increased > uncertain > normal`) independent of CPIC PostgREST API row order while preserving existing Normal vs. non-Normal ClinPGx filtering.
+- **`clinpgx` alias in `config get` / `config set`:** `allelix config get/set sources.clinpgx` now resolves to `sources.pharmgkb`, and `--only clinpgx` conflict errors name `sources.pharmgkb` explicitly.
+- **Docs & metadata:** Updated `SECURITY.md` to `3.0.x`, fixed the relative `docs/migration-v3.md` link in `README.md` for PyPI, removed the outdated Python 3.14 `mwparserfromhell` C-compiler note, added the Python `3.13` PyPI classifier, and documented `<data-dir>/.allelix.lock`.
+
+### Fixed
+- **Shared data-directory `.allelix.lock` `PermissionError`:** POSIX cache locking now falls back to `O_RDONLY` when `<data-dir>/.allelix.lock` already exists but is owned by another user in a shared group-writable directory (handling `EBADF` safely on NFS and reporting remaining lock access failures as clean CLI errors).
+- **`db clean` confirmation prompt holding exclusive lock:** `allelix db clean` now previews the plan and waits for interactive confirmation before acquiring `cache_exclusive_lock`, then re-evaluates the plan under the lock before deleting so concurrent `analyze` and `db update` runs never hang behind a confirmation prompt.
+- **Empty VCF `REF` column crash:** Guarded reference-target tracking against VCF rows with an empty `REF` column so watched rsIDs skip cleanly instead of raising `IndexError` (while preserving `clinvar_ref_mismatches` accounting).
+- **gVCF block anchor base mismatch fail-visible accounting:** A passing gVCF reference block starting directly on a watched high-value site with a contradicting or non-ACGT anchor `REF` base now abstains cleanly into `high_value_no_calls` (`no_coverage`) instead of disappearing silently.
+- **Upstream deletion-span veto in `high_value_states`:** Carried or uncertain upstream symbolic (`<DEL>`, `<CN0>`, `<CNV>` with `CN=0`), multi-base sequence deletions, and single-base `*` spanning deletions now veto overlapping `0/0` reference calls and synthetic passing `0/0` gVCF reference blocks in `high_value_states` even without a per-base `*` record, matching `reference_target_blocked`, `watch_panel`, and `reference_carried_calls`; clarified streaming per-block intersection accounting for `gvcf_block_low_quality_targets` in `docs/formats.md`.
+- **HTML, high-value wording, and `--diff` polish:** Hid the ACMG SF gene-list toggle in HTML reports with zero ACMG SF findings (such as `--panel methylation`), updated `spanning_deletion` no-call wording to cover homozygous `*/*` calls, stopped printing `"No changes since previous report."` when `--diff` scopes are disjoint, added UTF-8 BOM and deep-nesting `RecursionError` handling to `--diff` baseline loading, and sorted supported schema versions numerically.
+
 ## [3.0.0] - 2026-12-09
 
 See [docs/migration-v3.md](docs/migration-v3.md) for the complete Allelix 2.x to 3.0 migration guide.

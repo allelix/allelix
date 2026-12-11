@@ -97,6 +97,8 @@ class DiffResult:
     known_sites: dict[str, set[tuple[str, int]]] = field(default_factory=dict)
     # Operational comparison notes (e.g. cross-build or different-input baseline hazards).
     extra_notes: list[str] = field(default_factory=list)
+    # True when the baseline and current run share no assessed primary sources.
+    no_common_sources: bool = False
 
     @property
     def notes(self) -> list[str]:
@@ -211,10 +213,10 @@ def load_previous_report(path: Path) -> dict:
     Raises ValueError on invalid JSON or unsupported schema version.
     """
     label = display_filename(path)
-    text = path.read_text(encoding="utf-8")
+    text = path.read_text(encoding="utf-8-sig")
     try:
         data = json.loads(text)
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, RecursionError) as exc:
         msg = f"Cannot parse {label} as JSON: {exc}"
         raise ValueError(msg) from exc
 
@@ -229,7 +231,7 @@ def load_previous_report(path: Path) -> dict:
     if not isinstance(version, str) or version not in _SUPPORTED_SCHEMA_VERSIONS:
         msg = (
             f"Cannot diff against schema version {version!r} "
-            f"(expected one of {sorted(_SUPPORTED_SCHEMA_VERSIONS)}). "
+            f"(expected one of {sorted(_SUPPORTED_SCHEMA_VERSIONS, key=int)}). "
             "Re-generate the baseline report with the current version of Allelix."
         )
         raise ValueError(msg)
@@ -752,6 +754,8 @@ def summarize_diff(diff: DiffResult) -> str:
         parts.append(f"{len(diff.removed)} removed")
 
     if not parts:
+        if diff.no_common_sources:
+            return "No primary sources in common; nothing compared."
         return "No changes since previous report."
 
     date_str = ""

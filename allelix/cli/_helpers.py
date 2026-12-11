@@ -774,6 +774,18 @@ def _run_setup(annotator: Annotator, *, force: bool = False) -> bool:
     return True
 
 
+def _emit_lock_wait_notice(data_dir: Path) -> None:
+    """Notify the caller once when waiting on another process's cache lock."""
+    from allelix.cli._progress import get_active_progress
+
+    msg = f"Waiting for another allelix process to finish in {data_dir}..."
+    emitter = get_active_progress()
+    if emitter is not None:
+        emitter.emit(emitter.current_stage, "progress", message=msg, force=True)
+    else:
+        click.echo(msg, err=True)
+
+
 def _prepare_caches(
     annotators: list[Annotator],
     data_dir: Path,
@@ -833,7 +845,9 @@ def _prepare_caches(
     from allelix.databases.cache_state import directory_writable
 
     lock_ctx = (
-        cache_writer_lock(data_dir) if directory_writable(data_dir) else contextlib.nullcontext()
+        cache_writer_lock(data_dir, on_wait=lambda: _emit_lock_wait_notice(data_dir))
+        if directory_writable(data_dir)
+        else contextlib.nullcontext()
     )
     with lock_ctx:
         for name in sorted(eligible):
@@ -917,7 +931,7 @@ def _maybe_refresh_databases(
             from allelix.databases.staging import cache_writer_lock
 
             lock_ctx = (
-                cache_writer_lock(data_dir)
+                cache_writer_lock(data_dir, on_wait=lambda: _emit_lock_wait_notice(data_dir))
                 if directory_writable(data_dir)
                 else contextlib.nullcontext()
             )
@@ -1406,7 +1420,7 @@ def _run_analysis_command_inner(
                 if reason == "disabled":
                     msg = (
                         f"--only {cli_name} conflicts with config.toml: "
-                        f"{cli_name} is disabled in config."
+                        f"sources.{req_name} is disabled in config."
                     )
                 elif reason == "license":
                     msg = (
@@ -1819,6 +1833,7 @@ def _run_analysis_command_inner(
             a.name for a in served_ready if a.name in _PRIMARY_ONLY_INTERNAL_NAMES
         )
         scope_diff_note: str | None = None
+        no_common_sources = False
         if prev_assessed is not None:
             common_scope = prev_assessed & curr_assessed
             diff_current = [a for a in filtered_for_diff if a.source in common_scope]
@@ -1836,6 +1851,7 @@ def _run_analysis_command_inner(
                     or "none"
                 )
                 if not common_scope:
+                    no_common_sources = True
                     scope_diff_note = (
                         f"the --diff baseline ({prev_names}) and this run ({curr_names}) have "
                         "disjoint assessed primary source scopes; no primary sources were "
@@ -1870,6 +1886,7 @@ def _run_analysis_command_inner(
                 diff_current = []
                 diff_unfiltered = []
                 diff_prev = []
+                no_common_sources = True
                 scope_diff_note = (
                     "the --diff baseline does not record any assessed primary sources in "
                     "sources[] or annotators[]; no primary sources were compared, and findings "
@@ -1901,6 +1918,7 @@ def _run_analysis_command_inner(
                 uncompared_prev = prev_ann_sources - common_scope
                 omitted_set = (_PRIMARY_ONLY_INTERNAL_NAMES - common_scope) | uncompared_prev
                 if prev_only_bound is not None and not common_scope:
+                    no_common_sources = True
                     prev_names = (
                         ", ".join(sorted(_ONLY_INTERNAL_TO_CANONICAL[s] for s in prev_only_bound))
                         or "none"
@@ -1941,6 +1959,7 @@ def _run_analysis_command_inner(
             below_floor={id(a) for a in undisplayed if id(a) not in above_floor},
             ignore_sites=other_build is not None,
         )
+        diff_result.no_common_sources = no_common_sources
         if scope_diff_note is not None:
             diff_result.extra_notes.append(scope_diff_note)
             if output is not None:

@@ -41,6 +41,9 @@ CLINVAR_INTERPRETER_VERSION = 11
 # them, fetching the CPIC table again, so the change reaches them.
 # iv:1->iv:2 (ADR-0076): exclude CPIC copy-number duplications and structural
 # variations so CYP2D6 *1x2 does not overwrite *1 wild-type bases.
+# Note: 3.0.1's deterministic non-Normal function_class precedence intentionally
+# keeps iv:2 because downstream ClinPGx filtering only checks Normal vs.
+# non-Normal (is_nonfinding is unchanged), avoiding unnecessary cache rebuilds.
 PHARMGKB_INTERPRETER_VERSION = 2
 # cv:8 stores per-(rsid, risk_allele, trait) rows with odds_raising_count for
 # runtime direction resolution and post-carrier multi-ALT keying (ADR-0074).

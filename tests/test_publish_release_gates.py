@@ -158,7 +158,10 @@ def test_ci_and_tag_guard_are_separate_workflows():
 
 def test_publish_verifies_main_test_legs_and_tag_guard():
     runs = "\n".join(str(step.get("run", "")) for step in _gate_steps())
-    assert 'check_ci_run "ci.yml" "main" "lint-and-test (3.12)" "lint-and-test (3.14)"' in runs
+    assert (
+        'check_ci_run "ci.yml" "main" "lint-and-test (3.12)" '
+        '"lint-and-test (3.13)" "lint-and-test (3.14)"' in runs
+    )
     assert 'check_ci_run "tag-guard.yml" "$TAG" "version-tag-guard"' in runs
 
 

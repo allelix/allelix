@@ -6,8 +6,8 @@ The current minor release receives security fixes.
 
 | Version | Supported |
 |---------|-----------|
-| 2.8.x   | ✓         |
-| < 2.8   | ✗         |
+| 3.0.x   | ✓         |
+| < 3.0   | ✗         |
 
 ## Reporting a vulnerability
 

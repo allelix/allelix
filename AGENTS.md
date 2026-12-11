@@ -52,14 +52,15 @@ Scale verification to the blast radius of your change:
 - **Supersede cleanly; do not hash-lock prose:** do **not** lock markdown files behind SHA-256 manifests or stack amendment logs onto old ADRs; git history preserves what every release promised. When a decision evolves, write a concise new ADR and mark the earlier one `Superseded by ADR-XXXX`.
 - **Executable invariants & present-tense comments:** enforce rules in automated tests and CI, not manual prose checklists. Write code comments and docstrings in the present tense, explaining *why* an invariant holds, never as a changelog of past versions, RC gates, or reviewer IDs.
 
-### 3. Clean Test Hygiene & Pushback
+### 3. Clean Test Hygiene, Threat Model & Pushback
 - Fold regression cases into the relevant domain test file (`tests/test_<domain>.py`) as concise, parametrized tests that fail before the fix and pass after. Never commit verbatim external-review test dumps (`tests/test_outside_review_*.py`) or add per-file `ruff` exemptions in `pyproject.toml` for them.
+- **Local-user threat model:** Allelix trusts the local OS user, kernel, and `--data-dir` owner. Concurrency safety covers cooperative Allelix processes (`staging.py` advisory locks + atomic `owned_staging`/`os.replace`) and untrusted remote network/archive/genomic inputs — never an active local co-tenant racing syscalls inside `--data-dir`. Cap automated external review loops at 3 rounds per milestone; escalate any remaining disagreement directly to architectural pushback.
 - **Push back before building complexity:** if a prompt or review comment asks to weaken a clinical safety guardrail, introduce heuristic workarounds where a structural primitive belongs, or turn a 15-line boundary fix into a 500-line multi-file patch, **push back directly with concrete evidence before writing code**.
 
 ---
 
 ## Pre-Release & Independent Review Gate
 
-Before any release candidate is declared `GO` or handed to `tools/release.sh`:
+Before any release candidate is declared `GO` or tagged for public release:
 1. **Dev handoff contract:** `HEAD` must already pass the full fast-tier gate (`0 failed, 0 skipped`, `>= 92.5%` branch coverage), `ruff`, `mypy`, `gitleaks` (0 leaks), and `100%` clean commit authorship — verified on that exact SHA, never deferred until after owner sign-off.
 2. **Independent review contract:** A reviewer that did not author the diff must audit **100% of changed source files** (no skipped or truncated files, especially parser/pipeline fast paths) and verify the full fast-tier receipt on `HEAD` before issuing a `GO`. A partial-diff check is never a `GO`.

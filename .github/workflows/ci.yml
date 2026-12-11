@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.12", "3.14"]
+        python-version: ["3.12", "3.13", "3.14"]
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -72,3 +72,24 @@ jobs:
           # Enforce pure branch-only coverage >= 92.50% alongside combined TOTAL.
           coverage json -o coverage.json
           python -c 'import json, sys; t = json.load(open("coverage.json"))["totals"]; cb = t["covered_branches"]; nb = t["num_branches"]; pct = 100.0 * cb / nb; print(f"Pure branch coverage: {pct:.2f}% ({cb}/{nb})"); sys.exit(0 if pct >= 92.50 else 1)'
+
+  windows-lock-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Windows LockFileEx & operational hardening smoke
+        run: pytest -q -rs --tb=short tests/test_operational_hardening.py

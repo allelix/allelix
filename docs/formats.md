@@ -236,13 +236,19 @@ A reference block has ALT `<NON_REF>` or `<*>` (with or without `END`), or
 at known SNV target loci inside `[POS, END]` without reading a reference FASTA:
 
 - **Block quality gate (fail-closed):** the block must pass `FILTER` and sample
-  `FT` (unless `--keep-filtered`), satisfy `min(GQ, GQX) >= --min-gq` when
-  `--min-gq > 0` (the default `20`) — with `GQ` or `GQX` required to be present,
-  so a block omitting both `GQ` and `GQX` (or having `.` for both) fails closed —
-  and have positive read depth (`FORMAT/MIN_DP > 0` when present, falling back
-  to `FORMAT/DP > 0`, then bcftools `INFO/MinDP > 0`). Blocks that fail the
-  quality gate do not supply reference calls and count their covered target
-  sites in `input.vcf_quality.gvcf_block_low_quality_targets`.
+  `FT` (unless `--keep-filtered`), satisfy `effective_gq >= --min-gq` when
+  `--min-gq > 0` (the default `20`) — using `min(GQ, GQX)` when either `GQ` or
+  `GQX` is present, and otherwise deriving `min(PL[1:])` from `FORMAT/PL` under
+  ADR-0078 (requiring non-monomorphic `ALT`, exact VCF `Number=G` cardinality,
+  non-negative integers, and `PL[0] == 0`; any absent, unnormalized, truncated,
+  or malformed `PL` fails closed) — and have positive read depth
+  (`FORMAT/MIN_DP > 0` when present, falling back to `FORMAT/DP > 0`, then
+  bcftools `INFO/MIN_DP > 0` / `INFO/MinDP > 0`). Blocks that fail the quality gate do not supply
+  reference calls and count their per-block rejected target intersections during
+  streaming in `input.vcf_quality.gvcf_block_low_quality_targets` (so if a
+  low-GQ block and a passing record or block overlap the same locus, the low-GQ
+  block still increments `gvcf_block_low_quality_targets` while the passing call
+  or block determines the locus state).
 - **Interior REF validation:** at `POS`, the record's own `REF` base is checked;
   at interior positions (`POS < target <= END`), the reference base comes from
   the `rsid_identity` cache for the active build, abstaining on any rsID whose
