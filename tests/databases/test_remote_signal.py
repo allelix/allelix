@@ -104,7 +104,7 @@ class TestFetchRemoteText:
         assert _MD5Handler.captured_ua == USER_AGENT
 
     def test_returns_none_on_connection_refused(self):
-        assert fetch_remote_text(f"http://127.0.0.1:{_free_port()}/missing") is None
+        assert fetch_remote_text(f"http://127.0.0.1:{_free_port()}/missing", max_retries=0) is None
 
     def test_returns_none_on_invalid_url(self):
         assert fetch_remote_text("not-a-valid-url") is None
@@ -127,4 +127,150 @@ class TestHeadRequestHeaders:
         assert headers.get("etag") == '"abc123"'
 
     def test_returns_none_on_connection_refused(self):
-        assert head_request_headers(f"http://127.0.0.1:{_free_port()}/x") is None
+        assert head_request_headers(f"http://127.0.0.1:{_free_port()}/x", max_retries=0) is None
+
+
+class TestProbeTransientRetries:
+    """Freshness probes retry transient connect/reset failures and fail closed on 4xx/TLS/HTTP."""
+
+    @pytest.mark.parametrize("probe", ["head", "text"])
+    @pytest.mark.parametrize(
+        "exc_factory",
+        [
+            lambda: __import__("urllib.error", fromlist=["URLError"]).URLError(
+                ConnectionRefusedError(111, "Connection refused")
+            ),
+            lambda: __import__("urllib.error", fromlist=["URLError"]).URLError(
+                ConnectionResetError(104, "Connection reset by peer")
+            ),
+            lambda: __import__("http.client", fromlist=["RemoteDisconnected"]).RemoteDisconnected(
+                "Remote end closed connection without response"
+            ),
+        ],
+        ids=["conn-refused", "conn-reset", "remote-disconnected"],
+    )
+    def test_recovers_after_transient_connect_errors(
+        self, monkeypatch: pytest.MonkeyPatch, probe: str, exc_factory
+    ) -> None:
+        import io
+
+        from allelix.databases import manager
+
+        calls = 0
+        sleeps: list[float] = []
+
+        class _OkResp(io.BytesIO):
+            @property
+            def headers(self) -> dict[str, str]:
+                return {"ETag": '"ok-etag"', "Last-Modified": "Mon, 21 Dec 2026 00:00:00 GMT"}
+
+        def fake_open(req, timeout=None):
+            nonlocal calls
+            calls += 1
+            if calls <= 2:
+                raise exc_factory()
+            return _OkResp(b"deadbeef  file.gz\n")
+
+        monkeypatch.setattr(manager, "open_url", fake_open)
+        monkeypatch.setattr(manager.time, "sleep", sleeps.append)
+        if probe == "head":
+            res = head_request_headers(
+                "https://example.invalid/catalog.zip",
+                max_retries=3,
+                retry_delays=(0.1, 0.2),
+            )
+            assert res == {"etag": '"ok-etag"', "last-modified": "Mon, 21 Dec 2026 00:00:00 GMT"}
+        else:
+            res_text = fetch_remote_text(
+                "https://example.invalid/file.md5",
+                max_retries=3,
+                retry_delays=(0.1, 0.2),
+            )
+            assert res_text == "deadbeef  file.gz\n"
+        assert calls == 3
+        assert sleeps == [0.1, 0.2]
+        assert manager.last_probe_failure_reason() is None
+
+    @pytest.mark.parametrize("probe", ["head", "text"])
+    def test_exhausted_retries_returns_none_and_records_reason(
+        self, monkeypatch: pytest.MonkeyPatch, probe: str
+    ) -> None:
+        import urllib.error
+
+        from allelix.databases import manager
+
+        calls = 0
+        sleeps: list[float] = []
+
+        def always_refused(req, timeout=None):
+            nonlocal calls
+            calls += 1
+            raise urllib.error.URLError(ConnectionRefusedError(111, "Connection refused"))
+
+        monkeypatch.setattr(manager, "open_url", always_refused)
+        monkeypatch.setattr(manager.time, "sleep", sleeps.append)
+        fn = head_request_headers if probe == "head" else fetch_remote_text
+        assert (
+            fn(
+                "https://example.invalid/x",
+                max_retries=3,
+                retry_delays=(0.1, 0.2, 0.4),
+            )
+            is None
+        )
+        assert calls == 4
+        assert sleeps == [0.1, 0.2, 0.4]
+        assert manager.last_probe_failure_reason() == "connection refused"
+
+    @pytest.mark.parametrize("probe", ["head", "text"])
+    @pytest.mark.parametrize(
+        ("exc_factory", "expected_reason"),
+        [
+            (
+                lambda url: __import__("urllib.error", fromlist=["HTTPError"]).HTTPError(
+                    url, 404, "Not Found", {}, None
+                ),
+                "HTTP 404",
+            ),
+            (
+                lambda url: __import__("urllib.error", fromlist=["HTTPError"]).HTTPError(
+                    url, 403, "Forbidden", {}, None
+                ),
+                "HTTP 403",
+            ),
+            (
+                lambda url: __import__("urllib.error", fromlist=["URLError"]).URLError(
+                    "refused a redirect from https://example.invalid/x to a non-HTTPS URL (http://evil/x)"
+                ),
+                "refused redirect to non-HTTPS",
+            ),
+            (
+                lambda url: __import__("urllib.error", fromlist=["URLError"]).URLError(
+                    __import__("ssl").SSLCertVerificationError(1, "certificate verify failed")
+                ),
+                "TLS certificate not verified",
+            ),
+        ],
+        ids=["http-404", "http-403", "non-https-redirect", "tls-cert-error"],
+    )
+    def test_non_retryable_errors_fail_closed_without_retrying(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        probe: str,
+        exc_factory,
+        expected_reason: str,
+    ) -> None:
+        from allelix.databases import manager
+
+        calls = 0
+
+        def fail_once(req, timeout=None):
+            nonlocal calls
+            calls += 1
+            raise exc_factory(req.full_url)
+
+        monkeypatch.setattr(manager, "open_url", fail_once)
+        fn = head_request_headers if probe == "head" else fetch_remote_text
+        assert fn("https://example.invalid/x", max_retries=4, retry_delays=()) is None
+        assert calls == 1
+        assert manager.last_probe_failure_reason() == expected_reason

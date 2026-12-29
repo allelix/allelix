@@ -483,20 +483,14 @@ class TestRealDataGwasSanity:
             # Auto-fetch the EBI GWAS Catalog zip on first run. ~65 MB,
             # cached under test_data/ (gitignored) so subsequent runs
             # are offline-fast.
-            import urllib.request
-
             from allelix.databases import manager
 
             _REAL_GWAS_ZIP.parent.mkdir(parents=True, exist_ok=True)
-            tmp_download = _REAL_GWAS_ZIP.with_suffix(".zip.part")
             try:
-                # Allelix's own opener: a redirect to anything but HTTPS is refused.
-                request = urllib.request.Request(_REAL_GWAS_URL)
-                with manager.open_url(request, timeout=600) as resp, tmp_download.open("wb") as fh:
-                    shutil.copyfileobj(resp, fh, 1 << 20)
-                tmp_download.replace(_REAL_GWAS_ZIP)
+                # Allelix's own downloader: enforces HTTPS-only redirects,
+                # User-Agent, initial-connect retry, and HTTP Range resume.
+                manager.download(_REAL_GWAS_URL, _REAL_GWAS_ZIP)
             except OSError as exc:
-                tmp_download.unlink(missing_ok=True)
                 msg = (
                     f"Failed to fetch real GWAS Catalog from {_REAL_GWAS_URL!r}: {exc}. "
                     "Network unavailable? Manually populate "
