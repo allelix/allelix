@@ -4,6 +4,11 @@ All notable changes are documented here. Format follows [Keep a Changelog](https
 
 ## [Unreleased]
 
+## [3.0.2] - 2026-12-29
+
+### Fixed
+- **Initial-connect retry resilience for cache downloads and freshness probes:** `download()` now retries transient transport and retryable 5xx/408/429 failures before any bytes are transferred (`offset == 0`) using the existing bounded backoff budget, and `head_request_headers()` / `fetch_remote_text()` now retry bounded transient connect/reset failures (`ConnectionRefusedError`, connection resets, and premature disconnects) with short backoff. Non-retryable `4xx` responses, TLS errors, and non-HTTPS redirects continue to fail closed immediately, and all HTTP `206` `ETag`/`Last-Modified`/`Content-Range` invariants are preserved. This prevents intermittent upstream TCP resets (such as EMBL-EBI `ftp.ebi.ac.uk` load-balancer refusals) from failing `allelix db update` and real-data GWAS catalog fetches.
+
 ## [3.0.1] - 2026-12-11
 
 ### Added

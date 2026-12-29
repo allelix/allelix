@@ -78,7 +78,7 @@ class TestDownload:
         dest = tmp_path / "out.bin"
         # Bad URL — connection refused. Should clean up the .part file.
         with pytest.raises(OSError):
-            download(f"http://127.0.0.1:{_free_port()}/", dest)
+            download(f"http://127.0.0.1:{_free_port()}/", dest, max_resumes=0)
         assert not list(tmp_path.glob(".out.bin.*"))
         assert not dest.exists()
 
@@ -225,7 +225,7 @@ class TestDownloadTimeout:
         thread.start()
         try:
             with pytest.raises((TimeoutError, OSError)):
-                download(f"http://127.0.0.1:{port}/", tmp_path / "out.bin")
+                download(f"http://127.0.0.1:{port}/", tmp_path / "out.bin", max_resumes=0)
         finally:
             server.shutdown()
             server.server_close()
@@ -971,3 +971,120 @@ class TestDownloadRangeResume:
         assert starts[1]["total"] == len(v2)
         assert events[-1]["status"] == "done"
         assert events[-1]["current"] == len(v2)
+
+
+class TestDownloadInitialConnectRetry:
+    """Initial-connect (offset == 0) retries recover from transient failures and fail closed."""
+
+    @pytest.mark.parametrize(
+        "exc_factory",
+        [
+            lambda url: __import__("urllib.error", fromlist=["URLError"]).URLError(
+                ConnectionRefusedError(111, "Connection refused")
+            ),
+            lambda url: __import__("urllib.error", fromlist=["URLError"]).URLError(
+                ConnectionResetError(104, "Connection reset by peer")
+            ),
+            lambda url: __import__("urllib.error", fromlist=["HTTPError"]).HTTPError(
+                url, 502, "Bad Gateway", {}, None
+            ),
+            lambda url: __import__("urllib.error", fromlist=["HTTPError"]).HTTPError(
+                url, 503, "Service Unavailable", {}, None
+            ),
+        ],
+        ids=["conn-refused", "conn-reset", "http-502", "http-503"],
+    )
+    def test_retries_transient_error_at_offset_zero_and_succeeds(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, exc_factory
+    ) -> None:
+        import io
+
+        payload = b"initial-connect-recovery-payload"
+        url = "https://example.invalid/catalog.zip"
+        seen_ranges: list[str | None] = []
+        sleeps: list[float] = []
+
+        class _OkResp(io.BytesIO):
+            status = 200
+
+            @property
+            def headers(self):
+                return {"Content-Length": str(len(payload)), "ETag": '"v1"'}
+
+        def fake_open(req, timeout=None):
+            seen_ranges.append(req.get_header("Range"))
+            if len(seen_ranges) <= 2:
+                raise exc_factory(req.full_url)
+            return _OkResp(payload)
+
+        monkeypatch.setattr(manager, "open_url", fake_open)
+        monkeypatch.setattr(manager.time, "sleep", sleeps.append)
+        dest = tmp_path / "recovered.zip"
+        download(url, dest, max_resumes=3, retry_delays=(0.1, 0.2))
+        assert dest.read_bytes() == payload
+        assert seen_ranges == [None, None, None]
+        assert sleeps == [0.1, 0.2]
+
+    def test_retries_exhausted_at_offset_zero_raises_and_cleans_up(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import urllib.error
+
+        calls = 0
+        sleeps: list[float] = []
+
+        def always_refused(req, timeout=None):
+            nonlocal calls
+            calls += 1
+            raise urllib.error.URLError(ConnectionRefusedError(111, "Connection refused"))
+
+        monkeypatch.setattr(manager, "open_url", always_refused)
+        monkeypatch.setattr(manager.time, "sleep", sleeps.append)
+        dest = tmp_path / "exhausted.zip"
+        with pytest.raises(urllib.error.URLError, match="Connection refused"):
+            download(
+                "https://example.invalid/exhausted.zip",
+                dest,
+                max_resumes=3,
+                retry_delays=(0.1, 0.2, 0.4),
+            )
+        assert calls == 4
+        assert sleeps == [0.1, 0.2, 0.4]
+        assert not dest.exists()
+        assert not list(tmp_path.glob(".exhausted.zip.*"))
+
+    @pytest.mark.parametrize(
+        "exc_factory",
+        [
+            lambda url: __import__("urllib.error", fromlist=["HTTPError"]).HTTPError(
+                url, 404, "Not Found", {}, None
+            ),
+            lambda url: __import__("urllib.error", fromlist=["HTTPError"]).HTTPError(
+                url, 403, "Forbidden", {}, None
+            ),
+            lambda url: __import__("urllib.error", fromlist=["URLError"]).URLError(
+                "refused a redirect from https://example.invalid/x to a non-HTTPS URL (http://evil/x)"
+            ),
+            lambda url: __import__("urllib.error", fromlist=["URLError"]).URLError(
+                __import__("ssl").SSLCertVerificationError(1, "certificate verify failed")
+            ),
+            lambda url: __import__("ssl").SSLCertVerificationError(1, "certificate verify failed"),
+        ],
+        ids=["http-404", "http-403", "non-https-redirect", "wrapped-tls-error", "raw-tls-error"],
+    )
+    def test_non_retryable_errors_at_offset_zero_fail_immediately(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, exc_factory
+    ) -> None:
+        calls = 0
+
+        def fail_once(req, timeout=None):
+            nonlocal calls
+            calls += 1
+            raise exc_factory(req.full_url)
+
+        monkeypatch.setattr(manager, "open_url", fail_once)
+        dest = tmp_path / "fail_closed.zip"
+        with pytest.raises(OSError):
+            download("https://example.invalid/x", dest, max_resumes=5, retry_delays=())
+        assert calls == 1
+        assert not dest.exists()

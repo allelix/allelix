@@ -53,6 +53,8 @@ INSERT_BATCH_SIZE = 5_000
 DOWNLOAD_TIMEOUT_SECONDS = 60
 SIGNAL_TIMEOUT_SECONDS = 15
 DOWNLOAD_CHUNK_SIZE = 1024 * 1024
+PROBE_MAX_RETRIES = 4
+PROBE_RETRY_DELAYS: tuple[float, ...] = (0.1, 0.2, 0.4, 0.8)
 USER_AGENT = f"allelix/{__version__} (+https://github.com/allelix/allelix)"
 
 
@@ -213,46 +215,109 @@ def describe_probe_error(exc: Exception, *, timeout: float | None = None) -> str
     return "network error"
 
 
+def _is_retryable_probe_error(exc: Exception) -> bool:
+    """True for transient connect/reset failures safe to retry in freshness probes.
+
+    HTTP status errors (4xx/5xx), non-HTTPS redirect refusals, and TLS errors
+    fail closed without retrying.
+    """
+    import ssl
+
+    if isinstance(exc, urllib.error.HTTPError):
+        return False
+    if isinstance(exc, urllib.error.URLError):
+        if "refused a redirect" in str(exc).lower():
+            return False
+        target: object = exc.reason
+    else:
+        target = exc
+    if isinstance(target, ssl.SSLError):
+        return False
+    return isinstance(
+        target,
+        (
+            ConnectionRefusedError,
+            ConnectionResetError,
+            ConnectionAbortedError,
+            BrokenPipeError,
+            http.client.RemoteDisconnected,
+            http.client.BadStatusLine,
+            http.client.IncompleteRead,
+        ),
+    )
+
+
+def _sleep_retry_delay(retry_delays: tuple[float, ...], attempt: int) -> None:
+    """Sleep for the bounded backoff delay corresponding to ``attempt``."""
+    if retry_delays:
+        time.sleep(retry_delays[min(attempt, len(retry_delays) - 1)])
+
+
 def fetch_remote_text(
-    url: str, timeout: float = SIGNAL_TIMEOUT_SECONDS, *, max_bytes: int | None = None
+    url: str,
+    timeout: float = SIGNAL_TIMEOUT_SECONDS,
+    *,
+    max_bytes: int | None = None,
+    max_retries: int = PROBE_MAX_RETRIES,
+    retry_delays: tuple[float, ...] = PROBE_RETRY_DELAYS,
 ) -> str | None:
     """Fetch a small text resource (e.g., a `.md5` file) and return its body.
 
-    Returns None on any failure — `db update`'s freshness check treats
-    `None` as "can't verify" and falls through to a "skip with notice".
+    Retries bounded transient connect/reset failures with short backoff while
+    failing closed immediately on HTTP errors, TLS errors, and non-HTTPS
+    redirects. Returns None on any failure — `db update`'s freshness check
+    treats `None` as "can't verify" and falls through to a "skip with notice".
     Never raises.
     """
     set_probe_failure_reason(None)
-    try:
-        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-        with open_url(request, timeout=timeout) as response:
-            body = response.read() if max_bytes is None else response.read(max_bytes + 1)
-            if max_bytes is not None and len(body) > max_bytes:
-                set_probe_failure_reason("response too large")
-                return None
-            return body.decode("utf-8", errors="replace")
-    except PROBE_ERRORS as exc:
-        _probe_failed(url, exc, timeout=timeout)
-        return None
+    for attempt in range(max_retries + 1):
+        try:
+            request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+            with open_url(request, timeout=timeout) as response:
+                body = response.read() if max_bytes is None else response.read(max_bytes + 1)
+                if max_bytes is not None and len(body) > max_bytes:
+                    set_probe_failure_reason("response too large")
+                    return None
+                return body.decode("utf-8", errors="replace")
+        except PROBE_ERRORS as exc:
+            if attempt < max_retries and _is_retryable_probe_error(exc):
+                _sleep_retry_delay(retry_delays, attempt)
+                continue
+            _probe_failed(url, exc, timeout=timeout)
+            return None
+    return None  # pragma: no cover
 
 
 def head_request_headers(
-    url: str, timeout: float = SIGNAL_TIMEOUT_SECONDS
+    url: str,
+    timeout: float = SIGNAL_TIMEOUT_SECONDS,
+    *,
+    max_retries: int = PROBE_MAX_RETRIES,
+    retry_delays: tuple[float, ...] = PROBE_RETRY_DELAYS,
 ) -> dict[str, str] | None:
     """Issue an HTTP HEAD and return the response headers as a plain dict.
 
     Header names are lowercased: HTTP names are case-insensitive (RFC 9110),
     and servers and CDNs spell them differently (``ETag``, ``etag``;
-    ADR-0012). Returns None on any failure. Never raises.
+    ADR-0012). Retries bounded transient connect/reset failures with short
+    backoff while failing closed immediately on HTTP errors, TLS errors, and
+    non-HTTPS redirects. Returns None on any failure. Never raises.
     """
     set_probe_failure_reason(None)
-    try:
-        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT}, method="HEAD")
-        with open_url(request, timeout=timeout) as response:
-            return {name.lower(): value for name, value in response.headers.items()}
-    except PROBE_ERRORS as exc:
-        _probe_failed(url, exc, timeout=timeout)
-        return None
+    for attempt in range(max_retries + 1):
+        try:
+            request = urllib.request.Request(
+                url, headers={"User-Agent": USER_AGENT}, method="HEAD"
+            )
+            with open_url(request, timeout=timeout) as response:
+                return {name.lower(): value for name, value in response.headers.items()}
+        except PROBE_ERRORS as exc:
+            if attempt < max_retries and _is_retryable_probe_error(exc):
+                _sleep_retry_delay(retry_delays, attempt)
+                continue
+            _probe_failed(url, exc, timeout=timeout)
+            return None
+    return None  # pragma: no cover
 
 
 # The HTTP fields of a freshness signal, in the order they decide (ADR-0012).
@@ -395,10 +460,17 @@ def _parse_content_range(header: str, expected_start: int, url: str) -> tuple[in
 
 
 def _is_resumable_error(exc: Exception) -> bool:
-    """True for transient transport/server failures safe to resume via HTTP Range."""
+    """True for transient transport/server failures safe to retry or resume."""
+    import ssl
+
     if isinstance(exc, urllib.error.HTTPError):
         return exc.code in _RESUMABLE_HTTP_STATUSES
-    if isinstance(exc, urllib.error.URLError) and "refused a redirect" in str(exc):
+    if isinstance(exc, urllib.error.URLError):
+        if "refused a redirect" in str(exc).lower():
+            return False
+        if isinstance(exc.reason, ssl.SSLError):
+            return False
+    if isinstance(exc, ssl.SSLError):
         return False
     return isinstance(
         exc,
@@ -474,9 +546,8 @@ def download(
                             restarted_transfer = True
                             resumes += 1
                             continue
-                    if offset > 0 and resumes < max_resumes and _is_resumable_error(exc):
-                        if retry_delays:
-                            time.sleep(retry_delays[min(resumes, len(retry_delays) - 1)])
+                    if resumes < max_resumes and _is_resumable_error(exc):
+                        _sleep_retry_delay(retry_delays, resumes)
                         resumes += 1
                         continue
                     raise
@@ -484,18 +555,22 @@ def download(
                     if hasattr(exc, "close"):
                         exc.close()
                     if (
-                        offset > 0
-                        and resumes < max_resumes
-                        and not range_ignored
+                        resumes < max_resumes
+                        and (offset == 0 or not range_ignored)
                         and _is_resumable_error(exc)
                     ):
-                        logger.warning(
-                            "Download resume request failed at %s bytes (%s); retrying",
-                            f"{offset:,}",
-                            exc,
-                        )
-                        if retry_delays:
-                            time.sleep(retry_delays[min(resumes, len(retry_delays) - 1)])
+                        if offset == 0:
+                            logger.warning(
+                                "Download connect failed before transfer started (%s); retrying",
+                                exc,
+                            )
+                        else:
+                            logger.warning(
+                                "Download resume request failed at %s bytes (%s); retrying",
+                                f"{offset:,}",
+                                exc,
+                            )
+                        _sleep_retry_delay(retry_delays, resumes)
                         resumes += 1
                         continue
                     raise
@@ -595,9 +670,8 @@ def download(
                 actual_size = part_path.stat().st_size
                 if stream_error is not None:
                     if (
-                        actual_size > 0
-                        and resumes < max_resumes
-                        and not range_ignored
+                        resumes < max_resumes
+                        and (actual_size == 0 or not range_ignored)
                         and _is_resumable_error(stream_error)
                     ):
                         offset = actual_size
@@ -606,8 +680,7 @@ def download(
                             f"{offset:,}",
                             stream_error,
                         )
-                        if retry_delays:
-                            time.sleep(retry_delays[min(resumes, len(retry_delays) - 1)])
+                        _sleep_retry_delay(retry_delays, resumes)
                         resumes += 1
                         continue
                     raise stream_error
